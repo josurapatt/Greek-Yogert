@@ -9,7 +9,13 @@ import {
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import ProductModal from "../components/ProductModal";
-import { channelLabels, getProductPrice, money, orderChannels } from "../lib";
+import {
+  channelLabels,
+  getProductPrice,
+  money,
+  orderChannels,
+  orderSurchargeChannel,
+} from "../lib";
 import { useCart, useData } from "../store";
 import type { OrderChannel, Product } from "../types";
 
@@ -24,8 +30,8 @@ const channelDetails: Record<
 };
 
 export default function OrderPage() {
-  const { products, toppingAvailability } = useData();
-  const { items, add, channel, changeChannel } = useCart();
+  const { products, optionGroups, toppingAvailability } = useData();
+  const { items, add, channel, changeChannel, editingOrder } = useCart();
   const [selected, setSelected] = useState<Product | null>(null);
   const active = products.filter((product) => product.active);
   const count = items.reduce((sum, item) => sum + item.quantity, 0);
@@ -40,7 +46,7 @@ export default function OrderPage() {
       )
     )
       return;
-    changeChannel(next, products, toppingAvailability);
+    changeChannel(next, products, toppingAvailability, optionGroups);
   };
 
   if (!channel)
@@ -135,7 +141,9 @@ export default function OrderPage() {
       {selected && (
         <ProductModal
           product={selected}
+          optionGroups={optionGroups}
           channel={channel}
+          surchargeChannel={orderSurchargeChannel(editingOrder, channel)}
           availability={toppingAvailability}
           onClose={() => setSelected(null)}
           onSave={(item) => {
