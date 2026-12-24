@@ -1,12 +1,14 @@
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { execFileSync } from "node:child_process";
-import { defaultProducts } from "../src/data";
+import { defaultProducts, normalizeProduct } from "../src/data";
 import {
+  effectiveProductOptionGroups,
   fallbackOptionGroups,
   maxOptionGroupsPerCatalogue,
   mergeOptionGroupsWithFallback,
   normalizeOptionGroup,
+  productOptionGroupAssignments,
 } from "../src/optionCatalogue";
 import {
   buildPublicProjection,
@@ -120,6 +122,87 @@ interface ExistingProjectionState {
   control?: unknown;
 }
 
+function collectProductCatalogueMismatches(
+  products: Product[],
+  catalogue: OptionGroup[],
+) {
+  const byId = new Map(catalogue.map((group) => [group.id, group]));
+  const mismatches: Array<Record<string, unknown>> = [];
+  for (const product of [...products].sort((a, b) =>
+    a.id.localeCompare(b.id),
+  )) {
+    const normalized = normalizeProduct(product);
+    const source =
+      normalized.optionGroupAssignments === undefined
+        ? "legacy"
+        : "optionGroupAssignments";
+    let assignments;
+    try {
+      assignments = productOptionGroupAssignments(normalized);
+    } catch (cause) {
+      mismatches.push({
+        productId: normalized.id,
+        active: normalized.active,
+        optionMode: normalized.optionMode,
+        source,
+        error: cause instanceof Error ? cause.message : String(cause),
+      });
+      continue;
+    }
+    let hadProductIssue = false;
+    for (const assignment of assignments) {
+      const group = byId.get(assignment.groupId);
+      if (!group) {
+        mismatches.push({
+          productId: normalized.id,
+          active: normalized.active,
+          optionMode: normalized.optionMode,
+          source,
+          groupId: assignment.groupId,
+          unknownGroup: true,
+          availableGroupIds: [...byId.keys()],
+        });
+        hadProductIssue = true;
+        continue;
+      }
+      if (assignment.choiceIds) {
+        const knownChoiceIds = group.choices.map((choice) => choice.id);
+        const knownSet = new Set(knownChoiceIds);
+        const unknownChoiceIds = assignment.choiceIds.filter(
+          (id) => !knownSet.has(id),
+        );
+        if (unknownChoiceIds.length > 0) {
+          mismatches.push({
+            productId: normalized.id,
+            active: normalized.active,
+            optionMode: normalized.optionMode,
+            source,
+            groupId: group.id,
+            referencedChoiceIds: assignment.choiceIds,
+            unknownChoiceIds,
+            knownChoiceIds,
+          });
+          hadProductIssue = true;
+        }
+      }
+    }
+    if (!hadProductIssue) {
+      try {
+        effectiveProductOptionGroups(normalized, catalogue);
+      } catch (cause) {
+        mismatches.push({
+          productId: normalized.id,
+          active: normalized.active,
+          optionMode: normalized.optionMode,
+          source,
+          error: cause instanceof Error ? cause.message : String(cause),
+        });
+      }
+    }
+  }
+  return mismatches;
+}
+
 function buildResult(
   mode: "dry-run" | "apply",
   projectId: string,
@@ -131,6 +214,30 @@ function buildResult(
   expectedFingerprint?: string,
 ) {
   const catalogue = mergeOptionGroupsWithFallback(persistedGroups);
+  if (mode === "dry-run") {
+    const mismatches = collectProductCatalogueMismatches(products, catalogue);
+    if (mismatches.length > 0) {
+      console.error(
+        JSON.stringify(
+          {
+            status: "dry-run-catalogue-mismatches",
+            mode,
+            projectId,
+            checkedOutSha,
+            productCount: products.length,
+            persistedOptionGroupIds: persistedGroups.map((group) => group.id),
+            mismatchCount: mismatches.length,
+            mismatches,
+          },
+          null,
+          2,
+        ),
+      );
+      throw new Error(
+        `Dry-run found ${mismatches.length} product catalogue mismatch(es) across ${products.length} products`,
+      );
+    }
+  }
   const projection = buildPublicProjection(products, availability, catalogue);
   const diff = diffPublicProjection(
     projection,
@@ -240,10 +347,40 @@ async function offlineDryRun(
   expectedFingerprint?: string,
 ) {
   const baseline = argument("baseline") ?? "empty";
-  if (baseline !== "empty" && baseline !== "current" && baseline !== "overflow")
-    throw new Error("Offline baseline must be empty, current, or overflow");
+  if (
+    baseline !== "empty" &&
+    baseline !== "current" &&
+    baseline !== "overflow" &&
+    baseline !== "mismatch"
+  )
+    throw new Error(
+      "Offline baseline must be empty, current, overflow, or mismatch",
+    );
   if (baseline === "overflow")
     assertOptionChoiceCount(fallbackOptionGroups[0].id, optionChoiceReadLimit);
+  if (baseline === "mismatch") {
+    const mismatchedProducts = defaultProducts.map((product) => {
+      if (product.id === "plain-granola")
+        return { ...product, granolaOptions: ["กล้วย", "อัลมอนด์"] };
+      if (product.id === "size-s")
+        return {
+          ...product,
+          availableToppingIds: ["banana", "unknown-topping"],
+        };
+      return product;
+    });
+    buildResult(
+      "dry-run",
+      offlineProject,
+      checkedOutSha,
+      mismatchedProducts,
+      [],
+      {},
+      { privateGroups: {}, publicMenu: {}, publicGroups: {} },
+      expectedFingerprint,
+    );
+    return;
+  }
   const projection = buildPublicProjection(
     defaultProducts,
     {},
