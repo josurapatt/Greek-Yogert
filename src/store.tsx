@@ -363,6 +363,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           draft.channel,
           toppings,
           toppingAvailability,
+          optionGroups,
         ),
       };
       if (db) {
@@ -394,7 +395,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       setOrders((current) => [order, ...current]);
       return order;
     },
-    [orders, products, toppingAvailability, user],
+    [orders, products, toppingAvailability, optionGroups, user],
   );
 
   const replaceOrder = async (id: string, draft: OrderDraft) => {
@@ -412,6 +413,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       draft.channel,
       toppings,
       toppingAvailability,
+      optionGroups,
     );
     const totals = orderTotals(items, draft.discount);
     const patch = toFirestoreData({

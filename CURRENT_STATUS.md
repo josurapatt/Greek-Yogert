@@ -125,6 +125,17 @@ This is the current operational snapshot. Git history is authoritative for earli
 - Product Image and Firebase Storage remain absent. PR #23 remains Draft,
   WP-CC-03 remains paused, and PR #14 remains untouched.
 
+## WP-CC-02 Human UAT order-submission fix (2026-12-24)
+
+- Manual UAT on the Hosting preview of `595d9bd899180c14e121550c54dc574ff0f0dee8`:
+  the owner reported 18 of 19 checks passed; test 17 was blocked because a cart
+  using a newly created option group could not be submitted.
+- Cause: Staff order submit and edit did not pass the loaded option groups to
+  `prepareOrderItems`. Both paths now do, covered by
+  `src/catalogueOrderSubmit.test.tsx`.
+- Pending: preview rebuild and Manual UAT retest of tests 11, 12, 17 and order
+  edit. PR #23 is not approved; no merge or Production action.
+
 ## Production rollout state (2026-07-20)
 
 - Hardened Firestore Rules are active with SHA-256 `331eabc38e385c8a03c3ca9643c01b7b5cf6cf3d1c6e663a50eb6d2ee2d22579`.
