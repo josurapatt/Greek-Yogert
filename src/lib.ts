@@ -38,6 +38,16 @@ export function getChoiceSurcharge(
   return overrides?.[channel] ?? choice.surcharge;
 }
 
+/** Choice surcharge channel to use when (re)pricing a Staff order. */
+export function orderSurchargeChannel(
+  order: Pick<ShopOrder, "pricingSource"> | null | undefined,
+  channel: OrderChannel,
+): ChoiceSurchargeChannel {
+  return order?.pricingSource === "customerQr" && channel === "หน้าร้าน"
+    ? "customerQr"
+    : channel;
+}
+
 const bangkokDateFormatter = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Bangkok",
   year: "numeric",

@@ -79,6 +79,7 @@ import {
   orderTotals,
   prepareOrderItems,
   repriceCartItems,
+  orderSurchargeChannel,
   validatePaymentMethod,
 } from "./lib";
 import type {
@@ -414,6 +415,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       toppings,
       toppingAvailability,
       optionGroups,
+      orderSurchargeChannel(current, draft.channel),
     );
     const totals = orderTotals(items, draft.discount);
     const patch = toFirestoreData({
@@ -901,6 +903,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         toppings,
         availability,
         optionGroups,
+        orderSurchargeChannel(order, order.channel),
       ),
     );
     setEditingOrder(order);
@@ -920,6 +923,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         toppings,
         availability,
         optionGroups,
+        orderSurchargeChannel(editingOrder, nextChannel),
       ),
     );
     setChannel(nextChannel);
@@ -939,10 +943,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
             toppings,
             availability,
             optionGroups,
+            orderSurchargeChannel(editingOrder, channel),
           ),
         );
     },
-    [channel],
+    [channel, editingOrder],
   );
   return (
     <CartContext.Provider

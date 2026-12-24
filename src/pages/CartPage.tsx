@@ -21,6 +21,7 @@ import {
   orderTotals,
   paymentMethodsForChannel,
   priceCartItem,
+  orderSurchargeChannel,
   validatePaymentMethod,
 } from "../lib";
 import { useCart, useData } from "../store";
@@ -346,6 +347,7 @@ export default function CartPage() {
               product={product}
               optionGroups={optionGroups}
               channel={channel}
+              surchargeChannel={orderSurchargeChannel(editingOrder, channel)}
               availability={toppingAvailability}
               initial={editingItem}
               onClose={() => setEditingItem(null)}
@@ -357,6 +359,7 @@ export default function CartPage() {
                   toppings,
                   toppingAvailability,
                   optionGroups,
+                  orderSurchargeChannel(editingOrder, channel),
                 );
                 update(item.id, {
                   ...repriced,

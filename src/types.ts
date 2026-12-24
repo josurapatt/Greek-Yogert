@@ -153,6 +153,7 @@ export interface ShopOrder {
   cancelledAt?: string;
   createdBy?: string;
   paymentMethods?: StaffPaymentMethod[];
+  pricingSource?: "customerQr";
 }
 
 export interface OrderDraft {

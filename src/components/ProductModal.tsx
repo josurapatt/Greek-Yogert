@@ -25,6 +25,7 @@ import {
 } from "../lib";
 import type {
   CartItem,
+  ChoiceSurchargeChannel,
   OptionGroup,
   OrderChannel,
   Product,
@@ -39,6 +40,7 @@ interface Props {
   availability?: ToppingAvailability;
   optionGroups?: OptionGroup[];
   customerLimits?: boolean;
+  surchargeChannel?: ChoiceSurchargeChannel;
   onClose(): void;
   onSave(item: CartItem): void;
 }
@@ -50,6 +52,7 @@ export default function ProductModal({
   availability = {},
   optionGroups,
   customerLimits = false,
+  surchargeChannel,
   onClose,
   onSave,
 }: Props) {
@@ -63,6 +66,8 @@ export default function ProductModal({
     normalizeToppingPackaging(initial?.toppingPackaging),
   );
   const rules = getChannelRules(product, channel);
+  const choiceChannel =
+    surchargeChannel ?? (customerLimits ? "customerQr" : channel);
   const usesCatalogue = product.optionGroupAssignments !== undefined;
   const catalogueState = useMemo(() => {
     try {
@@ -99,7 +104,7 @@ export default function ProductModal({
           toppings,
           channel,
           optionGroups,
-          customerLimits ? "customerQr" : channel,
+          choiceChannel,
         ),
         error: "",
       };
@@ -118,7 +123,7 @@ export default function ProductModal({
         error: "ข้อมูลราคากำลังอัปเดต กรุณารอสักครู่แล้วลองเปิดสินค้าอีกครั้ง",
       };
     }
-  }, [product, selected, channel, optionGroups, customerLimits]);
+  }, [product, selected, channel, optionGroups, choiceChannel]);
   const breakdown = priceState.breakdown;
   const packagingSurcharge = packagingSurchargePerUnit(channel, packaging);
   const unitPrice = breakdown.unitPrice + packagingSurcharge;
@@ -287,18 +292,13 @@ export default function ProductModal({
                               {choice.classification === "premium" && (
                                 <small> พรีเมียม</small>
                               )}
-                              {getChoiceSurcharge(
-                                choice,
-                                customerLimits ? "customerQr" : channel,
-                              ) > 0 && (
+                              {getChoiceSurcharge(choice, choiceChannel) >
+                                0 && (
                                 <small>
                                   {" "}
                                   +
                                   {money(
-                                    getChoiceSurcharge(
-                                      choice,
-                                      customerLimits ? "customerQr" : channel,
-                                    ),
+                                    getChoiceSurcharge(choice, choiceChannel),
                                   )}
                                 </small>
                               )}

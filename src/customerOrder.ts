@@ -260,6 +260,7 @@ export function confirmCustomerRequest(
   );
   order.items = paidItems;
   order.paymentMethods = paymentMethods;
+  order.pricingSource = "customerQr";
   const updated: CustomerOrderRequest = {
     ...request,
     status: "ร้านรับออเดอร์แล้ว",
