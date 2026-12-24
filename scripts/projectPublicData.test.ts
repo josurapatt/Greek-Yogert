@@ -35,6 +35,42 @@ describe("offline public projection overflow guard", () => {
     expect(output).not.toContain("writeCount");
     expect(output).not.toContain("publicTarget");
   }, 15_000);
+
+  it("reports every product catalogue mismatch before throwing in dry-run mode", () => {
+    let failure: { stderr?: Buffer; stdout?: Buffer } | undefined;
+    try {
+      execFileSync(
+        process.execPath,
+        [
+          "scripts/runPublicProjection.mjs",
+          "--offline",
+          "--baseline",
+          "mismatch",
+        ],
+        {
+          cwd: process.cwd(),
+          encoding: "buffer",
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+    } catch (cause) {
+      failure = cause as { stderr?: Buffer; stdout?: Buffer };
+    }
+
+    expect(failure).toBeDefined();
+    const output = Buffer.concat([
+      failure?.stdout ?? Buffer.alloc(0),
+      failure?.stderr ?? Buffer.alloc(0),
+    ]).toString();
+    expect(output).toContain('"status": "dry-run-catalogue-mismatches"');
+    expect(output).toContain('"mismatchCount": 2');
+    expect(output).toContain('"productId": "plain-granola"');
+    expect(output).toContain('"อัลมอนด์"');
+    expect(output).toContain('"productId": "size-s"');
+    expect(output).toContain('"unknown-topping"');
+    expect(output).not.toContain("writeCount");
+    expect(output).not.toContain("publicTarget");
+  }, 15_000);
 });
 
 describe("Production public projection apply guards", () => {
