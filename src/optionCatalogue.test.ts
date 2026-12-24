@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { defaultProducts, granolaFlavorIdsByName, toppings } from "./data";
+import {
+  defaultProducts,
+  granolaFlavorIdsByName,
+  livePlainGranolaChoices,
+  toppings,
+} from "./data";
+import { createCustomerRequest, customerOptionLabels } from "./customerOrder";
+import { buildPublicProjection } from "./publicProjection";
+import { rebuildTrustedCustomerConfirmation } from "./trustedCustomerConfirmation";
 import {
   calculatePriceBreakdown,
   getChannelRules,
@@ -75,14 +83,23 @@ describe("bounded configurable option catalogue", () => {
     expect(toppingGroup.choices.map((choice) => choice.id)).toEqual(
       toppings.map((topping) => topping.id),
     );
-    expect(
-      Object.fromEntries(
-        granolaGroup.choices.map((choice) => [
-          choice.id,
-          choice.availabilityId,
-        ]),
-      ),
-    ).toEqual(granolaFlavorIdsByName);
+    const granolaById = new Map(
+      granolaGroup.choices.map((choice) => [choice.id, choice]),
+    );
+    for (const [name, availabilityId] of Object.entries(
+      granolaFlavorIdsByName,
+    )) {
+      expect(granolaById.get(name)?.availabilityId).toBe(availabilityId);
+    }
+    for (const name of livePlainGranolaChoices) {
+      expect(granolaById.get(name)?.id).toBe(name);
+      expect(granolaById.get(name)?.name).toBe(name);
+      expect(granolaById.get(name)?.availabilityId).toBeUndefined();
+    }
+    expect(granolaGroup.choices).toHaveLength(
+      Object.keys(granolaFlavorIdsByName).length +
+        livePlainGranolaChoices.length,
+    );
     expect(
       toppingGroup.choices
         .filter((choice) => choice.classification === "premium")
@@ -509,5 +526,95 @@ describe("bounded configurable option catalogue", () => {
         ).toBe(validateSelection(current, ids, channel));
       }
     }
+  });
+
+  it("supports live plain-granola choices with clean labels and trusted confirmation", () => {
+    const livePlainGranola: Product = {
+      ...product("plain-granola"),
+      granolaOptions: [...livePlainGranolaChoices],
+    };
+    const [effective] = effectiveProductOptionGroups(
+      livePlainGranola,
+      fallbackOptionGroups,
+    );
+    expect(effective.id).toBe(granolaFlavourOptionGroupId);
+    expect(effective.choices.map((choice) => choice.id)).toEqual([
+      ...livePlainGranolaChoices,
+    ]);
+
+    const projection = buildPublicProjection(
+      [livePlainGranola],
+      {},
+      fallbackOptionGroups,
+    );
+    expect(projection.menu["plain-granola"].granolaOptions).toEqual([
+      ...livePlainGranolaChoices,
+    ]);
+
+    for (const choiceId of livePlainGranolaChoices) {
+      expect(
+        selectedOptionLabels(
+          livePlainGranola,
+          [choiceId],
+          fallbackOptionGroups,
+        ),
+      ).toEqual([choiceId]);
+      expect(
+        customerOptionLabels(
+          livePlainGranola,
+          [choiceId],
+          fallbackOptionGroups,
+        ),
+      ).toEqual([choiceId]);
+      expect(customerOptionLabels(livePlainGranola, [choiceId])).toEqual([
+        choiceId,
+      ]);
+    }
+    expect(
+      customerOptionLabels(apple, ["กล้วย"], fallbackOptionGroups),
+    ).toEqual(["กราโนล่ารสกล้วย"]);
+    expect(customerOptionLabels(apple, ["กล้วย"])).toEqual(["กราโนล่ารสกล้วย"]);
+
+    const request = createCustomerRequest(
+      "req-live-granola",
+      "owner-1",
+      [
+        {
+          id: "line-1",
+          productId: livePlainGranola.id,
+          productName: livePlainGranola.name,
+          basePrice: livePlainGranola.price,
+          selectedOptions: ["กราโนล่าน้ำผึ้ง"],
+          selectedOptionIds: ["กราโนล่าน้ำผึ้ง"],
+          quantity: 1,
+          unitPrice: livePlainGranola.price,
+        },
+        {
+          id: "line-2",
+          productId: livePlainGranola.id,
+          productName: livePlainGranola.name,
+          basePrice: livePlainGranola.price,
+          selectedOptions: ["บิสคอฟ(ชิ้น)"],
+          selectedOptionIds: ["บิสคอฟ(ชิ้น)"],
+          quantity: 1,
+          unitPrice: livePlainGranola.price,
+        },
+      ],
+      [livePlainGranola],
+      {},
+      {},
+      undefined,
+      fallbackOptionGroups,
+    );
+    const trusted = rebuildTrustedCustomerConfirmation(
+      request,
+      [livePlainGranola],
+      {},
+      fallbackOptionGroups,
+    );
+    expect(trusted.items.map((item) => item.selectedOptions)).toEqual([
+      ["กราโนล่าน้ำผึ้ง"],
+      ["บิสคอฟ(ชิ้น)"],
+    ]);
   });
 });

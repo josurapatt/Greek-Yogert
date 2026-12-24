@@ -1,4 +1,9 @@
-import { granolaFlavorIdsByName, toppings } from "./data";
+import {
+  formatGranolaOptionLabel,
+  granolaFlavorIdsByName,
+  livePlainGranolaChoices,
+  toppings,
+} from "./data";
 import type {
   ChoiceSurchargeChannel,
   ChannelToppingRules,
@@ -119,18 +124,29 @@ const fallbackGranolaGroup: OptionGroup = {
   maxSelections: 1,
   allowDuplicates: false,
   pricingMode: "choice-surcharge",
-  choices: Object.entries(granolaFlavorIdsByName).map(
-    ([name, availabilityId], displayOrder) => ({
+  choices: [
+    ...Object.entries(granolaFlavorIdsByName).map(
+      ([name, availabilityId], displayOrder) => ({
+        id: name,
+        name,
+        active: true,
+        displayOrder,
+        classification: "normal" as const,
+        surcharge: 0,
+        availabilityId,
+        everUsed: true,
+      }),
+    ),
+    ...livePlainGranolaChoices.map((name, index) => ({
       id: name,
       name,
       active: true,
-      displayOrder,
-      classification: "normal",
+      displayOrder: Object.keys(granolaFlavorIdsByName).length + index,
+      classification: "normal" as const,
       surcharge: 0,
-      availabilityId,
       everUsed: true,
-    }),
-  ),
+    })),
+  ],
 };
 
 export const fallbackOptionGroups: OptionGroup[] = [
@@ -615,7 +631,7 @@ export function selectedOptionLabels(
     if (!entry) throw new Error(`Unknown option choice ${id}`);
     if (entry.group.id === toppingsOptionGroupId) return entry.choice.name;
     if (entry.group.id === granolaFlavourOptionGroupId)
-      return `กราโนล่ารส${entry.choice.name}`;
+      return formatGranolaOptionLabel(entry.choice.name);
     return `${entry.group.displayName}: ${entry.choice.name}`;
   });
 }

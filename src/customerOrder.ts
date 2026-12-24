@@ -4,7 +4,7 @@ import {
   orderTotals,
   prepareOrderItems,
 } from "./lib";
-import { toppings } from "./data";
+import { formatGranolaOptionLabel, toppings } from "./data";
 import {
   assertCustomerRequestPolicy,
   customerRequestSchemaVersion,
@@ -76,7 +76,7 @@ export function customerOptionLabels(
     return selectedOptionLabels(product, selectedOptionIds, catalogue);
   }
   if (product.optionMode === "granola")
-    return selectedOptionIds.map((name) => `กราโนล่ารส${name}`);
+    return selectedOptionIds.map(formatGranolaOptionLabel);
   if (product.optionMode === "toppings")
     return selectedOptionIds.map(
       (id) => toppings.find((entry) => entry.id === id)?.name ?? id,
