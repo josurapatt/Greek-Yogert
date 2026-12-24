@@ -33,6 +33,22 @@ export const granolaFlavorIdsByName: Record<string, string> = {
   ช็อกโกแลต: "granola-chocolate",
   น้ำผึ้ง: "granola-honey",
 };
+export const livePlainGranolaChoices: readonly string[] = [
+  "กราโนล่าน้ำผึ้ง",
+  "กราโนล่าเบอร์รี่รวม",
+  "กราโนล่าชอคโกแลต",
+  "น้ำผึ้งเปล่า",
+  "บราวนี่",
+  "โอริโอ้บด",
+  "บิสคอฟ(ชิ้น)",
+  "บิสคอฟ(บด)",
+];
+
+export function formatGranolaOptionLabel(name: string): string {
+  if (name.startsWith("กราโนล่า") || livePlainGranolaChoices.includes(name))
+    return name;
+  return `กราโนล่ารส${name}`;
+}
 const common = {
   premiumIncludedSurcharge: 5,
   extraNormalPrice: 10,
