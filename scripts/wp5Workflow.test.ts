@@ -51,8 +51,11 @@ describe("WP5 isolated release workflow", () => {
     ).toBe(true);
   });
 
-  it("leaves the safeguarded Production workflow Customer-disabled", () => {
-    expect(productionWorkflow).toContain('VITE_CUSTOMER_QR_ENABLED: "false"');
+  it("keeps the Production workflow Customer-QR-enabled and Hosting-only", () => {
+    expect(productionWorkflow).toContain('VITE_CUSTOMER_QR_ENABLED: "true"');
+    expect(productionWorkflow).not.toContain(
+      'VITE_CUSTOMER_QR_ENABLED: "false"',
+    );
     expect(productionWorkflow).toContain("--only hosting");
   });
 });
