@@ -8,8 +8,9 @@ on:
         required: true
         type: string
       expected_fingerprint:
-        description: Exact reviewed projection fingerprint
-        required: true
+        description: Exact reviewed projection fingerprint (optional for dry-run; required for apply)
+        required: false
+        default: ""
         type: string
       mode:
         description: Defaults to dry-run; apply requires the typed confirmation
@@ -36,7 +37,7 @@ concurrency:
 
 jobs:
   project-production-public-data:
-    if: inputs.mode == 'dry-run' || inputs.confirmation == 'APPLY_PUBLIC_PROJECTION'
+    if: inputs.mode == 'dry-run' || (inputs.confirmation == 'APPLY_PUBLIC_PROJECTION' && inputs.expected_fingerprint != '')
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -54,11 +55,14 @@ jobs:
         env:
           APPROVED_SOURCE_SHA: ${{ inputs.approved_source_sha }}
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+          PROJECTION_MODE: ${{ inputs.mode }}
           EXPECTED_FINGERPRINT: ${{ inputs.expected_fingerprint }}
         run: |
           test "${#APPROVED_SOURCE_SHA}" -eq 40
           test "$(git rev-parse HEAD)" = "$APPROVED_SOURCE_SHA"
-          test -n "$EXPECTED_FINGERPRINT"
+          if [ "$PROJECTION_MODE" = "apply" ]; then
+            test -n "$EXPECTED_FINGERPRINT"
+          fi
           test "$FIREBASE_PROJECT_ID" = "greek-yogert"
           test "$FIREBASE_PROJECT_ID" != "greek-yogert-customer-uat-2026"
       - name: Prepare Production credentials
@@ -72,5 +76,13 @@ jobs:
       - name: Run guarded Production public projection
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+          PROJECTION_MODE: ${{ inputs.mode }}
+          EXPECTED_FINGERPRINT: ${{ inputs.expected_fingerprint }}
+          PROJECTION_CONFIRMATION: ${{ inputs.confirmation }}
+          ALLOW_STALE_DELETE: ${{ inputs.allow_stale_delete }}
         run: |
-          pnpm projection:public -- --project greek-yogert --mode "${{ inputs.mode }}" --expected-fingerprint "${{ inputs.expected_fingerprint }}" --confirm "${{ inputs.confirmation }}" --allow-stale-delete "${{ inputs.allow_stale_delete }}"
+          args=(--project greek-yogert --mode "$PROJECTION_MODE" --confirm "$PROJECTION_CONFIRMATION" --allow-stale-delete "$ALLOW_STALE_DELETE")
+          if [ -n "$EXPECTED_FINGERPRINT" ]; then
+            args+=(--expected-fingerprint "$EXPECTED_FINGERPRINT")
+          fi
+          pnpm projection:public -- "${args[@]}"

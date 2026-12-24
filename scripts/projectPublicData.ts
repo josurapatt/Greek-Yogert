@@ -308,8 +308,6 @@ async function remoteRun(
       "Projection target must be the exact UAT or Production project",
     );
   if (mode === "apply") {
-    if (projectId === productionProject)
-      throw new Error("Catalogue projection apply is forbidden for Production");
     if (!expectedFingerprint)
       throw new Error("Apply requires --expected-fingerprint");
     if (argument("confirm") !== applyConfirmation)
@@ -509,7 +507,11 @@ async function main() {
     throw new Error("Projection mode must be dry-run or apply");
   if (offline && mode !== "dry-run")
     throw new Error("Offline projection supports dry-run only");
-  const expectedFingerprint = argument("expected-fingerprint") || undefined;
+  const rawExpectedFingerprint = argument("expected-fingerprint")?.trim();
+  const expectedFingerprint =
+    rawExpectedFingerprint && !rawExpectedFingerprint.startsWith("--")
+      ? rawExpectedFingerprint
+      : undefined;
   const checkedOutSha = execFileSync("git", ["rev-parse", "HEAD"], {
     encoding: "utf8",
   }).trim();
