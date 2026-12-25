@@ -384,6 +384,57 @@ export function prepareCatalogueForProducts(
   return { products, catalogue };
 }
 
+export function prepareCatalogueForBackupRestore(
+  products: Product[],
+  existingCatalogue: OptionGroup[],
+  importedOptionGroups?: OptionGroup[],
+): { products: Product[]; catalogue: OptionGroup[] } {
+  if (importedOptionGroups === undefined)
+    return prepareCatalogueForProducts(products, existingCatalogue);
+  if (!Array.isArray(importedOptionGroups))
+    throw new Error("รูปแบบไฟล์สำรองไม่ถูกต้อง");
+
+  const normalizedExisting = normalizeOptionCatalogue(existingCatalogue);
+  const existingById = new Map(
+    normalizedExisting.map((group) => [group.id, group]),
+  );
+  const normalizedImported = importedOptionGroups.map(normalizeOptionGroup);
+  const importedIds = new Set(normalizedImported.map((group) => group.id));
+
+  const merged: OptionGroup[] = [
+    ...normalizedExisting.filter((group) => !importedIds.has(group.id)),
+    ...normalizedImported.map((group) => {
+      const existing = existingById.get(group.id);
+      if (!existing) return group;
+      const existingChoices = new Map(
+        existing.choices.map((choice) => [choice.id, choice]),
+      );
+      const importedChoiceIds = new Set(
+        group.choices.map((choice) => choice.id),
+      );
+      return {
+        ...group,
+        choices: [
+          ...group.choices.map((choice) => ({
+            ...choice,
+            everUsed:
+              choice.everUsed ||
+              existingChoices.get(choice.id)?.everUsed === true,
+          })),
+          ...existing.choices
+            .filter((choice) => !importedChoiceIds.has(choice.id))
+            .map((choice) => ({ ...choice, active: false })),
+        ],
+      };
+    }),
+  ];
+
+  return prepareCatalogueForProducts(
+    products,
+    normalizeOptionCatalogue(merged),
+  );
+}
+
 export function sameOptionGroup(
   left: OptionGroup | undefined,
   right: OptionGroup | undefined,

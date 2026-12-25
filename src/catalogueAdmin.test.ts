@@ -5,6 +5,7 @@ import {
   hardDeleteChoiceDecision,
   isValidGeneratedCatalogueId,
   markAssignedChoicesEverUsed,
+  prepareCatalogueForBackupRestore,
   prepareOptionGroupSave,
   prepareProductCatalogueSave,
   resolveCatalogueDraftIds,
@@ -487,5 +488,72 @@ describe("catalogue administration policy", () => {
         catalogue: normalized,
       }),
     ).toThrow(/unknown option group/i);
+  });
+
+  it("merges backup option groups without deleting choices or resetting everUsed", () => {
+    const existingGroup = {
+      ...customGroup(),
+      choices: [
+        { ...customGroup().choices[0], everUsed: true },
+        { ...customGroup().choices[1], active: true, everUsed: true },
+      ],
+    };
+    const otherExisting = {
+      ...customGroup(),
+      id: "kept-group",
+      displayOrder: 40,
+      choices: [
+        {
+          ...customGroup().choices[0],
+          id: "kept-choice",
+        },
+      ],
+    };
+    const importedGroup: OptionGroup = {
+      ...customGroup(),
+      displayName: "Sauce Updated",
+      choices: [
+        { ...customGroup().choices[0], name: "Caramel Deluxe", everUsed: false },
+      ],
+    };
+    const importedNewGroup: OptionGroup = {
+      ...customGroup(),
+      id: "drizzles",
+      displayName: "Drizzles",
+      displayOrder: 50,
+      choices: [
+        {
+          ...customGroup().choices[0],
+          id: "choice-honey",
+          name: "Honey",
+          everUsed: false,
+        },
+      ],
+    };
+
+    const restored = prepareCatalogueForBackupRestore(
+      [defaultProducts[0]],
+      [...fallbackOptionGroups, existingGroup, otherExisting],
+      [importedGroup, importedNewGroup],
+    );
+
+    const restoredSauce = restored.catalogue.find((g) => g.id === "sauce")!;
+    expect(restoredSauce.displayName).toBe("Sauce Updated");
+    expect(
+      restoredSauce.choices.find((c) => c.id === "choice-caramel"),
+    ).toMatchObject({ name: "Caramel Deluxe", everUsed: true });
+    expect(
+      restoredSauce.choices.find((c) => c.id === "choice-berry"),
+    ).toMatchObject({ active: false, everUsed: true });
+    expect(restored.catalogue.some((g) => g.id === "kept-group")).toBe(true);
+    expect(restored.catalogue.some((g) => g.id === "drizzles")).toBe(true);
+
+    // Legacy v1 backup without optionGroups preserves existing catalogue
+    const v1Restored = prepareCatalogueForBackupRestore(
+      [defaultProducts[0]],
+      [...fallbackOptionGroups, existingGroup],
+      undefined,
+    );
+    expect(v1Restored.catalogue.some((g) => g.id === "sauce")).toBe(true);
   });
 });

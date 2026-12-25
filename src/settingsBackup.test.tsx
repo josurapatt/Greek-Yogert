@@ -1,0 +1,122 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultProducts } from "./data";
+import { fallbackOptionGroups } from "./optionCatalogue";
+
+const mocks = vi.hoisted(() => ({
+  catalogueError: "",
+  importBackup: vi.fn(async () => undefined),
+}));
+
+vi.mock("./firebase", () => ({
+  db: null,
+  firebaseReady: false,
+}));
+
+vi.mock("./store", () => ({
+  useAuth: () => ({ user: { email: "staff@example.com" } }),
+  useData: () => ({
+    products: defaultProducts,
+    optionGroups: fallbackOptionGroups,
+    catalogueError: mocks.catalogueError,
+    orders: [],
+    importBackup: mocks.importBackup,
+  }),
+}));
+
+vi.mock("./components/CustomerOrderingSettingsSection", () => ({
+  default: () => null,
+}));
+
+import SettingsPage from "./pages/SettingsPage";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+beforeEach(() => {
+  mocks.catalogueError = "";
+  mocks.importBackup.mockClear();
+  localStorage.clear();
+});
+
+describe("SettingsPage backup and restore with optionGroups", () => {
+  it("exports version 2 JSON containing optionGroups and choices", async () => {
+    let exportedBlob: Blob | undefined;
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: vi.fn((blob: Blob) => {
+        exportedBlob = blob;
+        return "blob:backup";
+      }),
+      revokeObjectURL: vi.fn(),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: /ดาวน์โหลด JSON/ }));
+
+    await waitFor(() =>
+      expect(screen.getByText("สำรองข้อมูลเรียบร้อย")).toBeTruthy(),
+    );
+    expect(exportedBlob).toBeDefined();
+    const parsed = JSON.parse(await exportedBlob!.text()) as {
+      version: number;
+      products: unknown[];
+      optionGroups: Array<{ id: string; choices: unknown[] }>;
+      orders: unknown[];
+    };
+    expect(parsed.version).toBe(2);
+    expect(parsed.products).toHaveLength(defaultProducts.length);
+    expect(parsed.optionGroups.map((g) => g.id)).toEqual(
+      fallbackOptionGroups.map((g) => g.id),
+    );
+    expect(parsed.optionGroups[0].choices.length).toBeGreaterThan(0);
+  });
+
+  it("refuses to create a partial backup when catalogueError is present", async () => {
+    mocks.catalogueError = "Option group toppings exceeds the maximum of 50 choices.";
+    render(<SettingsPage />);
+    fireEvent.click(screen.getByRole("button", { name: /ดาวน์โหลด JSON/ }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "ไม่สามารถสำรองข้อมูลกลุ่มตัวเลือกได้ในขณะนี้ จึงไม่สร้างไฟล์สำรองที่ไม่ครบ",
+        ),
+      ).toBeTruthy(),
+    );
+  });
+
+  it("forwards optionGroups from an uploaded backup file to importBackup", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { container } = render(<SettingsPage />);
+    const fileInput = container.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    const backupFile = {
+      text: async () =>
+        JSON.stringify({
+          version: 2,
+          products: defaultProducts,
+          optionGroups: fallbackOptionGroups,
+          orders: [],
+        }),
+    } as unknown as File;
+
+    fireEvent.change(fileInput, { target: { files: [backupFile] } });
+
+    await waitFor(() => expect(mocks.importBackup).toHaveBeenCalledOnce());
+    const [payload] = mocks.importBackup.mock.calls[0] as unknown as [
+      { optionGroups: typeof fallbackOptionGroups },
+    ];
+    expect(payload.optionGroups).toEqual(fallbackOptionGroups);
+  });
+});

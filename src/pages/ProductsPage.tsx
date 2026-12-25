@@ -6,7 +6,12 @@ import OptionGroupManager from "../components/OptionGroupManager";
 import ProductOptionAssignmentsField from "../components/ProductOptionAssignmentsField";
 import { catalogueAdminErrorMessage } from "../catalogueAdmin";
 import { normalizeProduct, toppings } from "../data";
-import { getChannelRules, getProductPrice, money } from "../lib";
+import {
+  getChannelRules,
+  getChoiceSurchargeHint,
+  getProductPrice,
+  money,
+} from "../lib";
 import { productSelectedOptionLimits } from "../customerRequestPolicy";
 import {
   fallbackOptionGroups,
@@ -849,7 +854,10 @@ export default function ProductsPage() {
                         value={
                           choiceEditor.choice.channelSurcharges?.[channel] ?? ""
                         }
-                        placeholder={`ใช้ค่าเริ่มต้น ${choiceEditor.choice.surcharge} บาท`}
+                        placeholder={getChoiceSurchargeHint(
+                          choiceEditor.choice,
+                          channel,
+                        )}
                         onChange={(event) =>
                           setChoiceChannelSurcharge(channel, event.target.value)
                         }
@@ -874,8 +882,9 @@ export default function ProductsPage() {
                   </button>
                 </div>
                 <p className="hint">
-                  เว้นว่างเพื่อใช้ราคาเพิ่มเริ่มต้น โดย Customer QR จะใช้ราคา
-                  หน้าร้านเมื่อไม่ได้กำหนดราคาเฉพาะ
+                  เว้นว่างเพื่อใช้ค่าเริ่มต้น โดย OpenChat และ Customer QR
+                  จะใช้ราคาหน้าร้าน และ Grab จะใช้ราคา LINE MAN
+                  เมื่อไม่ได้กำหนดราคาเฉพาะ
                 </p>
                 {choiceError && <p className="validation">{choiceError}</p>}
                 <div className="modal-footer">
