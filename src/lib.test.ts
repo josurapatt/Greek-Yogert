@@ -7,9 +7,12 @@ import {
 } from "./data";
 import {
   calculateUnitPrice,
+  cataloguePricingUnavailableError,
   createOrder,
   getChannelRules,
+  getChoiceSurchargeHint,
   getProductPrice,
+  isSelectionAvailable,
   nextLocalQueue,
   orderTotals,
   prepareOrderItems,
@@ -17,7 +20,7 @@ import {
   repriceCartItems,
   validateSelection,
 } from "./lib";
-import type { CartItem, OrderChannel, Product } from "./types";
+import type { CartItem, OptionChoice, OrderChannel, Product } from "./types";
 import { buildOrderExportRows, completedSalesSummary } from "./reporting";
 
 const product = (id: string) =>
@@ -345,5 +348,101 @@ describe("reports and export snapshots", () => {
     expect(rows[0]["ยอดรวมรายการ"]).toBe(400);
     expect(rows[0]["ช่องทางการขาย"]).toBe("LINE MAN");
     expect(rows[1]["สถานะ"]).toBe("ยกเลิก");
+  });
+});
+
+describe("catalogue pricing resilience and surcharge hints", () => {
+  it("fails gracefully in priceCartItem/repriceCartItems/isSelectionAvailable when a referenced group is missing", () => {
+    const brokenProduct: Product = {
+      ...sizeS,
+      id: "broken-catalogue-product",
+      optionGroupAssignments: [{ groupId: "missing-group" }],
+    };
+    const line: CartItem = {
+      id: "line-broken",
+      productId: brokenProduct.id,
+      productName: brokenProduct.name,
+      basePrice: brokenProduct.price,
+      selectedOptions: ["Missing"],
+      selectedOptionIds: ["missing-choice"],
+      quantity: 2,
+      unitPrice: 120,
+    };
+
+    expect(
+      isSelectionAvailable(brokenProduct, "missing-choice", {}, []),
+    ).toBe(false);
+    const priced = priceCartItem(
+      line,
+      brokenProduct,
+      "หน้าร้าน",
+      toppings,
+      {},
+      [],
+    );
+    expect(priced.validationError).toBe(cataloguePricingUnavailableError);
+    expect(priced.unitPrice).toBe(120);
+    expect(priced.lineTotal).toBe(240);
+
+    const repriced = repriceCartItems(
+      [line],
+      [brokenProduct],
+      "Lineman",
+      toppings,
+      {},
+      [],
+    );
+    expect(repriced[0].validationError).toBe(cataloguePricingUnavailableError);
+    expect(repriced[0].basePrice).toBe(getProductPrice(brokenProduct, "Lineman"));
+    expect(() =>
+      prepareOrderItems([line], [brokenProduct], "หน้าร้าน", toppings, {}, []),
+    ).toThrow(cataloguePricingUnavailableError);
+  });
+
+  it("shows accurate channel fallback hints for choice surcharges", () => {
+    const baseChoice: OptionChoice = {
+      id: "c1",
+      name: "Test",
+      active: true,
+      displayOrder: 0,
+      classification: "normal",
+      surcharge: 10,
+      everUsed: false,
+    };
+    expect(getChoiceSurchargeHint(baseChoice, "หน้าร้าน")).toBe(
+      "ใช้ค่าเริ่มต้น 10 บาท",
+    );
+    expect(getChoiceSurchargeHint(baseChoice, "Openchat")).toBe(
+      "ใช้ค่าเริ่มต้น 10 บาท",
+    );
+    expect(getChoiceSurchargeHint(baseChoice, "customerQr")).toBe(
+      "ใช้ค่าเริ่มต้น 10 บาท",
+    );
+    expect(getChoiceSurchargeHint(baseChoice, "Lineman")).toBe(
+      "ใช้ค่าเริ่มต้น 10 บาท",
+    );
+    expect(getChoiceSurchargeHint(baseChoice, "Grab")).toBe(
+      "ใช้ค่าเริ่มต้น 10 บาท",
+    );
+
+    const overriddenChoice: OptionChoice = {
+      ...baseChoice,
+      channelSurcharges: { หน้าร้าน: 15, Lineman: 25 },
+    };
+    expect(getChoiceSurchargeHint(overriddenChoice, "Openchat")).toBe(
+      "ใช้ราคาหน้าร้าน 15 บาท",
+    );
+    expect(getChoiceSurchargeHint(overriddenChoice, "customerQr")).toBe(
+      "ใช้ราคาหน้าร้าน 15 บาท",
+    );
+    expect(getChoiceSurchargeHint(overriddenChoice, "Grab")).toBe(
+      "ใช้ราคา LINE MAN 25 บาท",
+    );
+    expect(getChoiceSurchargeHint(overriddenChoice, "หน้าร้าน")).toBe(
+      "ใช้ค่าเริ่มต้น 10 บาท",
+    );
+    expect(getChoiceSurchargeHint(overriddenChoice, "Lineman")).toBe(
+      "ใช้ค่าเริ่มต้น 10 บาท",
+    );
   });
 });

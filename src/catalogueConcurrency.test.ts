@@ -10,6 +10,11 @@ import {
   serializePrivateOptionChoice,
   serializePrivateOptionGroup,
 } from "./optionCataloguePersistence";
+import {
+  buildPublicProjection,
+  publicProjectionWritePlan,
+} from "./publicProjection";
+import { defaultProducts } from "./data";
 import { fallbackOptionGroups } from "./optionCatalogue";
 import type { OptionChoice, OptionGroup } from "./types";
 
@@ -129,5 +134,22 @@ describe("Catalogue save concurrency", () => {
         fingerprint: "cc3-created-by-another-writer",
       }),
     ).toThrow(/changed concurrently/);
+  });
+
+  it("plans only policy and control updates when toggling topping availability", () => {
+    const current = buildPublicProjection(
+      defaultProducts,
+      { banana: true },
+      fallbackOptionGroups,
+    );
+    const next = buildPublicProjection(
+      defaultProducts,
+      { banana: false },
+      fallbackOptionGroups,
+    );
+    const plan = publicProjectionWritePlan(current, next);
+    expect(plan.menuIds).toEqual([]);
+    expect(plan.optionGroupIds).toEqual([]);
+    expect(plan.updatePolicyAndControl).toBe(true);
   });
 });

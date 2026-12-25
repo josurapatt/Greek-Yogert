@@ -444,33 +444,6 @@ service cloud.firestore {
           || !assignment.keys().hasAll(['minSelections', 'maxSelections'])
           || assignment.maxSelections >= assignment.minSelections);
     }
-    function validOptionChoice(choice, publicData) {
-      return choice is map
-        && publicData
-        && choice.keys().hasOnly([
-          'id', 'name', 'active', 'displayOrder', 'classification',
-          'surcharge', 'availabilityId'
-        ])
-        && choice.keys().hasAll([
-          'id', 'name', 'active', 'displayOrder', 'classification',
-          'surcharge'
-        ])
-        && validBoundedString(choice.id, 120)
-        && choice.id.size() > 0
-        && validBoundedString(choice.name, 120)
-        && choice.name.size() > 0
-        && choice.active is bool
-        && choice.displayOrder is int
-        && choice.displayOrder >= 0
-        && choice.displayOrder <= 10000
-        && choice.classification in ['normal', 'premium']
-        && choice.surcharge is int
-        && choice.surcharge >= 0
-        && choice.surcharge <= 5000
-        && (!choice.keys().hasAny(['availabilityId'])
-          || (validBoundedString(choice.availabilityId, 120)
-            && choice.availabilityId.size() > 0));
-    }
     function validChoiceChannelSurcharges(value) {
       return value is map
         && value.keys().hasOnly([
@@ -482,89 +455,142 @@ service cloud.firestore {
         && (!value.keys().hasAny(['Grab']) || validMoney(value.Grab))
         && (!value.keys().hasAny(['customerQr']) || validMoney(value.customerQr));
     }
-    function validOptionChoiceAt(choices, index, publicData) {
-      return choices.size() <= index
-        || validOptionChoice(choices[index], publicData);
+    function validStrictOptionChoice(c, k, cls) {
+      return c.keys().hasOnly(k)
+        && c.id > ''
+        && c.name > ''
+        && c.active is bool
+        && c.displayOrder is int
+        && c.classification in cls
+        && c.surcharge is int && c.surcharge >= 0 && c.surcharge <= 5000;
     }
-    function validOptionChoices0To4(choices, publicData) {
-      return validOptionChoiceAt(choices, 0, publicData)
-        && validOptionChoiceAt(choices, 1, publicData)
-        && validOptionChoiceAt(choices, 2, publicData)
-        && validOptionChoiceAt(choices, 3, publicData)
-        && validOptionChoiceAt(choices, 4, publicData);
+    function validStrictChoices0To9(cs, n, k, cls) {
+      return validStrictOptionChoice(cs[0], k, cls)
+        && (n <= 1 || validStrictOptionChoice(cs[1], k, cls))
+        && (n <= 2 || validStrictOptionChoice(cs[2], k, cls))
+        && (n <= 3 || validStrictOptionChoice(cs[3], k, cls))
+        && (n <= 4 || validStrictOptionChoice(cs[4], k, cls))
+        && (n <= 5 || validStrictOptionChoice(cs[5], k, cls))
+        && (n <= 6 || validStrictOptionChoice(cs[6], k, cls))
+        && (n <= 7 || validStrictOptionChoice(cs[7], k, cls))
+        && (n <= 8 || validStrictOptionChoice(cs[8], k, cls))
+        && (n <= 9 || validStrictOptionChoice(cs[9], k, cls));
     }
-    function validOptionChoices5To9(choices, publicData) {
-      return validOptionChoiceAt(choices, 5, publicData)
-        && validOptionChoiceAt(choices, 6, publicData)
-        && validOptionChoiceAt(choices, 7, publicData)
-        && validOptionChoiceAt(choices, 8, publicData)
-        && validOptionChoiceAt(choices, 9, publicData);
+    function validPublicChoiceCore(c, k) {
+      return c.keys().hasOnly(k)
+        && c.surcharge is int && c.surcharge >= 0 && c.surcharge <= 5000;
     }
-    function validOptionChoices10To14(choices, publicData) {
-      return validOptionChoiceAt(choices, 10, publicData)
-        && validOptionChoiceAt(choices, 11, publicData)
-        && validOptionChoiceAt(choices, 12, publicData)
-        && validOptionChoiceAt(choices, 13, publicData)
-        && validOptionChoiceAt(choices, 14, publicData);
+    function validCoreChoices0To9(cs, k) {
+      return validPublicChoiceCore(cs[0], k)
+        && validPublicChoiceCore(cs[1], k)
+        && validPublicChoiceCore(cs[2], k)
+        && validPublicChoiceCore(cs[3], k)
+        && validPublicChoiceCore(cs[4], k)
+        && validPublicChoiceCore(cs[5], k)
+        && validPublicChoiceCore(cs[6], k)
+        && validPublicChoiceCore(cs[7], k)
+        && validPublicChoiceCore(cs[8], k)
+        && validPublicChoiceCore(cs[9], k);
     }
-    function validOptionChoices15To19(choices, publicData) {
-      return validOptionChoiceAt(choices, 15, publicData)
-        && validOptionChoiceAt(choices, 16, publicData)
-        && validOptionChoiceAt(choices, 17, publicData)
-        && validOptionChoiceAt(choices, 18, publicData)
-        && validOptionChoiceAt(choices, 19, publicData);
+    function validCoreChoices10To19(cs, n, k) {
+      return validPublicChoiceCore(cs[10], k)
+        && (n <= 11 || validPublicChoiceCore(cs[11], k))
+        && (n <= 12 || validPublicChoiceCore(cs[12], k))
+        && (n <= 13 || validPublicChoiceCore(cs[13], k))
+        && (n <= 14 || validPublicChoiceCore(cs[14], k))
+        && (n <= 15 || validPublicChoiceCore(cs[15], k))
+        && (n <= 16 || validPublicChoiceCore(cs[16], k))
+        && (n <= 17 || validPublicChoiceCore(cs[17], k))
+        && (n <= 18 || validPublicChoiceCore(cs[18], k))
+        && (n <= 19 || validPublicChoiceCore(cs[19], k));
     }
-    function validOptionChoices20To24(choices, publicData) {
-      return validOptionChoiceAt(choices, 20, publicData)
-        && validOptionChoiceAt(choices, 21, publicData)
-        && validOptionChoiceAt(choices, 22, publicData)
-        && validOptionChoiceAt(choices, 23, publicData)
-        && validOptionChoiceAt(choices, 24, publicData);
+    function validPublicChoiceKeys0To9(cs, k) {
+      return cs[0].keys().hasOnly(k)
+        && cs[1].keys().hasOnly(k)
+        && cs[2].keys().hasOnly(k)
+        && cs[3].keys().hasOnly(k)
+        && cs[4].keys().hasOnly(k)
+        && cs[5].keys().hasOnly(k)
+        && cs[6].keys().hasOnly(k)
+        && cs[7].keys().hasOnly(k)
+        && cs[8].keys().hasOnly(k)
+        && cs[9].keys().hasOnly(k);
     }
-    function validOptionChoices25To29(choices, publicData) {
-      return validOptionChoiceAt(choices, 25, publicData)
-        && validOptionChoiceAt(choices, 26, publicData)
-        && validOptionChoiceAt(choices, 27, publicData)
-        && validOptionChoiceAt(choices, 28, publicData)
-        && validOptionChoiceAt(choices, 29, publicData);
+    function validPublicChoiceKeys10To19(cs, k) {
+      return cs[10].keys().hasOnly(k)
+        && cs[11].keys().hasOnly(k)
+        && cs[12].keys().hasOnly(k)
+        && cs[13].keys().hasOnly(k)
+        && cs[14].keys().hasOnly(k)
+        && cs[15].keys().hasOnly(k)
+        && cs[16].keys().hasOnly(k)
+        && cs[17].keys().hasOnly(k)
+        && cs[18].keys().hasOnly(k)
+        && cs[19].keys().hasOnly(k);
     }
-    function validOptionChoices30To34(choices, publicData) {
-      return validOptionChoiceAt(choices, 30, publicData)
-        && validOptionChoiceAt(choices, 31, publicData)
-        && validOptionChoiceAt(choices, 32, publicData)
-        && validOptionChoiceAt(choices, 33, publicData)
-        && validOptionChoiceAt(choices, 34, publicData);
+    function validPublicChoiceKeys20To29(cs, n, k) {
+      return cs[20].keys().hasOnly(k)
+        && (n <= 21 || cs[21].keys().hasOnly(k))
+        && (n <= 22 || cs[22].keys().hasOnly(k))
+        && (n <= 23 || cs[23].keys().hasOnly(k))
+        && (n <= 24 || cs[24].keys().hasOnly(k))
+        && (n <= 25 || cs[25].keys().hasOnly(k))
+        && (n <= 26 || cs[26].keys().hasOnly(k))
+        && (n <= 27 || cs[27].keys().hasOnly(k))
+        && (n <= 28 || cs[28].keys().hasOnly(k))
+        && (n <= 29 || cs[29].keys().hasOnly(k));
     }
-    function validOptionChoices35To39(choices, publicData) {
-      return validOptionChoiceAt(choices, 35, publicData)
-        && validOptionChoiceAt(choices, 36, publicData)
-        && validOptionChoiceAt(choices, 37, publicData)
-        && validOptionChoiceAt(choices, 38, publicData)
-        && validOptionChoiceAt(choices, 39, publicData);
+    function validPublicChoiceKeys30To39(cs, n, k) {
+      return cs[30].keys().hasOnly(k)
+        && (n <= 31 || cs[31].keys().hasOnly(k))
+        && (n <= 32 || cs[32].keys().hasOnly(k))
+        && (n <= 33 || cs[33].keys().hasOnly(k))
+        && (n <= 34 || cs[34].keys().hasOnly(k))
+        && (n <= 35 || cs[35].keys().hasOnly(k))
+        && (n <= 36 || cs[36].keys().hasOnly(k))
+        && (n <= 37 || cs[37].keys().hasOnly(k))
+        && (n <= 38 || cs[38].keys().hasOnly(k))
+        && (n <= 39 || cs[39].keys().hasOnly(k));
     }
-    function validOptionChoices40To44(choices, publicData) {
-      return validOptionChoiceAt(choices, 40, publicData)
-        && validOptionChoiceAt(choices, 41, publicData)
-        && validOptionChoiceAt(choices, 42, publicData)
-        && validOptionChoiceAt(choices, 43, publicData)
-        && validOptionChoiceAt(choices, 44, publicData);
+    function validPublicChoiceKeys40To49(cs, n, k) {
+      return cs[40].keys().hasOnly(k)
+        && (n <= 41 || cs[41].keys().hasOnly(k))
+        && (n <= 42 || cs[42].keys().hasOnly(k))
+        && (n <= 43 || cs[43].keys().hasOnly(k))
+        && (n <= 44 || cs[44].keys().hasOnly(k))
+        && (n <= 45 || cs[45].keys().hasOnly(k))
+        && (n <= 46 || cs[46].keys().hasOnly(k))
+        && (n <= 47 || cs[47].keys().hasOnly(k))
+        && (n <= 48 || cs[48].keys().hasOnly(k))
+        && (n <= 49 || cs[49].keys().hasOnly(k));
     }
-    function validOptionChoices45To49(choices, publicData) {
-      return validOptionChoiceAt(choices, 45, publicData)
-        && validOptionChoiceAt(choices, 46, publicData)
-        && validOptionChoiceAt(choices, 47, publicData)
-        && validOptionChoiceAt(choices, 48, publicData)
-        && validOptionChoiceAt(choices, 49, publicData);
-    }
-    function validOptionChoices(choices, publicData) {
-      // Every field is validated on canonical per-Choice documents. Repeating
-      // that validation over the derived 50-Choice public aggregate exceeds
-      // Firestore's 1,000-expression ceiling, so this boundary validates the
-      // aggregate shape/count and the application normalizes every public item.
+    function validOptionChoices(choices) {
+      // Three-tier validation stays safely within Firestore's 1,000-expression ceiling:
+      // - Tier 1 (<=10 choices): strict key allowlist plus all 6 required fields.
+      // - Tier 2 (11..20 choices, covering live groups): key allowlist plus
+      //   strict integer surcharge bounds (0..5000) per choice.
+      // - Tier 3 (21..50 choices): per-choice key allowlist across all 50 slots
+      //   to block leaked private fields (everUsed, channelSurcharges).
+      // Full per-choice bounds remain enforced on canonical private
+      // optionGroups/{groupId}/choices/{choiceId} documents.
+      let n = choices.size();
+      let k = ['id', 'name', 'active', 'displayOrder', 'classification', 'surcharge', 'availabilityId'];
+      let cls = ['normal', 'premium'];
       return choices is list
-        && choices.size() <= 50;
+        && n <= 50
+        && (n == 0
+          || (n <= 10
+            ? validStrictChoices0To9(choices, n, k, cls)
+            : (n <= 20
+              ? validCoreChoices0To9(choices, k)
+                && validCoreChoices10To19(choices, n, k)
+              : validPublicChoiceKeys0To9(choices, k)
+                && validPublicChoiceKeys10To19(choices, k)
+                && validPublicChoiceKeys20To29(choices, n, k)
+                && (n <= 30 || validPublicChoiceKeys30To39(choices, n, k))
+                && (n <= 40 || validPublicChoiceKeys40To49(choices, n, k)))));
     }
-    function validOptionGroup(data, groupId, publicData) {
+    function validOptionGroup(data, groupId) {
       return data.keys().hasOnly([
           'id', 'displayName', 'active', 'displayOrder', 'required',
           'minSelections', 'maxSelections', 'allowDuplicates', 'pricingMode',
@@ -591,7 +617,7 @@ service cloud.firestore {
         && data.maxSelections <= 10
         && data.allowDuplicates is bool
         && data.pricingMode in ['legacy-topping', 'choice-surcharge']
-        && validOptionChoices(data.choices, publicData);
+        && validOptionChoices(data.choices);
     }
     function validPrivateOptionGroup(data, groupId) {
       return data.keys().hasOnly([
@@ -803,7 +829,7 @@ service cloud.firestore {
       allow list: if (isAnonymousCustomer() || isAuthorizedStaff())
         && request.query.limit <= 20;
       allow create, update: if isAuthorizedStaff()
-        && validOptionGroup(request.resource.data, groupId, true);
+        && validOptionGroup(request.resource.data, groupId);
       allow delete: if false;
     }
     match /publicSettings/toppingAvailability {

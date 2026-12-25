@@ -9,10 +9,12 @@ import { db, firebaseReady } from "../firebase";
 import { formatThaiDateTime } from "../lib";
 import { runtimeConfig } from "@runtime-config";
 import { useAuth, useData } from "../store";
+import { readPrivateOptionGroups } from "../optionCatalogueRepository";
 import { loadAllOrdersForBackup } from "../staffFirestore";
 
 export default function SettingsPage() {
-  const { products, orders, importBackup } = useData();
+  const { products, optionGroups, catalogueError, orders, importBackup } =
+    useData();
   const { user } = useAuth();
   const input = useRef<HTMLInputElement>(null);
   const [lastBackup, setLastBackup] = useState(
@@ -29,9 +31,18 @@ export default function SettingsPage() {
   const backup = async () => {
     try {
       setBackingUp(true);
-      const backupOrders = db
-        ? await loadAllOrdersForBackup(db)
-        : { rows: orders, complete: true };
+      if (catalogueError) {
+        setMessage(
+          "ไม่สามารถสำรองข้อมูลกลุ่มตัวเลือกได้ในขณะนี้ จึงไม่สร้างไฟล์สำรองที่ไม่ครบ",
+        );
+        return;
+      }
+      const [backupOrders, backupOptionGroups] = await Promise.all([
+        db
+          ? loadAllOrdersForBackup(db)
+          : Promise.resolve({ rows: orders, complete: true }),
+        db ? readPrivateOptionGroups(db) : Promise.resolve(optionGroups),
+      ]);
       if (!backupOrders.complete) {
         setMessage(
           "ข้อมูลออเดอร์เกินขีดจำกัด 5,000 รายการ จึงไม่สร้างไฟล์สำรองที่ไม่ครบ",
@@ -40,7 +51,13 @@ export default function SettingsPage() {
       }
       const createdAt = new Date().toISOString();
       const payload = JSON.stringify(
-        { version: 1, createdAt, products, orders: backupOrders.rows },
+        {
+          version: 2,
+          createdAt,
+          products,
+          optionGroups: backupOptionGroups,
+          orders: backupOrders.rows,
+        },
         null,
         2,
       );
@@ -95,7 +112,10 @@ export default function SettingsPage() {
         </div>
         <div>
           <h2>สำรองข้อมูลด้วยตนเอง</h2>
-          <p>ดาวน์โหลดสินค้าและออเดอร์ทั้งหมดเป็นไฟล์ JSON เก็บไว้นอกระบบ</p>
+          <p>
+            ดาวน์โหลดสินค้า กลุ่มตัวเลือก และออเดอร์ทั้งหมดเป็นไฟล์ JSON
+            เก็บไว้นอกระบบ
+          </p>
           <small>
             สำรองล่าสุด:{" "}
             {lastBackup ? formatThaiDateTime(lastBackup) : "ยังไม่เคยสำรอง"}

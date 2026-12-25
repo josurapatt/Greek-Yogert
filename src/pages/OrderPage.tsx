@@ -9,7 +9,9 @@ import {
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import ProductModal from "../components/ProductModal";
+import { catalogueAdminErrorMessage } from "../catalogueAdmin";
 import {
+  cataloguePricingUnavailableError,
   channelLabels,
   getProductPrice,
   money,
@@ -30,7 +32,8 @@ const channelDetails: Record<
 };
 
 export default function OrderPage() {
-  const { products, optionGroups, toppingAvailability } = useData();
+  const { products, optionGroups, catalogueError, toppingAvailability } =
+    useData();
   const { items, add, channel, changeChannel, editingOrder } = useCart();
   const [selected, setSelected] = useState<Product | null>(null);
   const active = products.filter((product) => product.active);
@@ -115,6 +118,14 @@ export default function OrderPage() {
           <ShoppingBasket /> ตะกร้า {count > 0 && <b>{count}</b>}
         </Link>
       </div>
+      {catalogueError && (
+        <p className="validation" role="alert">
+          {catalogueAdminErrorMessage(
+            catalogueError,
+            cataloguePricingUnavailableError,
+          )}
+        </p>
+      )}
       <section className="product-grid">
         {active.map((product, index) => (
           <button

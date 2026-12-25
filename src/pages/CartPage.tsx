@@ -13,7 +13,9 @@ import ProductModal from "../components/ProductModal";
 import CartItemOptions from "../components/CartItemOptions";
 import ToppingPackagingDetails from "../components/ToppingPackagingDetails";
 import { toppings } from "../data";
+import { catalogueAdminErrorMessage } from "../catalogueAdmin";
 import {
+  cataloguePricingUnavailableError,
   channelLabels,
   money,
   normalizePaymentMethod,
@@ -42,6 +44,7 @@ export default function CartPage() {
   const {
     products,
     optionGroups,
+    catalogueError,
     toppingAvailability,
     submitOrder,
     replaceOrder,
@@ -172,6 +175,14 @@ export default function CartPage() {
           + เพิ่มสินค้า
         </Link>
       </div>
+      {catalogueError && (
+        <p className="validation" role="alert">
+          {catalogueAdminErrorMessage(
+            catalogueError,
+            cataloguePricingUnavailableError,
+          )}
+        </p>
+      )}
       {!items.length ? (
         <div className="empty">
           <ShoppingBag />

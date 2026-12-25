@@ -13,6 +13,7 @@ import {
   getChoiceSurcharge,
   getChannelGroup,
   getChannelRules,
+  getProductPrice,
   isSelectionAvailable,
   money,
   normalizeToppingPackaging,
@@ -113,12 +114,13 @@ export default function ProductModal({
         productId: product.id,
         cause,
       });
+      const fallbackBasePrice = getProductPrice(product, channel);
       return {
         breakdown: {
-          basePrice: product.price,
+          basePrice: fallbackBasePrice,
           premiumIncludedSurcharge: 0,
           extraToppingCharges: 0,
-          unitPrice: product.price,
+          unitPrice: fallbackBasePrice,
         },
         error: "ข้อมูลราคากำลังอัปเดต กรุณารอสักครู่แล้วลองเปิดสินค้าอีกครั้ง",
       };

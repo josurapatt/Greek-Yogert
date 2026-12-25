@@ -61,7 +61,7 @@ import {
 import {
   assertCatalogueControlUnchanged,
   catalogueControlVersion,
-  prepareCatalogueForProducts,
+  prepareCatalogueForBackupRestore,
   prepareOptionGroupSave,
   prepareProductCatalogueSave,
   sameOptionGroup,
@@ -228,6 +228,7 @@ interface DataValue {
   importBackup(data: {
     products: Product[];
     orders: ShopOrder[];
+    optionGroups?: OptionGroup[];
   }): Promise<void>;
 }
 const DataContext = createContext<DataValue | null>(null);
@@ -665,16 +666,51 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const setToppingAvailability = async (id: string, available: boolean) => {
     if (db) {
       const firestore = db;
+      const controlRef = doc(
+        firestore,
+        "publicProjectionControl",
+        publicProjectionControlId,
+      );
+      const privateRef = doc(firestore, "settings", "toppingAvailability");
+      const baselineControl = await getDoc(controlRef);
+      const baselineControlVersion = catalogueControlVersion(
+        baselineControl.exists(),
+        baselineControl.data(),
+      );
+      const [currentProductsSnapshot, catalogue] = await Promise.all([
+        getDocs(query(collection(firestore, "products"), limit(100))),
+        readPrivateOptionGroups(firestore),
+      ]);
+      const currentProducts = currentProductsSnapshot.docs.map((entry) =>
+        normalizeProduct(entry.data() as Product),
+      );
       await runTransaction(firestore, async (transaction) => {
-        const privateRef = doc(firestore, "settings", "toppingAvailability");
-        const current = await transaction.get(privateRef);
+        const [control, current] = await Promise.all([
+          transaction.get(controlRef),
+          transaction.get(privateRef),
+        ]);
+        assertCatalogueControlUnchanged(
+          baselineControlVersion,
+          control.exists(),
+          control.data(),
+        );
+        const currentAvailability =
+          (current.data()?.availability as ToppingAvailability | undefined) ??
+          {};
         const next = {
-          ...((current.data()?.availability as
-            | ToppingAvailability
-            | undefined) ?? {}),
+          ...currentAvailability,
           [id]: available,
         };
-        const projection = buildPublicProjection(products, next, optionGroups);
+        const currentProjection = buildPublicProjection(
+          currentProducts,
+          currentAvailability,
+          catalogue,
+        );
+        const projection = buildPublicProjection(
+          currentProducts,
+          next,
+          catalogue,
+        );
         transaction.set(privateRef, {
           availability: next,
           updatedAt: new Date().toISOString(),
@@ -683,16 +719,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
           doc(firestore, "publicSettings", "toppingAvailability"),
           { availability: next },
         );
-        transaction.set(
-          doc(firestore, "publicSettings", "customerRequestPolicy"),
-          projection.requestPolicy,
-        );
-        Object.entries(projection.optionGroups).forEach(([groupId, value]) =>
-          transaction.set(doc(firestore, "publicOptionGroups", groupId), value),
-        );
-        transaction.set(
-          doc(firestore, "publicProjectionControl", publicProjectionControlId),
-          projection.control,
+        writePublicProjectionChanges(
+          transaction,
+          firestore,
+          currentProjection,
+          projection,
         );
       });
     } else setAvailability((current) => ({ ...current, [id]: available }));
@@ -701,16 +732,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const importBackup = async (data: {
     products: Product[];
     orders: ShopOrder[];
+    optionGroups?: OptionGroup[];
   }) => {
-    if (!Array.isArray(data.products) || !Array.isArray(data.orders))
+    if (
+      !Array.isArray(data.products) ||
+      !Array.isArray(data.orders) ||
+      (data.optionGroups !== undefined && !Array.isArray(data.optionGroups))
+    )
       throw new Error("รูปแบบไฟล์สำรองไม่ถูกต้อง");
     if (db) {
       const firestore = db;
       const importedProducts = data.products.map(normalizeProduct);
-      const [current, catalogue] = await Promise.all([
+      const [current, catalogue, availabilitySnapshot] = await Promise.all([
         getDocs(query(collection(firestore, "products"), limit(100))),
         readPrivateOptionGroups(firestore),
+        getDoc(doc(firestore, "settings", "toppingAvailability")),
       ]);
+      const canonicalAvailability =
+        (availabilitySnapshot.data()?.availability as
+          | ToppingAvailability
+          | undefined) ?? {};
       const importedIds = new Set(
         importedProducts.map((product) => product.id),
       );
@@ -720,10 +761,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
           .filter((entry) => !importedIds.has(entry.id)),
         ...importedProducts,
       ];
-      const prepared = prepareCatalogueForProducts(source, catalogue);
+      const prepared = prepareCatalogueForBackupRestore(
+        source,
+        catalogue,
+        data.optionGroups,
+      );
       const projection = buildPublicProjection(
         prepared.products,
-        toppingAvailability,
+        canonicalAvailability,
         prepared.catalogue,
       );
       const batch = writeBatch(firestore);
@@ -760,9 +805,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       );
     } else {
       const importedProducts = data.products.map(normalizeProduct);
-      const prepared = prepareCatalogueForProducts(
+      const prepared = prepareCatalogueForBackupRestore(
         importedProducts,
         optionGroups,
+        data.optionGroups,
       );
       setProducts(prepared.products);
       setOptionGroups(prepared.catalogue);

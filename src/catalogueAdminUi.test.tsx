@@ -251,6 +251,33 @@ describe("Staff catalogue controls", () => {
     });
   });
 
+  it("shows channel-specific surcharge fallback placeholders in the quick editor", () => {
+    render(<ProductsPage />);
+    fireEvent.click(screen.getByRole("button", { name: /กล้วย.*รสกราโนล่า/ }));
+
+    fireEvent.change(screen.getByLabelText("ราคาเพิ่มเริ่มต้น"), {
+      target: { value: "10" },
+    });
+    fireEvent.change(screen.getByLabelText("ราคาเพิ่มหน้าร้าน"), {
+      target: { value: "14" },
+    });
+    fireEvent.change(screen.getByLabelText("ราคาเพิ่ม LINE MAN"), {
+      target: { value: "22" },
+    });
+
+    expect(
+      screen.getByLabelText("ราคาเพิ่ม OpenChat").getAttribute("placeholder"),
+    ).toBe("ใช้ราคาหน้าร้าน 14 บาท");
+    expect(
+      screen
+        .getByLabelText("ราคาเพิ่ม Customer QR")
+        .getAttribute("placeholder"),
+    ).toBe("ใช้ราคาหน้าร้าน 14 บาท");
+    expect(
+      screen.getByLabelText("ราคาเพิ่ม Grab").getAttribute("placeholder"),
+    ).toBe("ใช้ราคา LINE MAN 22 บาท");
+  });
+
   it("opens and closes a Choice directly from its status card", async () => {
     render(<ProductsPage />);
 

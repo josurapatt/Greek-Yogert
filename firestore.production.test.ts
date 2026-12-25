@@ -549,7 +549,135 @@ describe("WP4 Production-candidate Firestore authorization", () => {
     );
   });
 
-  it("keeps the 50-Choice public boundary while validating canonical channel overrides", async () => {
+  it("enforces strict per-choice public validation (<=10) and live group core bounds (11..20)", async () => {
+    await seed({
+      "users/staff": { role: "staff", active: true },
+    });
+    const staff = environment
+      .authenticatedContext("staff", passwordToken)
+      .firestore();
+    const choices20 = Array.from({ length: 20 }, (_, index) => ({
+      id: `choice-${index}`,
+      name: `Choice ${index}`,
+      active: true,
+      displayOrder: index,
+      classification: "premium",
+      surcharge: 10,
+      availabilityId: `avail-${index}`,
+    }));
+    const choices10 = choices20.slice(0, 10);
+
+    // Tier 1 boundary (10 choices)
+    await assertSucceeds(
+      setDoc(doc(staff, "publicOptionGroups/channel-pricing-10"), {
+        ...optionGroup("channel-pricing-10", { public: true }),
+        choices: choices10,
+      }),
+    );
+
+    // Production-shaped granola-flavour (12 choices: 4 with availabilityId + 8 without, Tier 2)
+    const granolaChoices = [
+      { id: "กล้วย", name: "กล้วย", active: true, displayOrder: 0, classification: "normal", surcharge: 0, availabilityId: "granola-banana" },
+      { id: "เบอร์รี่รวม", name: "เบอร์รี่รวม", active: true, displayOrder: 1, classification: "normal", surcharge: 0, availabilityId: "granola-berry" },
+      { id: "ช็อกโกแลต", name: "ช็อกโกแลต", active: true, displayOrder: 2, classification: "normal", surcharge: 0, availabilityId: "granola-chocolate" },
+      { id: "น้ำผึ้ง", name: "น้ำผึ้ง", active: true, displayOrder: 3, classification: "normal", surcharge: 0, availabilityId: "granola-honey" },
+      { id: "กราโนล่าน้ำผึ้ง", name: "กราโนล่าน้ำผึ้ง", active: true, displayOrder: 4, classification: "normal", surcharge: 0 },
+      { id: "กราโนล่าเบอร์รี่รวม", name: "กราโนล่าเบอร์รี่รวม", active: true, displayOrder: 5, classification: "normal", surcharge: 0 },
+      { id: "กราโนล่าชอคโกแลต", name: "กราโนล่าชอคโกแลต", active: true, displayOrder: 6, classification: "normal", surcharge: 0 },
+      { id: "น้ำผึ้งเปล่า", name: "น้ำผึ้งเปล่า", active: true, displayOrder: 7, classification: "normal", surcharge: 0 },
+      { id: "บราวนี่", name: "บราวนี่", active: true, displayOrder: 8, classification: "normal", surcharge: 0 },
+      { id: "โอริโอ้บด", name: "โอริโอ้บด", active: true, displayOrder: 9, classification: "normal", surcharge: 0 },
+      { id: "บิสคอฟ(ชิ้น)", name: "บิสคอฟ(ชิ้น)", active: true, displayOrder: 10, classification: "normal", surcharge: 0 },
+      { id: "บิสคอฟ(บด)", name: "บิสคอฟ(บด)", active: true, displayOrder: 11, classification: "normal", surcharge: 0 },
+    ];
+    await assertSucceeds(
+      setDoc(doc(staff, "publicOptionGroups/granola-flavour"), {
+        ...optionGroup("granola-flavour", { public: true }),
+        choices: granolaChoices,
+      }),
+    );
+
+    // Tier 2 boundary (20 choices)
+    await assertSucceeds(
+      setDoc(doc(staff, "publicOptionGroups/channel-pricing-20"), {
+        ...optionGroup("channel-pricing-20", { public: true }),
+        choices: choices20,
+      }),
+    );
+
+    // Reject leaked private fields at Tier 1 boundary (index 9)
+    await assertFails(
+      setDoc(doc(staff, "publicOptionGroups/leaked-ever-used-10"), {
+        ...optionGroup("leaked-ever-used-10", { public: true }),
+        choices: choices10.map((entry, index) =>
+          index === 9 ? { ...entry, everUsed: true } : entry,
+        ),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(staff, "publicOptionGroups/leaked-surcharges-10"), {
+        ...optionGroup("leaked-surcharges-10", { public: true }),
+        choices: choices10.map((entry, index) =>
+          index === 9 ? { ...entry, channelSurcharges: { Grab: 10 } } : entry,
+        ),
+      }),
+    );
+
+    // Reject leaked private fields and invalid surcharge at Tier 2 boundary (index 19)
+    await assertFails(
+      setDoc(doc(staff, "publicOptionGroups/leaked-ever-used-20"), {
+        ...optionGroup("leaked-ever-used-20", { public: true }),
+        choices: choices20.map((entry, index) =>
+          index === 19 ? { ...entry, everUsed: true } : entry,
+        ),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(staff, "publicOptionGroups/leaked-surcharges-20"), {
+        ...optionGroup("leaked-surcharges-20", { public: true }),
+        choices: choices20.map((entry, index) =>
+          index === 19 ? { ...entry, channelSurcharges: { Grab: 10 } } : entry,
+        ),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(staff, "publicOptionGroups/negative-surcharge-20"), {
+        ...optionGroup("negative-surcharge-20", { public: true }),
+        choices: choices20.map((entry, index) =>
+          index === 19 ? { ...entry, surcharge: -1 } : entry,
+        ),
+      }),
+    );
+
+    // Reject invalid Tier 1 choice fields
+    for (const [label, invalidChoice] of [
+      ["negative-surcharge", { ...choices10[0], surcharge: -1 }],
+      ["excess-surcharge", { ...choices10[0], surcharge: 5001 }],
+      ["invalid-class", { ...choices10[0], classification: "vip" }],
+      ["empty-name", { ...choices10[0], name: "" }],
+      ["empty-id", { ...choices10[0], id: "" }],
+      ["non-string-id", { ...choices10[0], id: 123 }],
+      ["non-string-name", { ...choices10[0], name: 123 }],
+      ["non-bool-active", { ...choices10[0], active: "yes" }],
+    ] as const) {
+      await assertFails(
+        setDoc(doc(staff, `publicOptionGroups/${label}`), {
+          ...optionGroup(label, { public: true }),
+          choices: [invalidChoice],
+        }),
+      );
+    }
+    const { surcharge: _removedSurcharge, ...missingSurcharge } = choices10[0];
+    void _removedSurcharge;
+    await assertFails(
+      setDoc(doc(staff, "publicOptionGroups/missing-surcharge"), {
+        ...optionGroup("missing-surcharge", { public: true }),
+        choices: [missingSurcharge],
+      }),
+    );
+  });
+
+  it("enforces public choice key allowlist and 50-choice ceiling on large groups while validating canonical channel overrides", async () => {
     await seed({
       "users/staff": { role: "staff", active: true },
     });
@@ -563,6 +691,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
       displayOrder: index,
       classification: "premium",
       surcharge: 10,
+      availabilityId: `avail-${index}`,
     }));
 
     await assertSucceeds(
@@ -571,6 +700,31 @@ describe("WP4 Production-candidate Firestore authorization", () => {
         choices,
       }),
     );
+
+    // Reject 50th choice leaking private fields
+    await assertFails(
+      setDoc(doc(staff, "publicOptionGroups/leaked-ever-used"), {
+        ...optionGroup("leaked-ever-used", { public: true }),
+        choices: choices.map((entry, index) =>
+          index === 49 ? { ...entry, everUsed: true } : entry,
+        ),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(staff, "publicOptionGroups/leaked-surcharges"), {
+        ...optionGroup("leaked-surcharges", { public: true }),
+        choices: choices.map((entry, index) =>
+          index === 49 ? { ...entry, channelSurcharges: { Grab: 10 } } : entry,
+        ),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(staff, "publicOptionGroups/too-many"), {
+        ...optionGroup("too-many", { public: true }),
+        choices: [...choices, { ...choices[0], id: "choice-50" }],
+      }),
+    );
+
     await assertFails(
       setDoc(
         doc(staff, "optionGroups/channel-pricing/choices/unsupported"),

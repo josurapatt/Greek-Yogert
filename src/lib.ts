@@ -38,6 +38,24 @@ export function getChoiceSurcharge(
   return overrides?.[channel] ?? choice.surcharge;
 }
 
+export const cataloguePricingUnavailableError =
+  "ไม่สามารถโหลดข้อมูลตัวเลือกและราคาได้ในขณะนี้ กรุณารอสักครู่หรือรีโหลดหน้าแล้วลองใหม่";
+
+export function getChoiceSurchargeHint(
+  choice: OptionChoice,
+  channel: ChoiceSurchargeChannel,
+): string {
+  const overrides = choice.channelSurcharges;
+  if (
+    (channel === "customerQr" || channel === "Openchat") &&
+    overrides?.["หน้าร้าน"] !== undefined
+  )
+    return `ใช้ราคาหน้าร้าน ${overrides["หน้าร้าน"]} บาท`;
+  if (channel === "Grab" && overrides?.Lineman !== undefined)
+    return `ใช้ราคา LINE MAN ${overrides.Lineman} บาท`;
+  return `ใช้ค่าเริ่มต้น ${choice.surcharge} บาท`;
+}
+
 /** Choice surcharge channel to use when (re)pricing a Staff order. */
 export function orderSurchargeChannel(
   order: Pick<ShopOrder, "pricingSource"> | null | undefined,
@@ -191,10 +209,14 @@ export function availabilityIdForSelection(
   optionGroups?: OptionGroup[],
 ): string {
   if (optionGroups) {
-    const entry = allowedProductOptionChoices(product, optionGroups, {
-      includeInactive: true,
-    }).find(({ choice }) => choice.id === selectionId);
-    if (entry) return entry.choice.availabilityId ?? entry.choice.id;
+    try {
+      const entry = allowedProductOptionChoices(product, optionGroups, {
+        includeInactive: true,
+      }).find(({ choice }) => choice.id === selectionId);
+      if (entry) return entry.choice.availabilityId ?? entry.choice.id;
+    } catch {
+      return selectionId;
+    }
   }
   return product.optionMode === "granola"
     ? (granolaFlavorIdsByName[selectionId] ?? selectionId)
@@ -208,10 +230,16 @@ export function isSelectionAvailable(
   optionGroups?: OptionGroup[],
 ): boolean {
   if (optionGroups) {
-    const entry = allowedProductOptionChoices(product, optionGroups, {
-      includeInactive: true,
-    }).find(({ choice }) => choice.id === selectionId);
-    return entry ? isOptionChoiceAvailable(entry.choice, availability) : false;
+    try {
+      const entry = allowedProductOptionChoices(product, optionGroups, {
+        includeInactive: true,
+      }).find(({ choice }) => choice.id === selectionId);
+      return entry
+        ? isOptionChoiceAvailable(entry.choice, availability)
+        : false;
+    } catch {
+      return false;
+    }
   }
   return (
     availability[
@@ -429,43 +457,66 @@ export function priceCartItem(
   optionGroups?: OptionGroup[],
   choiceSurchargeChannel: ChoiceSurchargeChannel = channel,
 ): CartItem {
-  const priceBreakdown = calculatePriceBreakdown(
-    product,
-    item.selectedOptionIds,
-    available,
-    channel,
-    optionGroups,
-    choiceSurchargeChannel,
-  );
   const packaging = normalizeToppingPackaging(item.toppingPackaging);
-  const packagingValueError = isValidToppingPackaging(item.toppingPackaging)
-    ? null
-    : "รูปแบบท็อปปิ้งไม่ถูกต้อง";
-  const packagingError =
-    packaging === "separated"
-      ? separatedPackagingAvailabilityError(product, availability)
-      : null;
   const packagingSurcharge = packagingSurchargePerUnit(channel, packaging);
-  const unavailable = item.selectedOptionIds.flatMap((id, index) =>
-    isSelectionAvailable(product, id, availability, optionGroups)
-      ? []
-      : [
-          item.selectedOptions[index] ??
-            available.find((entry) => entry.id === id)?.name ??
-            id,
-        ],
-  );
-  const validationError = unavailable.length
-    ? `หมด: ${unavailable.join(", ")}`
-    : (validateSelection(
-        product,
-        item.selectedOptionIds,
-        channel,
-        availability,
-        optionGroups,
-      ) ??
-      packagingValueError ??
-      packagingError);
+  let priceBreakdown: PriceBreakdown;
+  let validationError: string | null;
+  try {
+    priceBreakdown = calculatePriceBreakdown(
+      product,
+      item.selectedOptionIds,
+      available,
+      channel,
+      optionGroups,
+      choiceSurchargeChannel,
+    );
+    const packagingValueError = isValidToppingPackaging(item.toppingPackaging)
+      ? null
+      : "รูปแบบท็อปปิ้งไม่ถูกต้อง";
+    const packagingError =
+      packaging === "separated"
+        ? separatedPackagingAvailabilityError(product, availability)
+        : null;
+    const unavailable = item.selectedOptionIds.flatMap((id, index) =>
+      isSelectionAvailable(product, id, availability, optionGroups)
+        ? []
+        : [
+            item.selectedOptions[index] ??
+              available.find((entry) => entry.id === id)?.name ??
+              id,
+          ],
+    );
+    validationError = unavailable.length
+      ? `หมด: ${unavailable.join(", ")}`
+      : (validateSelection(
+          product,
+          item.selectedOptionIds,
+          channel,
+          availability,
+          optionGroups,
+        ) ??
+        packagingValueError ??
+        packagingError);
+  } catch {
+    const basePrice = getProductPrice(product, channel);
+    const unitPrice =
+      Number.isFinite(item.unitPrice) && item.unitPrice >= 0
+        ? item.unitPrice
+        : basePrice + packagingSurcharge;
+    return {
+      ...item,
+      productName: product.name,
+      basePrice,
+      selectedChannel: channel,
+      unitPrice,
+      toppingPackaging: packaging,
+      toppingPackagingLabel: toppingPackagingLabels[packaging],
+      packagingSurchargePerUnit: packagingSurcharge,
+      packagingSurchargeTotal: packagingSurcharge * item.quantity,
+      lineTotal: unitPrice * item.quantity,
+      validationError: cataloguePricingUnavailableError,
+    };
+  }
   const unitPrice = priceBreakdown.unitPrice + packagingSurcharge;
   const priced: CartItem = {
     ...item,
