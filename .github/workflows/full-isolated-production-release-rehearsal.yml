@@ -36,7 +36,7 @@ jobs:
       WP5_WORKFLOW_IDENTITY: wp5-isolated-production-release-rehearsal
     steps:
       - name: Checkout exact WP5 release candidate
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || inputs.source_sha }}
           fetch-depth: 1
@@ -63,14 +63,14 @@ jobs:
           done
           node -e 'const value=JSON.parse(process.env.CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON); if(value.project_id!=="greek-yogert-customer-uat-2026"||value.project_id==="greek-yogert") process.exit(1)'
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.7.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -271,7 +271,7 @@ jobs:
           pnpm uat:wp5:manifest -- --source-sha "$SOURCE_SHA" --target-project "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" --vite-project "$VITE_FIREBASE_PROJECT_ID" --environment release-rehearsal --customer-qr-enabled true --projection-dry-run "$RUNNER_TEMP/wp5-projection-dry-run.json" --projection-apply "$RUNNER_TEMP/wp5-projection-apply.json" --projection-idempotency "$RUNNER_TEMP/wp5-projection-idempotency.json" --browser-evidence "$RUNNER_TEMP/wp5-browser-evidence.json" --final-state "$RUNNER_TEMP/wp5-final-state.json" --rollback-baseline "$rollback_baseline" --output "$RUNNER_TEMP/wp5-release-manifest.json"
 
       - name: Upload sanitized WP5 evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wp5-isolated-release-rehearsal-${{ github.event.pull_request.head.sha || inputs.source_sha }}
           retention-days: 30
