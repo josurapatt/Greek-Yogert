@@ -58,4 +58,12 @@ describe("WP5 isolated release workflow", () => {
     );
     expect(productionWorkflow).toContain("--only hosting");
   });
+
+  it("points firebase.json at the hardened canonical Production rules", () => {
+    const firebaseConfig = JSON.parse(readFileSync("firebase.json", "utf8")) as {
+      firestore?: { rules?: string };
+    };
+    expect(firebaseConfig.firestore?.rules).toBe("firestore.production.rules");
+    expect(firebaseConfig.firestore?.rules).not.toBe("firestore.rules");
+  });
 });

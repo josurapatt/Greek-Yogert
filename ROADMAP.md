@@ -19,9 +19,10 @@ Extend
 
 - Firebase project: `greek-yogert`
 - Production URL: <https://greek-yogert.firebaseapp.com/>
-- Customer QR changes and the Production bundle-boundary correction are merged into `main`.
-- Hardened Rules, six composite indexes, Projection V2, and exact Staff authorization are active in Production.
-- Corrected Customer-QR-enabled Hosting, Anonymous Authentication, and capable-Staff-enabled Customer Ordering are active in Production. The Customer QR rollout is complete.
+- Customer QR changes, Production bundle-boundary correction, and Configurable Catalogue (Projection V3) are merged into `main` (`66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`).
+- Hardened canonical Rules, six composite indexes, Projection V3 (`cc3-e618bd0ff3b28490`), canonical `optionGroups` (`granola-flavour` and `toppings`), and exact Staff authorization are active in Production.
+- `firebase.json` is pinned to `firestore.production.rules` (legacy open `firestore.rules` is no longer referenced).
+- Corrected Customer-QR-enabled Hosting, Anonymous Authentication, and capable-Staff-enabled Customer Ordering are active in Production. The Customer QR and Configurable Catalogue rollouts are complete.
 
 ### Isolated Customer QR UAT
 
@@ -50,6 +51,12 @@ Extend
 - PR #8: **Approved, squash-merged, and closed**
 - PR #9: **Approved at exact head `b6825948d63faeee8e67d61bbaf759cfe0461330`, squash-merged, and closed**
 - PR #18: **Validated, squash-merged, and closed**
+- PR #21: **WP-CC-01 foundation squash-merged as `c692d7388c6e80ac8b644e5aad181d2cab22d313`**
+- PR #22: **WP-CC-01 correction squash-merged as `59d96e6473d977b01e14db4468d91327aa6904e4`**
+- PR #23: **WP-CC-02 catalogue admin squash-merged as `061e903b5a6d2178f97489d4edc4e0846b9dcc8e`**
+- PR #24: **Production rollout unblock squash-merged as `9e590783bf80c95aed7569d82a97b175cad32a9a`**
+- PR #25: **Dry-run diagnostics squash-merged as `05912992571bfe2398ce22c323252bd6a34f5831`**
+- PR #26: **Live `plain-granola` choices squash-merged as `66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`**
 
 Exact HEAD, working-tree, validation, workflow, deployment, and blocker state is maintained in `CURRENT_STATUS.md` and must be verified against the repository and GitHub before future work.
 
@@ -69,6 +76,11 @@ Exact HEAD, working-tree, validation, workflow, deployment, and blocker state is
 - [x] Anonymous Authentication enabled with Email/Password and unrelated Authentication configuration unchanged
 - [x] Customer Ordering enabled through capable-Staff control with exact linked runtime documents, activation reason, and audit evidence
 - [x] Final manual Production verification passed; Customer QR Production rollout complete
+- [x] Configurable Catalogue Production V3 rules deployed (`51576585409`)
+- [x] Production Projection V3 dry-run (`51579664322`), atomic apply (`51580104046`, fingerprint `cc3-e618bd0ff3b28490`, 32 writes), and idempotency check (`51580203768`, 0 writes) passed
+- [x] Production Hosting deployed (`51580308647`, `VITE_CUSTOMER_QR_ENABLED: true`, `--only hosting`)
+- [x] `firebase.json` updated to reference `firestore.production.rules`
+- [x] Configurable Catalogue workstream closed (WP-CC-03 & WP-CC-05 signed off; WP-CC-04 dropped — won't do)
 
 ## 4. Completed Capabilities
 
@@ -165,6 +177,14 @@ Exact HEAD, working-tree, validation, workflow, deployment, and blocker state is
 Exact validation counts and the latest workflow run belong in `CURRENT_STATUS.md`. Automated validation and an isolated UAT deployment do not constitute final release approval.
 
 ## 5. Current Active Work
+
+**Configurable Catalogue workstream — closed (2026-12-25)**
+
+- PRs #21–#26 are merged into `main` (`66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`).
+- Production `greek-yogert` is running canonical Rules (`51576585409`), Projection V3 (`cc3-e618bd0ff3b28490`, applied in `51580104046`, verified idempotent in `51580203768`), and Customer-QR-enabled Hosting (`51580308647`).
+- WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 are complete / signed off.
+- **WP-CC-04** (Queue quick action & bottom baskets) is **dropped (won't do)** per owner decision.
+- `firebase.json` now pins `firestore.rules` to `firestore.production.rules`.
 
 **Customer QR Production rollout — complete**
 
@@ -266,6 +286,10 @@ Current state:
 - [x] Production Hosting activation approved and completed
 - [x] Production bounded smoke and `18/18` telemetry assertions passed
 - [x] Final manual Production verification and closeout completed
+- [x] Configurable Catalogue WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 complete / signed off
+- [-] Configurable Catalogue WP-CC-04 dropped (won't do) per owner decision
+- [x] Configurable Catalogue Production V3 cutover (`cc3-e618bd0ff3b28490`) complete and workstream closed
+- [x] `firebase.json` pinned to `firestore.production.rules`
 
 Production Anonymous Authentication must not be enabled automatically.
 
