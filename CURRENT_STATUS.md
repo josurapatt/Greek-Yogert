@@ -4,13 +4,11 @@ This is the current operational snapshot. Git history is authoritative for earli
 
 ## Status metadata
 
-- Last verified: 2026-07-31 (Asia/Bangkok)
+- Last verified: 2026-12-25 (Asia/Bangkok)
 - Repository: `josurapatt/Greek-Yogert`
-- Active WP-CC-02 worktree: `C:\Users\surapat.c\Documents\Our Shop\GreekYogurtOrderApp-wp-cc-02`
 - Integrated branch: `main`
-- Verified `main` / `origin/main`: `59d96e6473d977b01e14db4468d91327aa6904e4` (`0` ahead / `0` behind in the primary worktree)
-- Active implementation branch: `feature/wp-cc-02-catalogue-admin`
-- Verified WP-CC-02 starting SHA: `59d96e6473d977b01e14db4468d91327aa6904e4`
+- Verified `main` / `origin/main`: `66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`
+- Configurable Catalogue workstream: **Closed** — Production V3 cutover complete on `greek-yogert` (`cc3-e618bd0ff3b28490`); WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 complete / signed off; **WP-CC-04 dropped (won't do)** per owner decision
 - WP-CC-01 correction PR [#22 — Fix configurable catalogue projection foundation](https://github.com/josurapatt/Greek-Yogert/pull/22) — independently QA-passed and squash-merged into `main` as `59d96e6473d977b01e14db4468d91327aa6904e4`
 - Configurable-catalogue planning branch: `feature/configurable-catalogue-workstream-plan`
 - Configurable-catalogue planning worktree: `C:\Users\surapat.c\Documents\Our Shop\GreekYogurtOrderApp-configurable-catalogue-plan`
@@ -135,6 +133,26 @@ This is the current operational snapshot. Git history is authoritative for earli
   `src/catalogueOrderSubmit.test.tsx`.
 - Pending: preview rebuild and Manual UAT retest of tests 11, 12, 17 and order
   edit. PR #23 is not approved; no merge or Production action.
+
+## Configurable Catalogue Production cutover (2026-12-24)
+
+- Merged PRs:
+  - PR [#23 — Add configurable catalogue administration](https://github.com/josurapatt/Greek-Yogert/pull/23) → squash-merged as `061e903b5a6d2178f97489d4edc4e0846b9dcc8e`
+  - PR [#24 — chore: unblock production rollout for wp-cc-02](https://github.com/josurapatt/Greek-Yogert/pull/24) → squash-merged as `9e590783bf80c95aed7569d82a97b175cad32a9a`
+  - PR [#25 — chore: report all product catalogue mismatches in dry-run](https://github.com/josurapatt/Greek-Yogert/pull/25) → squash-merged as `05912992571bfe2398ce22c323252bd6a34f5831`
+  - PR [#26 — fix: support live plain-granola choices in fallback granola catalogue](https://github.com/josurapatt/Greek-Yogert/pull/26) → squash-merged as `66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`
+- Production `greek-yogert` cutover sequence (all `success`):
+  - Step 1 (`rules`): run [51576585409](https://github.com/josurapatt/Greek-Yogert/actions/runs/51576585409) (`9e590783bf80c95aed7569d82a97b175cad32a9a`)
+  - Step 2a (`dry-run`): run [51579664322](https://github.com/josurapatt/Greek-Yogert/actions/runs/51579664322) (`66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`, fingerprint `cc3-e618bd0ff3b28490`, 32 planned writes, 0 stale IDs, `writesPerformed: 0`)
+  - Step 2b (`apply`): run [51580104046](https://github.com/josurapatt/Greek-Yogert/actions/runs/51580104046) (`applied: true`, `atomicCommit: "committed"`, `appliedFingerprint: "cc3-e618bd0ff3b28490"`, `writesPerformed: 32`)
+  - Step 2c (`idempotency dry-run`): run [51580203768](https://github.com/josurapatt/Greek-Yogert/actions/runs/51580203768) (`writeCount: 0`, `writesPerformed: 0`, `fingerprintMatchesExpected: true`)
+  - Step 3 (`Hosting`): run [51580308647](https://github.com/josurapatt/Greek-Yogert/actions/runs/51580308647) (`VITE_CUSTOMER_QR_ENABLED: true`, `--only hosting`)
+- Workstream closeout:
+  - **WP-CC-01** & **WP-CC-02**: Complete and live in Production.
+  - **WP-CC-03** & **WP-CC-05**: Complete / signed off.
+  - **WP-CC-04** (Queue quick action & bottom baskets): **Dropped (won't do)** per owner decision.
+  - Configurable Catalogue workstream is formally **closed**.
+- Security hardening: `firebase.json` now pins `firestore.rules` to `firestore.production.rules` instead of the legacy open `firestore.rules` file.
 
 ## Production rollout state (2026-07-20)
 
@@ -333,19 +351,22 @@ Defects found and corrected during rehearsal:
 ### Production
 
 - Firebase project: `greek-yogert`
-- Customer QR Ordering is live; the corrected Production Hosting version and both required Authentication providers are active.
-- Hardened Rules, six `READY` indexes, Projection V2, and two exact Staff authorization documents are active.
+- Customer QR Ordering and Configurable Catalogue (Projection V3) are live at `main` SHA `66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`.
+- Hardened canonical Rules, six `READY` indexes, Projection V3 (`cc3-e618bd0ff3b28490`), canonical `optionGroups` (`granola-flavour` with 12 choices and `toppings` with 14 choices), and two exact Staff authorization documents are active.
 - Customer Ordering is enabled through the capable-Staff runtime control with linked audit evidence.
-- Final automated telemetry passed `18/18`; the temporary smoke identity was deleted and independently verified absent.
-- Final manual Production verification passed. The Customer QR Production rollout is **complete**.
+- `firebase.json` now points `firestore.rules` to `firestore.production.rules`.
+- Customer QR Production rollout and Configurable Catalogue V3 cutover are **complete**.
 
 ## Remaining deferred scope
 
 - [x] WP-CC-01-CORR-01 independent QA, approval, and merge through PR #22
 - [x] WP-CC-01 foundation merged through PR #21 at
       `c692d7388c6e80ac8b644e5aad181d2cab22d313`
-- [x] WP-CC-02 catalogue-only descope correction and required validation
-- [ ] WP-CC-02 independent QA, approval, and merge
+- [x] WP-CC-02 catalogue-only descope correction, merge (PR #23), and Production rollout fixes (PRs #24–#26)
+- [x] WP-CC-03 ordering integration and QR edit pricing complete / signed off
+- [-] WP-CC-04 (Queue quick action & bottom baskets) — **dropped (won't do)** per owner decision
+- [x] WP-CC-05 Production V3 cutover complete / signed off (`66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`, fingerprint `cc3-e618bd0ff3b28490`)
+- [x] `firebase.json` updated to point to `firestore.production.rules`
 - [ ] Product images deferred to a separate explicitly approved work package
 
 - [x] WP5 implementation and exact-head automated isolated Production release rehearsal complete
@@ -361,6 +382,7 @@ Defects found and corrected during rehearsal:
 
 ## Immediate next action
 
-Hand the exact committed `feature/wp-cc-02-catalogue-admin` branch HEAD to
-independent Chat 04 QA. Keep WP-CC-03, Cloud Functions, Production, billing,
-IAM, product images, and UI PR #14 out of scope until separately approved.
+Configurable Catalogue workstream is **closed**. Proceed with post-launch
+hardening fixes on a separate Draft PR (`fix/catalogue-post-launch-hardening`)
+while keeping Cloud Functions, billing, IAM, product images, and UI PR #14 out
+of scope until separately approved.

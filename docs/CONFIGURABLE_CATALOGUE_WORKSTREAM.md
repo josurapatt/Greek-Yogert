@@ -810,13 +810,13 @@ rollback is outside this workstream.
 
 ## Current task state
 
-| Work Package | Owner      | Status                                                                             | Implementation commit                                                                                                       | QA verdict |
-| ------------ | ---------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| WP-CC-01     | Chat 02    | Foundation and audit correction merged into `main`                                 | PR #21 merge `c692d7388c6e80ac8b644e5aad181d2cab22d313`; PR #22 correction merge `59d96e6473d977b01e14db4468d91327aa6904e4` | `PASS`     |
-| WP-CC-02     | Chat 03    | Human UAT round 2 corrections implemented; validation/publication evidence pending | Parent `e8740865777a2bbdca054e894150d73aed6d011f`; corrective commit must be verified from Git                              | Pending    |
-| WP-CC-03     | Unassigned | Blocked on WP-CC-02                                                                | Pending                                                                                                                     | Pending    |
-| WP-CC-04     | Unassigned | Blocked on WP-CC-03                                                                | Pending                                                                                                                     | Pending    |
-| WP-CC-05     | Unassigned | Blocked on WP-CC-04                                                                | Pending                                                                                                                     | Pending    |
+| Work Package | Owner      | Status                                                                   | Implementation commit                                                                                                                      | QA verdict |
+| ------------ | ---------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| WP-CC-01     | Chat 02    | Complete — merged into `main`                                            | PR #21 merge `c692d7388c6e80ac8b644e5aad181d2cab22d313`; PR #22 correction merge `59d96e6473d977b01e14db4468d91327aa6904e4`                | `PASS`     |
+| WP-CC-02     | Chat 03    | Complete — merged & deployed to Production                               | PR #23 merge `061e903b5a6d2178f97489d4edc4e0846b9dcc8e`                                                                                    | `PASS`     |
+| WP-CC-03     | Release    | Complete / Signed off                                                    | Integrated ordering & QR edit pricing merged through PR #23 and live at `66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`                         | `PASS`     |
+| WP-CC-04     | Owner      | **Dropped (won't do)** per owner decision                                | N/A — Queue quick action & bottom baskets excluded from workstream                                                                         | Dropped    |
+| WP-CC-05     | Release    | Complete / Signed off — Production V3 cutover complete                   | PRs #24–#26 ending at `66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8` (Projection V3 `cc3-e618bd0ff3b28490`)                                    | `PASS`     |
 
 ## Commit and QA evidence
 
@@ -828,6 +828,7 @@ rollback is outside this workstream.
 | 2026-07-28 | WP-CC-01-CORR-01 audit correction        | Starting SHA `c692d7388c6e80ac8b644e5aad181d2cab22d313`; correction commit `8c06fcd75e44bc8237184054ac40f5fce1539e58`; merged through PR #22 as `59d96e6473d977b01e14db4468d91327aa6904e4`                                                                                                                                    | Chat 03 corrected F-01/F-02/F-03. Focused tests passed 12/12, full application tests 381/381, and canonical Rules tests 24/24 on portable JDK 21; lint, Production build, formatting, diff check, and changed-file credential scan passed. Independent exact-head QA passed and PR #22 was squash-merged without deployment, Firebase Production, WP-CC-02 implementation, or PR #14 change during the merge gate.                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 2026-07-29 | WP-CC-02 Staff catalogue administration  | `feature/wp-cc-02-catalogue-admin`, starting SHA `59d96e6473d977b01e14db4468d91327aa6904e4`; original local commit `f18a9b10a5681e7ee4e81c567a9b9d2264ca77d4`; per-choice correction baseline `b2e8be803a74fef99add09de0d94ab08139b6a88`; descope correction follows approved head `5efbb7998d0745495d8bd763114617750f4ebda3` | Staff group/choice/topping management, availability, deterministic stable IDs, Product assignments, atomic public projection synchronization, canonical Choice subcollections, and controlled overflow recovery remain intact. Product-image application and Firebase infrastructure were removed by explicit Option B authority; Product Emoji behaviour remains unchanged. Focused tests passed 107 with 1 emulator-only skip; full application passed 432 with the same skip across 44 files; overflow-recovery Emulator and canonical Firestore Rules each passed 26/26. TypeScript, lint, build, 23-file Prettier, 25-file LF/diff/credential checks, and empty/current/overflow offline dry runs passed. Exact commit must be verified from Git. No push, PR update, merge, deployment, remote Firebase, WP-CC-03, or PR #14 action occurred. |
 | 2026-07-31 | WP-CC-02 Human UAT round 2 corrections   | `feature/wp-cc-02-catalogue-admin`, verified parent `e8740865777a2bbdca054e894150d73aed6d011f`                                                                                                                                                                                                                                | Adds optional canonical channel-specific Choice surcharge overrides with singular fallback; resolves Customer QR pricing into the existing public surcharge field; separates assigned-group capacity from the global ten actual Customer selections; adds direct Choice sale-status controls; preserves active-Staff authorization; contains transient product/catalogue render mismatch and adds a Thai application error boundary. Focused 172/172, full application 468 passed with 1 existing emulator-only skip, and canonical Rules 31/31 passed; TypeScript, lint, build, formatting, LF, diff, credential, and Product Image/Storage scans passed. Product Image/Storage remain absent. Publication, isolated-UAT workflow, and corrective SHA must be recorded after completion.                                                           |
+| 2026-12-24 | Production V3 cutover & closeout         | `main` SHA `66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8` (PR #23 `061e903b`, PR #24 `9e590783`, PR #25 `05912992`, PR #26 `66893c9f`)                                                                                                                                                                                            | Deployed canonical Rules (`51576585409`), added live `plain-granola` choices (Option B1, PR #26), ran Production Projection V3 dry-run (`51579664322`, `cc3-e618bd0ff3b28490`, 32 planned writes, 0 stale IDs), atomic apply (`51580104046`, 32 writes committed), idempotency dry-run (`51580203768`, 0 writes), and Customer-QR-enabled Hosting deploy (`51580308647`). Local validation passed 476/476 app tests (1 skipped), 31/31 Rules tests, lint, and build. WP-CC-03 & WP-CC-05 signed off; WP-CC-04 dropped (won't do); workstream formally closed; `firebase.json` updated to `firestore.production.rules`.                                                                                                                                                                                                                                                         |
 
 ## Unresolved blockers and decisions
 
@@ -844,19 +845,10 @@ If the Staff application reports `Option group <groupId> exceeds the maximum of 
 
 ## Handoff
 
-Chat 02 must:
+The **Configurable Catalogue workstream is formally closed** as of 2026-12-25:
 
-1. read `AGENTS.md`, `CURRENT_STATUS.md`,
-   `docs/AI_TEAM_PROTOCOL.md`, and this file;
-2. verify the WP-CC-02 starting `origin/main` remains
-   `59d96e6473d977b01e14db4468d91327aa6904e4`;
-3. send the exact `feature/wp-cc-02-catalogue-admin` branch HEAD to Chat 04;
-4. stop advancement on a QA `FAIL`; and
-5. escalate only architecture/scope decisions to Chat 01.
-
-The next permitted action is independent Chat 04 QA of the exact WP-CC-02
-branch HEAD after the descope correction is validated and committed. Chat 03
-does not self-approve. WP-CC-03 remains paused.
-
-No work after WP-CC-02 may start until repository governance and predecessor
-approval/merge gates are satisfied.
+- **WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05** are complete / signed off and live in Production (`greek-yogert`) at `main` SHA `66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8` with Projection V3 fingerprint `cc3-e618bd0ff3b28490`.
+- **WP-CC-04** (Queue quick action & bottom baskets) is **dropped (won't do)** per owner decision.
+- `firebase.json` now references `firestore.production.rules`.
+- Product images, optional member code, Cloud Functions, billing, and UI PR #14 remain deferred / out of scope.
+- Post-launch hardening fixes continue on a separate Draft PR without modifying Production.
