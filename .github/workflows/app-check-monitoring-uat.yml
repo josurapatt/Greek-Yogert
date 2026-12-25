@@ -67,7 +67,7 @@ jobs:
 
     steps:
       - name: Checkout exact approved feature SHA
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.head.sha || inputs.source_sha }}
           fetch-depth: 1
@@ -86,14 +86,14 @@ jobs:
             test -n "${!variable}" || { echo "Missing required isolated UAT configuration: $variable"; exit 1; }
           done
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.7.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
@@ -240,7 +240,7 @@ jobs:
           node -e 'const value=require(process.argv[1]); if(value.projectId!=="greek-yogert-customer-uat-2026"||value.customerOrdering!=="enabled"||value.temporaryBaseline.customerRequests!==0||value.temporaryBaseline.orders!==0||value.designatedStaff.capable!=="active-with-reenable-capability"||value.designatedStaff.ordinary!=="active-without-reenable-capability") process.exit(1)' "$RUNNER_TEMP/app-check-final-state.json"
 
       - name: Upload sanitized isolated-UAT evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: app-check-monitoring-uat-${{ github.event.pull_request.head.sha || inputs.source_sha }}
           retention-days: 30
