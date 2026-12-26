@@ -6,9 +6,9 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 - Last verified: 2026-12-26 (Asia/Bangkok)
 - Repository: `josurapatt/Greek-Yogert`
-- Integrated branch: `main` (`45dc5e4e562dfb56f5c46cf42a477be9f55659fa` — verify actual live `HEAD` before starting new work)
-- Active Draft PR: [#30 — docs: ปรับเอกสารสถานะ/Roadmap/README ให้ตรงกับ main และแก้ act() warning](https://github.com/josurapatt/Greek-Yogert/pull/30) on `docs/sync-status-and-cleanup`
-- Paused Draft PR: UI PR #14 (`feature/light-purple-ui-refresh`, unchanged at `b36f8a88728115228f8363b4ab7185e1e1ace1a8`)
+- Integrated branch: `main` (`b28c6f1d2739885317712c952e612e84bbc0671c` — verify actual live `HEAD` before starting new work)
+- Active Draft PR: Staff-only Draft PR on `feat/staff-dev-ux-menu-images` (Staff UX refresh, PIN-gated `DevToolsPage`, and static Spark-compatible menu images for Staff; `src/pages/CustomerOrderPage.tsx` and Firebase configs untouched)
+- Closed Draft PR #14: `feature/light-purple-ui-refresh` (`b36f8a8`) — **Closed** (superseded by `feat/staff-dev-ux-menu-images`)
 - Configurable Catalogue workstream: **Closed** (WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 complete / signed off; **WP-CC-04 dropped — won't do** per owner decision)
 
 ## Live Environment State
@@ -20,7 +20,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 - Rules, Indexes & Config: `firebase.json` pinned to `firestore.production.rules`; all 6 composite indexes `READY`; 2 exact Staff authorization documents active.
 - Customer Ordering: Enabled via capable-Staff runtime control with linked audit evidence; Anonymous and Email/Password Authentication enabled.
 - App Check: Disabled and unapproved for Production.
-- Repository `main` baseline: `45dc5e4e562dfb56f5c46cf42a477be9f55659fa` (CI-only Node 24 workflow upgrades from PR #29).
+- Repository `main` baseline: `b28c6f1d2739885317712c952e612e84bbc0671c` (Docs-as-Code reorganization & test hygiene from PR #30 merged on top of PR #29 Node 24 CI upgrades).
 
 ### Isolated Customer QR UAT (`greek-yogert-customer-uat-2026`)
 
@@ -30,7 +30,8 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 ## Recently Completed
 
-- **PR #30 (Draft, `docs/sync-status-and-cleanup`)**: Synced documentation with `main`, silenced React `act(...)` warnings in `src/customerOrderingOperationsPanel.test.tsx`, and reorganized documentation into Docs-as-Code structure (`AGENTS.md`, `README.md`, `CURRENT_STATUS.md`, `ROADMAP.md`, `WORK_LOG.md`).
+- **Draft PR #14 closed**: Closed `feature/light-purple-ui-refresh` as superseded by `feat/staff-dev-ux-menu-images`.
+- **PR #30 (`b28c6f1`, merged)**: Synced documentation with `main`, silenced React `act(...)` warnings in `src/customerOrderingOperationsPanel.test.tsx`, and reorganized documentation into Docs-as-Code structure (`AGENTS.md`, `README.md`, `CURRENT_STATUS.md`, `ROADMAP.md`, `WORK_LOG.md`).
 - **PR #29 (`45dc5e4`)**: Upgraded all 9 GitHub Actions workflows to Node 24-native versions (CI-only).
 - **PR #28 (`1d7662f`)**: Post-launch catalogue hardening (JSON backup/restore v2 with `optionGroups`/`choices`, availability race fix, pricing resilience, UI hints, public rules hardening) deployed to Production.
 - **PR #27 (`a254ee6`)**: Closed out Configurable Catalogue workstream and pinned `firebase.json` to `firestore.production.rules`.
@@ -40,13 +41,12 @@ See [WORK_LOG.md](./WORK_LOG.md) for earlier milestones and lessons learned.
 
 ## Pending & Deferred Items
 
-- [ ] Draft PR #30 (`docs/sync-status-and-cleanup`) owner review and merge approval
-- [ ] UI Draft PR #14 (`feature/light-purple-ui-refresh`, paused at `b36f8a88728115228f8363b4ab7185e1e1ace1a8`) rebase/review decision
+- [ ] Staff-only Draft PR (`feat/staff-dev-ux-menu-images`) review, UAT, and merge approval
+- [ ] Customer QR menu images (`src/pages/CustomerOrderPage.tsx`) — deferred to a separate PR
 - [ ] Production App Check monitoring registration / enforcement (unapproved, disabled)
-- [ ] Product images work package (deferred; requires separate approval)
 - [ ] Cloud Functions, Blaze/billing, and IAM changes (out of scope unless separately approved)
 
 ## Immediate Next Steps
 
-1. Review and approve/merge Draft PR #30 (`docs/sync-status-and-cleanup`).
-2. Await explicit owner selection and approval for the next work package (for example, rebasing UI Draft PR #14, planning Production App Check monitoring, or selecting a candidate item from [ROADMAP.md](./ROADMAP.md)).
+1. Review, run targeted UAT, and decide on merge approval for the Staff-only Draft PR on `feat/staff-dev-ux-menu-images`.
+2. After merge, decide whether to open a separate PR for Customer QR static menu images or prioritize Production App Check monitoring / another [ROADMAP.md](./ROADMAP.md) workstream.

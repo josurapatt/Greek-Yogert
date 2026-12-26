@@ -186,4 +186,40 @@ describe("Customer Ordering Operations authorization", () => {
       ).toBe(false);
     });
   });
+
+  it("supports controls-only mode with editable quick presets and no indicators", () => {
+    mocks.useAuth.mockReturnValue({ user: { uid: "ordinary" } });
+    render(<CustomerOrderingOperationsPanel mode="controls-only" />);
+
+    expect(screen.queryByText("Projection V2 integrity")).toBeNull();
+    expect(mocks.loadIndicators).not.toHaveBeenCalled();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "คิวหน้าร้านแน่นมาก" }),
+    );
+    const reasonInput = screen.getByLabelText(
+      "เหตุผล (จำเป็น)",
+    ) as HTMLInputElement;
+    const messageInput = screen.getByLabelText(
+      "ข้อความแจ้งลูกค้า",
+    ) as HTMLInputElement;
+    expect(reasonInput.value).toBe("คิวหน้าร้านแน่นมาก");
+    expect(messageInput.value).toContain("คิวหน้าร้านแน่นมาก");
+
+    fireEvent.change(reasonInput, { target: { value: "คิวแน่นพิเศษ" } });
+    expect(reasonInput.value).toBe("คิวแน่นพิเศษ");
+  });
+
+  it("supports indicators-only mode without kill-switch controls", async () => {
+    mocks.useAuth.mockReturnValue({ user: { uid: "ordinary" } });
+    const view = render(
+      <CustomerOrderingOperationsPanel mode="indicators-only" />,
+    );
+
+    await screen.findByText("Projection V2 integrity");
+    expect(view.container.querySelector("button.danger")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "อัปเดตตัวชี้วัด" }),
+    ).toBeTruthy();
+  });
 });

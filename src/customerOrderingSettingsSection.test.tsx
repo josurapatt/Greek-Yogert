@@ -2,9 +2,14 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CustomerOrderingSettingsSection from "./components/CustomerOrderingSettingsSection";
+import SettingsPage from "./pages/SettingsPage";
 
 vi.mock("./components/CustomerOrderingOperationsPanel", () => ({
-  default: () => <div data-testid="operations-panel">operations</div>,
+  default: ({ mode }: { mode?: string }) => (
+    <div data-testid="operations-panel" data-mode={mode ?? "full"}>
+      operations
+    </div>
+  ),
 }));
 
 afterEach(cleanup);
@@ -74,4 +79,21 @@ describe("Customer QR Settings section", () => {
       expect(screen.getByTestId("operations-panel")).toBeTruthy();
     },
   );
+
+  it("renders simplified SettingsPage with controls-only QR panel and subtle /dev link", () => {
+    render(
+      <MemoryRouter initialEntries={["/settings"]}>
+        <SettingsPage />
+      </MemoryRouter>,
+    );
+
+    const panel = screen.getByTestId("operations-panel");
+    expect(panel.getAttribute("data-mode")).toBe("controls-only");
+    expect(screen.queryByText("สำรองข้อมูลด้วยตนเอง")).toBeNull();
+    expect(screen.queryByText("กู้คืนจากไฟล์สำรอง")).toBeNull();
+    const devLink = screen.getByRole("link", {
+      name: "โหมดผู้ดูแลระบบ (Dev)",
+    });
+    expect(devLink.getAttribute("href")).toBe("/dev");
+  });
 });

@@ -87,9 +87,10 @@ describe("manual UAT defect regressions", () => {
         <ProductsPage />
       </MemoryRouter>,
     );
+    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
     fireEvent.click(container.querySelector(".manage-card .secondary")!);
-    const support = container.querySelector(
-      ".product-editor input[type='checkbox']",
+    const support = screen.getByLabelText(
+      "รองรับแยกท็อปปิ้ง",
     ) as HTMLInputElement;
     fireEvent.click(support);
     fireEvent.click(container.querySelector(".product-editor .primary")!);
@@ -109,11 +110,7 @@ describe("manual UAT defect regressions", () => {
 
     fireEvent.click(container.querySelector(".manage-card .secondary")!);
     expect(
-      (
-        container.querySelector(
-          ".product-editor input[type='checkbox']",
-        ) as HTMLInputElement
-      ).checked,
+      (screen.getByLabelText("รองรับแยกท็อปปิ้ง") as HTMLInputElement).checked,
     ).toBe(false);
   });
 
@@ -135,7 +132,7 @@ describe("manual UAT defect regressions", () => {
     expect(
       view.container.querySelector(".global-packaging-control"),
     ).toBeNull();
-    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByLabelText("แยกท็อปปิ้งพร้อมขาย")).toBeNull();
     expect(setToppingAvailability).not.toHaveBeenCalled();
   });
 

@@ -1,5 +1,6 @@
 import { Minus, Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
+import ProductImage from "./ProductImage";
 import { customerOptionLabels } from "../customerOrder";
 import {
   customerRequestLimits,
@@ -242,7 +243,7 @@ export default function ProductModal({
           <X />
         </button>
         <div className="product-hero">
-          <span>{product.emoji}</span>
+          <ProductImage product={product} />
           <div>
             <p className="eyebrow">{channelLabels[channel]}</p>
             <h2>{product.name}</h2>

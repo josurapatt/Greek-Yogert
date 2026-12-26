@@ -79,7 +79,7 @@ export default function HomePage() {
     {
       to: "/settings",
       title: "ตั้งค่าร้าน",
-      text: "ตั้งค่ารวมและแยกท็อปปิ้ง",
+      text: "เปิด/ปิดรับออเดอร์ Customer QR",
       icon: Settings,
       tone: "purple",
     },
