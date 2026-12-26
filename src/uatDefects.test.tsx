@@ -136,7 +136,7 @@ describe("manual UAT defect regressions", () => {
     expect(setToppingAvailability).not.toHaveBeenCalled();
   });
 
-  it("uses the shared global packaging toggle directly on Products", () => {
+  it("uses the shared global packaging toggle directly on Products", async () => {
     const products: Product[] = [
       { ...product, supportsSeparatedToppingPackaging: false },
     ];
@@ -168,6 +168,7 @@ describe("manual UAT defect regressions", () => {
       separatedPackagingAvailabilityId,
       false,
     );
+    await waitFor(() => expect(toggle.disabled).toBe(false));
 
     state.toppingAvailability[separatedPackagingAvailabilityId] = false;
     view.rerender(
@@ -187,6 +188,7 @@ describe("manual UAT defect regressions", () => {
       separatedPackagingAvailabilityId,
       true,
     );
+    await waitFor(() => expect(toggle.disabled).toBe(false));
     expect(saveProduct).not.toHaveBeenCalled();
     expect(products[0].supportsSeparatedToppingPackaging).toBe(false);
   });

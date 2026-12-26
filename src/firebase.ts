@@ -1,10 +1,14 @@
-import { getApp, getApps, initializeApp } from "firebase/app";
+import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import {
   getAuth,
   setPersistence,
   browserLocalPersistence,
 } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import {
+  getFirestore,
+  initializeFirestore,
+  type Firestore,
+} from "firebase/firestore";
 import { initializeAppCheckBeforeFirebaseServices } from "@app-check-bootstrap";
 
 const config = {
@@ -40,8 +44,18 @@ initializeAppCheckBeforeFirebaseServices(app, {
     .VITE_FIREBASE_APP_CHECK_SITE_KEY,
 });
 
+function createFirestore(firebaseApp: FirebaseApp): Firestore {
+  try {
+    return initializeFirestore(firebaseApp, {
+      experimentalAutoDetectLongPolling: true,
+    });
+  } catch {
+    return getFirestore(firebaseApp);
+  }
+}
+
 export const auth = app ? getAuth(app) : null;
-export const db = app ? getFirestore(app) : null;
+export const db = app ? createFirestore(app) : null;
 export const authPersistenceReady = auth
   ? setPersistence(auth, browserLocalPersistence)
   : Promise.resolve();

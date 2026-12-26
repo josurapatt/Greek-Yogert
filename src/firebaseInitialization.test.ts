@@ -13,9 +13,13 @@ const initialization = vi.hoisted(() => ({
     initialization.sequence.push("auth");
     return { name: "auth" };
   }),
-  getFirestore: vi.fn(() => {
+  initializeFirestore: vi.fn(() => {
     initialization.sequence.push("firestore");
     return { name: "firestore" };
+  }),
+  getFirestore: vi.fn(() => {
+    initialization.sequence.push("firestore-fallback");
+    return { name: "firestore-fallback" };
   }),
   setPersistence: vi.fn(() => Promise.resolve()),
 }));
@@ -31,6 +35,7 @@ vi.mock("firebase/auth", () => ({
   browserLocalPersistence: { name: "browser-local" },
 }));
 vi.mock("firebase/firestore", () => ({
+  initializeFirestore: initialization.initializeFirestore,
   getFirestore: initialization.getFirestore,
 }));
 vi.mock("@app-check-bootstrap", () => ({
@@ -51,6 +56,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   initialization.sequence.length = 0;
   initialization.getApps.mockReturnValue([]);
+  initialization.initializeFirestore.mockImplementation(() => {
+    initialization.sequence.push("firestore");
+    return { name: "firestore" };
+  });
   Object.entries(firebaseVariables).forEach(([key, value]) =>
     vi.stubEnv(key, value),
   );
@@ -63,7 +72,12 @@ describe("Firebase initialization ordering", () => {
     expect(initialization.initializeApp).toHaveBeenCalledTimes(1);
     expect(initialization.appCheck).toHaveBeenCalledTimes(1);
     expect(initialization.getAuth).toHaveBeenCalledTimes(1);
-    expect(initialization.getFirestore).toHaveBeenCalledTimes(1);
+    expect(initialization.initializeFirestore).toHaveBeenCalledTimes(1);
+    expect(initialization.initializeFirestore).toHaveBeenCalledWith(
+      expect.anything(),
+      { experimentalAutoDetectLongPolling: true },
+    );
+    expect(initialization.getFirestore).not.toHaveBeenCalled();
     expect(initialization.sequence).toEqual([
       "firebase-app",
       "app-check",
@@ -80,5 +94,16 @@ describe("Firebase initialization ordering", () => {
     expect(initialization.initializeApp).not.toHaveBeenCalled();
     expect(initialization.getApp).toHaveBeenCalledTimes(1);
     expect(initialization.sequence).toEqual(["app-check", "auth", "firestore"]);
+  });
+
+  it("falls back safely to getFirestore when initializeFirestore throws", async () => {
+    initialization.initializeFirestore.mockImplementation(() => {
+      throw new Error("Firestore has already been initialized");
+    });
+    const mod = await import("./firebase");
+
+    expect(initialization.initializeFirestore).toHaveBeenCalledTimes(1);
+    expect(initialization.getFirestore).toHaveBeenCalledTimes(1);
+    expect(mod.db).toEqual({ name: "firestore-fallback" });
   });
 });

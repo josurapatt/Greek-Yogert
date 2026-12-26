@@ -78,4 +78,39 @@ describe("availability card CSS layout regression", () => {
       /\.availability-product-action\s*\{[^}]*flex-shrink:\s*0/,
     );
   });
+
+  it("hardens .switch CSS for iPadOS Safari touch targets and disabled state", () => {
+    const catalogueCss = readFileSync(
+      resolve(process.cwd(), "src/catalogue.css"),
+      "utf8",
+    );
+    const staffUxCss = readFileSync(
+      resolve(process.cwd(), "src/staff-ux.css"),
+      "utf8",
+    );
+
+    const switchRule = staffUxCss.match(/\.switch\s*\{([^}]+)\}/)?.[1];
+    expect(switchRule).toBeTruthy();
+    expect(switchRule).toContain("position: relative");
+    expect(switchRule).toContain("min-height: 44px");
+    expect(switchRule).toContain("touch-action: manipulation");
+    expect(switchRule).toContain("cursor: pointer");
+
+    const switchInputRule = staffUxCss.match(
+      /\.switch input\s*\{([^}]+)\}/,
+    )?.[1];
+    expect(switchInputRule).toBeTruthy();
+    expect(switchInputRule).toContain("position: absolute");
+    expect(switchInputRule).toContain("inset: 0");
+    expect(switchInputRule).toContain("width: 100%");
+    expect(switchInputRule).toContain("height: 100%");
+
+    const switchDisabledRule = staffUxCss.match(
+      /\.switch input:disabled \+ span\s*\{([^}]+)\}/,
+    )?.[1];
+    expect(switchDisabledRule).toBeTruthy();
+    expect(switchDisabledRule).toContain("opacity: 0.5");
+
+    expect(catalogueCss).not.toMatch(/\.switch input\s*\{[^}]*width:\s*auto/);
+  });
 });
