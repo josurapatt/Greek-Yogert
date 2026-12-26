@@ -2,6 +2,11 @@
 
 Chronological (newest-first) log of completed milestones, pull requests, and engineering lessons learned. For the live operational snapshot, see [CURRENT_STATUS.md](./CURRENT_STATUS.md); for future plans, see [ROADMAP.md](./ROADMAP.md).
 
+## 2026-12-26 | Cross-Device Staff Browser Image Upload on Spark (feat/staff-browser-image-upload)
+- **What was done:** Added client-side 400×400 center-crop WebP/JPEG compression (`src/utils/imageCompressor.ts`), Staff-only `product_images/{productId}` Firestore storage layer with in-memory cache (`src/productImages.ts`), touch-friendly `ProductImageUploadField` in `ProductsPage`, 3-tier `ProductImage` fallback (uploaded → static `.webp` → emoji), and Staff-only Firestore security rules (`validProductImage` ≤ 140,000 chars, O(1) MIME prefix check). Kept `src/pages/CustomerOrderPage.tsx` untouched.
+- **Outcome:** `tsc -b`, `oxlint` (0 warnings/errors, 164 files), 53/53 test files (507 passed, 1 skipped), Production-mode build, and bundle isolation checks passed with zero prohibited marker hits and zero hits in the Customer QR chunk.
+- **Lesson / Note:** Storing compressed data URLs in a dedicated `product_images` collection keeps `products` and `publicProjection` fast and stays 100% on the Firebase Spark free tier; white-filling the canvas before draw prevents transparent PNGs from turning black on Safari JPEG fallback.
+
 ## 2026-12-26 | Staff UX Refresh, DevToolsPage & Staff Static Menu Images (Draft PR — feat/staff-dev-ux-menu-images)
 - **What was done:** Closed superseded Draft PR #14, reverted `src/pages/CustomerOrderPage.tsx` to keep Customer QR isolated, merged `main` (`b28c6f1`, preserving PR #30's `act(...)` test fixes), and prepared a Staff-only Draft PR with refreshed Staff UX, PIN-gated `DevToolsPage` (`/dev`), and static Spark-compatible menu images for Staff pages.
 - **Outcome:** Full `tsc -b`, `oxlint` (0 warnings/errors), 51/51 test files (494 passed, 1 skipped), Production-mode build, and bundle isolation checks passed with zero diff on `CustomerOrderPage.tsx` and Firebase configs.
