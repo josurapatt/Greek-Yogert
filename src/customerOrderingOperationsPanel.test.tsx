@@ -101,6 +101,17 @@ describe("Customer Ordering Operations authorization", () => {
         }),
       ),
     );
+    await screen.findByText("ปิดรับคำสั่งซื้อใหม่แล้ว");
+    await waitFor(() => {
+      expect(mocks.loadIndicators).toHaveBeenCalledTimes(2);
+      expect(
+        (
+          screen.getByRole("button", {
+            name: "อัปเดตตัวชี้วัด",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false);
+    });
   });
 
   it("does not let ordinary Staff re-enable intake", async () => {
@@ -112,6 +123,7 @@ describe("Customer Ordering Operations authorization", () => {
     };
     mocks.useAuth.mockReturnValue({ user: { uid: "ordinary" } });
     const view = render(<CustomerOrderingOperationsPanel />);
+    await screen.findByText("Projection V2 integrity");
     const input = view.container.querySelector(
       '.operations-action-form input:not([type="checkbox"])',
     )!;
@@ -136,6 +148,7 @@ describe("Customer Ordering Operations authorization", () => {
       user: { uid: "capable", canManageCustomerOrdering: true },
     });
     const view = render(<CustomerOrderingOperationsPanel />);
+    await screen.findByText("Projection V2 integrity");
     const enable = view.container.querySelector(
       "button.primary",
     ) as HTMLButtonElement;
@@ -161,6 +174,17 @@ describe("Customer Ordering Operations authorization", () => {
         }),
       ),
     );
+    await screen.findByText("เปิดรับคำสั่งซื้อของลูกค้าแล้ว");
+    await waitFor(() => {
+      expect(mocks.loadIndicators).toHaveBeenCalledTimes(2);
+      expect(
+        (
+          screen.getByRole("button", {
+            name: "อัปเดตตัวชี้วัด",
+          }) as HTMLButtonElement
+        ).disabled,
+      ).toBe(false);
+    });
   });
 
   it("supports controls-only mode with editable quick presets and no indicators", () => {

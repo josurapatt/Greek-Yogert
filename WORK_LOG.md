@@ -1,0 +1,53 @@
+# GreekYogurtOrderApp — Work Log
+
+Chronological (newest-first) log of completed milestones, pull requests, and engineering lessons learned. For the live operational snapshot, see [CURRENT_STATUS.md](./CURRENT_STATUS.md); for future plans, see [ROADMAP.md](./ROADMAP.md).
+
+## 2026-12-26 | Docs-as-Code Reorganization & Test Hygiene (PR #30)
+- **What was done:** Synced docs with `main` (`45dc5e4`), silenced React `act(...)` warnings in `src/customerOrderingOperationsPanel.test.tsx`, and reorganized documentation into `AGENTS.md`, `README.md`, `CURRENT_STATUS.md`, `ROADMAP.md`, and `WORK_LOG.md`.
+- **Outcome:** 50/50 test files (485 passed, 1 skipped — emulator-only overflow recovery), `tsc -b`, `oxlint`, and build passed with zero `stderr` warnings; clear Docs-as-Code separation established.
+- **Lesson / Note:** Await async mount/settlement updates in React tests and keep historical narratives in `WORK_LOG.md` so `CURRENT_STATUS.md` stays crisp.
+
+## 2026-12-25 | Upgrade GitHub Actions Workflows to Node 24-Native Versions (PR #29)
+- **What was done:** Upgraded all 9 workflows in `.github/workflows/` to Node 24-native action versions (`45dc5e4`).
+- **Outcome:** Merged cleanly into `main` with zero application or Firebase impact.
+- **Lesson / Note:** Keep CI upgrades isolated from feature/deployment PRs for clean Production baseline tracking.
+
+## 2026-12-25 | Post-Launch Configurable Catalogue Hardening (PR #28)
+- **What was done:** Added JSON backup/restore v2 (with `optionGroups`/`choices`), fixed availability race conditions, strengthened channel pricing resilience, added UI hints, and tightened public Firestore rules (`1d7662f`).
+- **Outcome:** Squash-merged to `main` and deployed to Production `greek-yogert` (Rules run `51746765060`, Hosting run `51746848580`, both `success`).
+- **Lesson / Note:** Backup/restore schemas must be updated whenever new Firestore collections are added.
+
+## 2026-12-25 | Configurable Catalogue Workstream Closeout & Rules Path Pin (PR #27)
+- **What was done:** Closed the Configurable Catalogue workstream (recording WP-CC-04 dropped per owner decision) and pinned `firebase.json` `firestore.rules` to `firestore.production.rules` (`a254ee6`).
+- **Outcome:** Removed risk of falling back to legacy open `firestore.rules`; workstream closed.
+- **Lesson / Note:** Pin canonical rules in `firebase.json` immediately upon Production cutover.
+
+## 2026-12-24 | Configurable Catalogue V3 Admin & Production Cutover (PRs #23–#26)
+- **What was done:** Delivered Staff CRUD/archive-only lifecycle for `optionGroups` and nested `choices`, channel/Customer-QR surcharge overrides, dry-run mismatch diagnostics, and `plain-granola` fallback compatibility, then executed Production V3 cutover (`061e903`–`66893c9`).
+- **Outcome:** Deployed Production Rules (`51576585409`), Projection V3 (`cc3-e618bd0ff3b28490`, 32 atomic writes in `51580104046`, verified idempotent in `51580203768`), and Hosting (`51580308647`); product images/Storage kept out of scope.
+- **Lesson / Note:** Pass loaded `optionGroups` through every Staff submit/edit path, run dry-run → apply → idempotency checks, and pin Prettier files to LF in `.gitattributes` on Windows.
+
+## 2026-07-29 | Configurable Catalogue Foundation — WP-CC-01 (PRs #21–#22)
+- **What was done:** Built additive option-group models/repositories, legacy Product adapters, Projection/policy V3 with V2 read compatibility and downgrade prevention, trusted confirmation integration, and dry-run migration (`c692d73`, `59d96e6`).
+- **Outcome:** Independent exact-head QA and Firestore Emulator Rules tests passed; squash-merged to `main`.
+- **Lesson / Note:** Store choices under `optionGroups/{groupId}/choices/{choiceId}` with bounded reads to stay safely under Firestore Rules expression limits.
+
+## 2026-07-20 | Customer QR Production Rollout & Bundle Isolation (PRs #12–#20)
+- **What was done:** Added idempotent Production Staff authorization tooling, structurally isolated UAT/rehearsal code from Production bundles (PR #18), configured pnpm Rules deploy, and activated Customer QR on `greek-yogert` (`6334c78`–`6e28459`).
+- **Outcome:** Hardened Rules, 6 `READY` composite indexes, Projection V2 (`wp4-8b0ef465982a3b46`), Hosting release `1784536718877000`, 18/18 telemetry assertions, and final manual Production verification passed.
+- **Lesson / Note:** Strip UAT/rehearsal modules at build time and verify zero prohibited markers in Production bundles before enabling public intake.
+
+## 2026-07-17 | Isolated UAT App Check Monitoring — Path B (PRs #10–#11)
+- **What was done:** Integrated monitoring-only Firebase Web App Check (`ReCaptchaEnterpriseProvider`) strictly bounded to `greek-yogert-customer-uat-2026` and fixed workflow test line endings (`eac7e22`, `e642941`).
+- **Outcome:** Automated UAT (`29570356619`), Human UAT (9/9 areas), metrics verification, and exact cleanup passed; Production App Check remains disabled.
+- **Lesson / Note:** Gate App Check behind strict environment/project checks so Production-disabled builds remain no-SDK.
+
+## 2026-07-17 | Production Hardening WP4 & WP5 — Abuse Controls & Release Rehearsal (PRs #8–#9)
+- **What was done:** Implemented normalized V2 request caps, same-profile cross-tab locking, asymmetric disable/re-enable (`canManageCustomerOrdering`), bounded pagination, 6 indexes (WP4), and isolated `release-rehearsal` + rollback rehearsal (WP5) (`a41cba9`, `f85b7f2`).
+- **Outcome:** Full automated/Emulator/browser UAT (`29505898681`, `29517251575`) and Human UAT passed with zero defects; both PRs squash-merged.
+- **Lesson / Note:** Coordinate Anonymous Auth bootstrap and submission locks across browser tabs before `writeBatch.commit()` to prevent duplicate concurrent requests.
+
+## 2026-07-14 | Customer QR Foundation & Production Hardening WP1–WP3 (PRs #4–#7)
+- **What was done:** Built Customer QR ordering and separated-topping packaging (PR #4), fail-closed Production release isolation (WP1, PR #5), canonical Production security rules and explicit `users/{uid}` Staff authorization (WP2, PR #6), and trusted private-source Staff confirmation with public projection (WP3, PR #7) (`4bd879e`–`851ae86`).
+- **Outcome:** All four work packages passed automated, Emulator Rules, and Human UAT gates and were squash-merged to `main`.
+- **Lesson / Note:** Recompute pricing, availability, and queue numbers atomically from private Staff-owned data rather than trusting client payloads.
