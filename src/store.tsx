@@ -70,6 +70,7 @@ import {
   subscribePendingCustomerRequests,
   subscribePendingOrders,
 } from "./staffFirestore";
+import { subscribeProductImages } from "./productImages";
 import {
   applyCartItemUpdate,
   businessDate,
@@ -315,6 +316,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         );
       },
     );
+    const stopProductImages = subscribeProductImages(db);
     const stopCustomerRequests = runtimeConfig.customerQrEnabled
       ? subscribePendingCustomerRequests(db, (rows, incomplete) => {
           setCustomerRequests(rows);
@@ -326,6 +328,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       stopOrders();
       stopOptionGroups();
       stopAvailability();
+      stopProductImages();
       stopCustomerRequests();
     };
   }, [user, isAnonymous]);

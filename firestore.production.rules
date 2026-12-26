@@ -793,6 +793,36 @@ service cloud.firestore {
         && validBoundedString(data.requestId, 128)
         && data.occurredAt == request.time;
     }
+    function validProductImage(data, productId) {
+      return validBoundedString(productId, 128)
+        && productId.size() > 0
+        && data.keys().hasOnly([
+          'dataUrl', 'mimeType', 'width', 'height', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasAll([
+          'dataUrl', 'mimeType', 'width', 'height', 'updatedAt', 'updatedBy'
+        ])
+        && data.dataUrl is string
+        && data.dataUrl.size() > 23
+        && data.dataUrl.size() <= 140000
+        && (
+          (data.dataUrl[0:23] == 'data:image/webp;base64,'
+            && data.mimeType == 'image/webp')
+          || (data.dataUrl[0:23] == 'data:image/jpeg;base64,'
+            && data.mimeType == 'image/jpeg')
+        )
+        && data.width is int
+        && data.width >= 1
+        && data.width <= 400
+        && data.height is int
+        && data.height >= 1
+        && data.height <= 400
+        && validBoundedString(data.updatedAt, 40)
+        && data.updatedAt.size() > 0
+        && data.updatedBy is string
+        && data.updatedBy == request.auth.uid
+        && data.updatedBy.size() <= 128;
+    }
 
     match /publicMenu/{productId} {
       allow get: if isAnonymousCustomer() || isAuthorizedStaff();
@@ -902,6 +932,13 @@ service cloud.firestore {
       allow list: if isAuthorizedStaff() && request.query.limit <= 100;
       allow create, update: if isAuthorizedStaff();
       allow delete: if false;
+    }
+    match /product_images/{productId} {
+      allow get: if isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && request.query.limit <= 100;
+      allow create, update: if isAuthorizedStaff()
+        && validProductImage(request.resource.data, productId);
+      allow delete: if isAuthorizedStaff();
     }
     match /orders/{orderId} {
       allow get: if isAuthorizedStaff();

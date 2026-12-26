@@ -1568,3 +1568,91 @@ describe("WP4 Production-candidate Firestore authorization", () => {
     await assertSucceeds(applyEnable("capable"));
   });
 });
+
+describe("product_images Staff-only image storage", () => {
+  const validImage = (uid = "staff") => ({
+    dataUrl: `data:image/webp;base64,${"A".repeat(100)}`,
+    mimeType: "image/webp",
+    width: 400,
+    height: 400,
+    updatedAt: "2026-12-26T12:00:00.000Z",
+    updatedBy: uid,
+  });
+
+  it("allows authorized Staff to create, read, list, update, and delete valid images", async () => {
+    await seed({ "users/staff": { role: "staff", active: true } });
+    const staff = environment
+      .authenticatedContext("staff", passwordToken)
+      .firestore();
+    const ref = doc(staff, "product_images/apple-ohlala");
+
+    await assertSucceeds(setDoc(ref, validImage("staff")));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(
+      getDocs(query(collection(staff, "product_images"), limit(100))),
+    );
+    await assertSucceeds(
+      setDoc(ref, {
+        ...validImage("staff"),
+        dataUrl: `data:image/jpeg;base64,${"B".repeat(120)}`,
+        mimeType: "image/jpeg",
+      }),
+    );
+    await assertSucceeds(deleteDoc(ref));
+  });
+
+  it("rejects oversized data URLs, mismatched mime prefixes, bad dimensions, and forged updatedBy", async () => {
+    await seed({ "users/staff": { role: "staff", active: true } });
+    const staff = environment
+      .authenticatedContext("staff", passwordToken)
+      .firestore();
+    const ref = doc(staff, "product_images/apple-ohlala");
+
+    await assertFails(
+      setDoc(ref, {
+        ...validImage("staff"),
+        dataUrl: `data:image/webp;base64,${"A".repeat(140_000)}`,
+      }),
+    );
+    await assertFails(
+      setDoc(ref, {
+        ...validImage("staff"),
+        mimeType: "image/jpeg",
+      }),
+    );
+    await assertFails(
+      setDoc(ref, {
+        ...validImage("staff"),
+        width: 401,
+      }),
+    );
+    await assertFails(setDoc(ref, validImage("someone-else")));
+  });
+
+  it("denies Anonymous Customers and unauthorized users from reading or writing product_images", async () => {
+    await seed({
+      "users/staff": { role: "staff", active: true },
+      "product_images/apple-ohlala": validImage("staff"),
+    });
+    const anon = environment
+      .authenticatedContext("anon-1", anonymousToken)
+      .firestore();
+    const outsider = environment
+      .authenticatedContext("outsider", passwordToken)
+      .firestore();
+
+    await assertFails(getDoc(doc(anon, "product_images/apple-ohlala")));
+    await assertFails(
+      setDoc(doc(anon, "product_images/apple-ohlala"), validImage("anon-1")),
+    );
+    await assertFails(deleteDoc(doc(anon, "product_images/apple-ohlala")));
+
+    await assertFails(getDoc(doc(outsider, "product_images/apple-ohlala")));
+    await assertFails(
+      setDoc(
+        doc(outsider, "product_images/apple-ohlala"),
+        validImage("outsider"),
+      ),
+    );
+  });
+});

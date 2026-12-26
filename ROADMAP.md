@@ -29,7 +29,7 @@ These items are deferred or awaiting explicit owner prioritization and approval.
 
 - **UI Refresh (Draft PR #14 — `feature/light-purple-ui-refresh`)**: **Closed** — superseded by the Staff UX refresh on `feat/staff-dev-ux-menu-images`.
 - **Production App Check Monitoring & Staged Enforcement**: Evaluate registering Production monitoring-only App Check (following the isolated-UAT Path B approach) and decide whether/when to progress to staged Firestore or Auth enforcement.
-- **Product Images**: Static Spark-compatible menu images (build-time `.webp`, no Firebase Storage) are being rolled out to **Staff pages first** via `feat/staff-dev-ux-menu-images`. Extending static menu images to Customer QR (`CustomerOrderPage.tsx`) remains deferred to a separate explicitly approved PR.
+- **Product Images**: Spark-free browser-based Staff menu photo upload (client-side 400×400 WebP/JPEG compression stored in Staff-only `product_images/{productId}`) and static `.webp` fallback are implemented for **Staff pages first** via `feat/staff-browser-image-upload` (following PR #31). Extending menu images to Customer QR (`CustomerOrderPage.tsx`) remains deferred to a separate explicitly approved PR.
 
 ## 3. Planned Future Capability Areas
 

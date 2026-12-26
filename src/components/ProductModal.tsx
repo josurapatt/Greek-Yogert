@@ -243,7 +243,7 @@ export default function ProductModal({
           <X />
         </button>
         <div className="product-hero">
-          <ProductImage product={product} />
+          <ProductImage product={product} useUploadedImage={!customerLimits} />
           <div>
             <p className="eyebrow">{channelLabels[channel]}</p>
             <h2>{product.name}</h2>

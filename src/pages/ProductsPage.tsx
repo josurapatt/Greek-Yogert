@@ -4,6 +4,7 @@ import "../catalogue.css";
 import GlobalPackagingAvailabilityToggle from "../components/GlobalPackagingAvailabilityToggle";
 import OptionGroupManager from "../components/OptionGroupManager";
 import ProductImage from "../components/ProductImage";
+import ProductImageUploadField from "../components/ProductImageUploadField";
 import ProductOptionAssignmentsField from "../components/ProductOptionAssignmentsField";
 import { catalogueAdminErrorMessage } from "../catalogueAdmin";
 import { normalizeProduct, toppings } from "../data";
@@ -463,6 +464,10 @@ export default function ProductsPage() {
                     : `แก้ไข ${editing.name}`}
                 </h2>
                 <div className="form-grid">
+                  <ProductImageUploadField
+                    product={editing}
+                    disabled={saving}
+                  />
                   <label>
                     ชื่อสินค้า
                     <input
