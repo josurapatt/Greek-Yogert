@@ -2,6 +2,11 @@
 
 Chronological (newest-first) log of completed milestones, pull requests, and engineering lessons learned. For the live operational snapshot, see [CURRENT_STATUS.md](./CURRENT_STATUS.md); for future plans, see [ROADMAP.md](./ROADMAP.md).
 
+## 2026-12-26 | Staff UX Refresh, DevToolsPage & Staff Static Menu Images (Draft PR — feat/staff-dev-ux-menu-images)
+- **What was done:** Closed superseded Draft PR #14, reverted `src/pages/CustomerOrderPage.tsx` to keep Customer QR isolated, merged `main` (`b28c6f1`, preserving PR #30's `act(...)` test fixes), and prepared a Staff-only Draft PR with refreshed Staff UX, PIN-gated `DevToolsPage` (`/dev`), and static Spark-compatible menu images for Staff pages.
+- **Outcome:** Full `tsc -b`, `oxlint` (0 warnings/errors), 51/51 test files (494 passed, 1 skipped), Production-mode build, and bundle isolation checks passed with zero diff on `CustomerOrderPage.tsx` and Firebase configs.
+- **Lesson / Note:** Keep Customer QR changes strictly isolated from Staff UX PRs and verify Production bundle markers whenever adding new admin/maintenance routes.
+
 ## 2026-12-26 | Docs-as-Code Reorganization & Test Hygiene (PR #30)
 - **What was done:** Synced docs with `main` (`45dc5e4`), silenced React `act(...)` warnings in `src/customerOrderingOperationsPanel.test.tsx`, and reorganized documentation into `AGENTS.md`, `README.md`, `CURRENT_STATUS.md`, `ROADMAP.md`, and `WORK_LOG.md`.
 - **Outcome:** 50/50 test files (485 passed, 1 skipped — emulator-only overflow recovery), `tsc -b`, `oxlint`, and build passed with zero `stderr` warnings; clear Docs-as-Code separation established.

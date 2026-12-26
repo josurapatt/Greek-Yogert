@@ -27,9 +27,9 @@ Permanent boundaries:
 
 These items are deferred or awaiting explicit owner prioritization and approval. None are authorized for implementation yet:
 
-- **UI Refresh (Draft PR #14 — `feature/light-purple-ui-refresh`)**: Rebase against current `main` and review visual refresh separately from backend/catalogue changes.
+- **UI Refresh (Draft PR #14 — `feature/light-purple-ui-refresh`)**: **Closed** — superseded by the Staff UX refresh on `feat/staff-dev-ux-menu-images`.
 - **Production App Check Monitoring & Staged Enforcement**: Evaluate registering Production monitoring-only App Check (following the isolated-UAT Path B approach) and decide whether/when to progress to staged Firestore or Auth enforcement.
-- **Product Images**: Reconsider product image support only through a dedicated, explicitly approved work package that settles storage, hosting, and billing constraints.
+- **Product Images**: Static Spark-compatible menu images (build-time `.webp`, no Firebase Storage) are being rolled out to **Staff pages first** via `feat/staff-dev-ux-menu-images`. Extending static menu images to Customer QR (`CustomerOrderPage.tsx`) remains deferred to a separate explicitly approved PR.
 
 ## 3. Planned Future Capability Areas
 
