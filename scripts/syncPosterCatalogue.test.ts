@@ -9,8 +9,8 @@ import {
 } from "./syncPosterCatalogue.mjs";
 
 describe("syncPosterCatalogue matching and Walk-in/QR pricing rules", () => {
-  it("defines all 13 poster products and 14 D.I.Y. toppings", () => {
-    expect(POSTER_PRODUCTS).toHaveLength(13);
+  it("defines all poster product entries and 14 D.I.Y. toppings", () => {
+    expect(POSTER_PRODUCTS).toHaveLength(15);
     expect(POSTER_DIY_TOPPINGS).toHaveLength(14);
     expect(
       POSTER_DIY_TOPPINGS.filter((t) => t.classification === "normal"),
@@ -35,8 +35,43 @@ describe("syncPosterCatalogue matching and Walk-in/QR pricing rules", () => {
         ?.canonicalName,
     ).toBe("Greek 1 Scoop");
     expect(
-      matchPosterProduct({ id: "size-m", name: "Size M" })?.canonicalName,
-    ).toBe("Greek 2 Scoops");
+      matchPosterProduct({
+        id: "prod-orig",
+        name: "กรีกเปล่า 200g.-Original",
+      })?.canonicalName,
+    ).toBe("Greek 250g. - Original");
+    expect(
+      matchPosterProduct({
+        id: "prod-van",
+        name: "กรีกเปล่า 200g. - Vanila",
+      })?.canonicalName,
+    ).toBe("Greek 250g. - Vanilla");
+  });
+
+  it("never collides bundled Size S (89) or Size M (99) with Greek 1 Scoop / 2 Scoops", () => {
+    expect(
+      matchPosterProduct({
+        id: "size-s",
+        name: "Size S",
+        price: 89,
+        includedToppings: 3,
+      }),
+    ).toBeNull();
+    expect(
+      matchPosterProduct({
+        id: "size-m",
+        name: "Size M",
+        price: 99,
+        includedToppings: 4,
+      }),
+    ).toBeNull();
+    expect(
+      matchPosterProduct({
+        id: "product-1798028270099",
+        name: "Size S (1 scoop)",
+        price: 59,
+      }),
+    ).toBeNull();
   });
 
   it("does not match unrelated products like plain-granola or combo sets", () => {

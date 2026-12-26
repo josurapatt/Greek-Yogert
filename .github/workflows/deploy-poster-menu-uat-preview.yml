@@ -49,6 +49,41 @@ jobs:
       - name: Run lint and tests
         run: pnpm lint && pnpm test
 
+      - name: Mirror Production catalogue snapshot into UAT and apply poster sync
+        env:
+          CUSTOMER_UAT_FIREBASE_PROJECT_ID: ${{ secrets.CUSTOMER_UAT_FIREBASE_PROJECT_ID }}
+          CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/customer-uat-service-account.json
+        run: |
+          test "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" = "greek-yogert-customer-uat-2026" || { echo "Must target greek-yogert-customer-uat-2026 only"; exit 1; }
+          test "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" != "greek-yogert" || { echo "Production project forbidden"; exit 1; }
+          test -n "$CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON"
+          printf '%s' "$CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          node scripts/refreshUatCatalogueFromSnapshot.mjs \
+            --project "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" \
+            --snapshot scripts/fixtures/uat-prod-catalogue-snapshot.json
+
+      - name: Refresh UAT public Projection V3
+        env:
+          CUSTOMER_UAT_FIREBASE_PROJECT_ID: ${{ secrets.CUSTOMER_UAT_FIREBASE_PROJECT_ID }}
+          CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/customer-uat-service-account.json
+        run: |
+          test "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" = "greek-yogert-customer-uat-2026" || { echo "Must target greek-yogert-customer-uat-2026 only"; exit 1; }
+          test "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" != "greek-yogert" || { echo "Production project forbidden"; exit 1; }
+          printf '%s' "$CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          dry_run=$(pnpm -s projection:public -- --project "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" --mode dry-run)
+          echo "Projection dry-run: $dry_run"
+          fp=$(node -e "const d = JSON.parse(process.argv[1]); process.stdout.write(d.fingerprint || '');" "$dry_run")
+          test -n "$fp" || { echo "Failed to read projection fingerprint"; exit 1; }
+          apply_out=$(pnpm -s projection:public -- --project "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" --mode apply --expected-fingerprint "$fp" --confirm APPLY_PUBLIC_PROJECTION --allow-stale-delete true)
+          echo "Projection apply: $apply_out"
+          verify_out=$(pnpm -s projection:public -- --project "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" --mode dry-run)
+          echo "Projection idempotency check: $verify_out"
+          node -e "const d = JSON.parse(process.argv[1]); if (d.writeCount !== 0) { console.error('Projection not idempotent:', d); process.exit(1); }" "$verify_out"
+
       - name: Build non-production Customer QR UAT preview
         env:
           VITE_APP_ENVIRONMENT: customer-qr-uat

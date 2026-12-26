@@ -7,7 +7,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 - Last verified: 2026-12-26 (Asia/Bangkok)
 - Repository: `josurapatt/Greek-Yogert`
 - Integrated branch: `main` (`c0415dfafd2c022010c0c05948cc3dbc74e83842` — verify actual live `HEAD` before starting new work)
-- Active Draft PR: `feat/poster-menu-sync-preview` (13 cropped `400×400` WebP poster menu images + dry-run-first `syncPosterCatalogue.mjs` preserving LINE MAN/Grab prices + non-production UAT Hosting preview only; `CustomerOrderPage.tsx` and `firestore.production.rules` untouched)
+- Active Draft PR: [#35](https://github.com/josurapatt/Greek-Yogert/pull/35) on `feat/poster-menu-sync-preview` (13 cropped `400×400` WebP poster menu images + refined `syncPosterCatalogue.mjs` preserving `size-s`/`size-m`, `Lineman`, and `Grab` prices + catalogue-only UAT mirror/sync on `greek-yogert-customer-uat-2026` + UAT Hosting preview; `CustomerOrderPage.tsx` and `firestore.production.rules` untouched)
 - Closed Draft PR #14: `feature/light-purple-ui-refresh` (`b36f8a8`) — **Closed** (superseded by PR #31)
 - Configurable Catalogue workstream: **Closed** (WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 complete / signed off; **WP-CC-04 dropped — won't do** per owner decision)
 

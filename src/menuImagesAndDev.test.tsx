@@ -90,6 +90,18 @@ describe("poster menu image mappings and aliases", () => {
     expect(getMenuImage("custom-id-5", "Greek 250g.")).toBe(
       POSTER_IMAGE_URLS.plainGreek250g,
     );
+    expect(getMenuImage("custom-id-6", "กรีกเปล่า 200g.-Original")).toBe(
+      POSTER_IMAGE_URLS.plainGreek250g,
+    );
+    expect(getMenuImage("custom-id-7", "กรีกเปล่า 200g. - Vanila")).toBe(
+      POSTER_IMAGE_URLS.plainGreek250g,
+    );
+    expect(getMenuImage("custom-id-8", "Size S (1 scoop)")).toBe(
+      POSTER_IMAGE_URLS.plainGreek1Scoop,
+    );
+    expect(getMenuImage("custom-id-9", "Set Strawberry Yogurt (3 ขวด)")).toBe(
+      POSTER_IMAGE_URLS.strawberryYogurt,
+    );
     expect(getMenuImage("plain-granola", "กราโนล่าเปล่า")).toBeUndefined();
   });
 });

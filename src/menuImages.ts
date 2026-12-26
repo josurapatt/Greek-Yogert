@@ -62,22 +62,33 @@ export const MENU_IMAGE_ALIASES: Record<string, string> = {
   "very berry": POSTER_IMAGE_URLS.veryBerry,
   "3 ใบเถา": POSTER_IMAGE_URLS.veryBerry,
 
-  // Strawberry yogurt (including known legacy typo)
+  // Strawberry yogurt (including known legacy typo & 3-bottle set)
   "strawberry yogurt": POSTER_IMAGE_URLS.strawberryYogurt,
   "srawberry yogurt": POSTER_IMAGE_URLS.strawberryYogurt,
   "srawberry-yogurt": POSTER_IMAGE_URLS.strawberryYogurt,
+  "set strawberry yogurt (3 ขวด)": POSTER_IMAGE_URLS.strawberryYogurt,
 
-  // Plain Greek yogurt (1 scoop / Size S, 2 scoops / Size M, 250g. / legacy 200g.)
+  // Plain Greek yogurt (1 scoop / Size S, 2 scoops / Size M, 250g. / legacy 200g. Original & Vanilla)
   "greek 1 scoop": POSTER_IMAGE_URLS.plainGreek1Scoop,
   "plain greek": POSTER_IMAGE_URLS.plainGreek1Scoop,
   "size s": POSTER_IMAGE_URLS.plainGreek1Scoop,
+  "size s (1 scoop)": POSTER_IMAGE_URLS.plainGreek1Scoop,
   "greek 2 scoops": POSTER_IMAGE_URLS.plainGreek2Scoops,
   "greek 2 scoop": POSTER_IMAGE_URLS.plainGreek2Scoops,
   "size m": POSTER_IMAGE_URLS.plainGreek2Scoops,
   "greek 250g.": POSTER_IMAGE_URLS.plainGreek250g,
   "greek 250g": POSTER_IMAGE_URLS.plainGreek250g,
+  "greek 250g. - original": POSTER_IMAGE_URLS.plainGreek250g,
+  "greek 250g.-original": POSTER_IMAGE_URLS.plainGreek250g,
+  "greek 250g. - vanilla": POSTER_IMAGE_URLS.plainGreek250g,
+  "greek 250g.-vanilla": POSTER_IMAGE_URLS.plainGreek250g,
   "กรีกเปล่า 200g.": POSTER_IMAGE_URLS.plainGreek250g,
   "กรีกเปล่า 200g": POSTER_IMAGE_URLS.plainGreek250g,
+  "กรีกเปล่า 200g.-original": POSTER_IMAGE_URLS.plainGreek250g,
+  "กรีกเปล่า 200g. - original": POSTER_IMAGE_URLS.plainGreek250g,
+  "กรีกเปล่า 200g. - vanila": POSTER_IMAGE_URLS.plainGreek250g,
+  "กรีกเปล่า 200g.-vanila": POSTER_IMAGE_URLS.plainGreek250g,
+  "กรีกเปล่า 200g. - vanilla": POSTER_IMAGE_URLS.plainGreek250g,
   "กรีกเปล่า 250g.": POSTER_IMAGE_URLS.plainGreek250g,
   "กรีกเปล่า 250g": POSTER_IMAGE_URLS.plainGreek250g,
 };
