@@ -442,6 +442,17 @@ export function planPosterCatalogueSync(
 
   const diyToppingsReport = diffDiyToppings(existingToppingChoices);
 
+  const platformPricesPreserved = updates.every((u) => {
+    const beforeLineman = u.before.channelPrices?.Lineman;
+    const beforeGrab = u.before.channelPrices?.Grab;
+    const linemanOk =
+      beforeLineman === undefined ||
+      u.after.channelPrices.Lineman === beforeLineman;
+    const grabOk =
+      beforeGrab === undefined || u.after.channelPrices.Grab === beforeGrab;
+    return linemanOk && grabOk;
+  });
+
   return {
     updates,
     creates,
@@ -449,6 +460,7 @@ export function planPosterCatalogueSync(
     unmatchedExisting,
     missingPosterItems,
     diyToppingsReport,
+    platformPricesPreserved,
     writesPlanned: updates.length + creates.length,
   };
 }
@@ -599,6 +611,12 @@ async function main() {
       ),
     );
     return;
+  }
+
+  if (!report.platformPricesPreserved) {
+    throw new Error(
+      "Safety abort: existing Lineman/Grab channel prices would be modified.",
+    );
   }
 
   const batch = db.batch();

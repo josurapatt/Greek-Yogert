@@ -6,8 +6,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 - Last verified: 2026-12-27 (Asia/Bangkok)
 - Repository: `josurapatt/Greek-Yogert`
-- Integrated branch: `main` (`d8282817ab84cbcbb7e49b4851618f1c21016d21` — verify actual live `HEAD` before starting new work)
-- Active Draft PR: [#35](https://github.com/josurapatt/Greek-Yogert/pull/35) on `feat/poster-menu-sync-preview` (synced with `main` `d828281`; 13 cropped `400×400` WebP poster menu images + refined `syncPosterCatalogue.mjs` preserving `size-s`/`size-m`, `Lineman`, and `Grab` prices + idempotently creating 3 missing Recommended Menu items `Oreo Greek`, `Biscoff Greek`, `Strawberry cream pie` for 21 total products + catalogue-only UAT mirror/sync on `greek-yogert-customer-uat-2026` + UAT Hosting preview; `CustomerOrderPage.tsx` and `firestore.production.rules` untouched)
+- Integrated branch: `main` (PR #35 `feat/poster-menu-sync-preview` prepared for promotion — verify actual live `HEAD` before starting new work)
 - Closed Draft PR #14: `feature/light-purple-ui-refresh` (`b36f8a8`) — **Closed** (superseded by PR #31)
 - Configurable Catalogue workstream: **Closed** (WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 complete / signed off; **WP-CC-04 dropped — won't do** per owner decision)
 
@@ -15,8 +14,8 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 ### Production (`greek-yogert`)
 
-- Hosting & Firestore Rules: Live at PR #36 (`d8282817ab84cbcbb7e49b4851618f1c21016d21`, Hosting run [51983307762](https://github.com/josurapatt/Greek-Yogert/actions/runs/51983307762)) with PR #32 Rules ([51943225754](https://github.com/josurapatt/Greek-Yogert/actions/runs/51943225754)). Includes PR #31 Staff UX refresh & `DevToolsPage`, PR #32 cross-device Staff browser menu image upload (`product_images/{productId}`), PR #33 option group card layout fix, PR #34 availability card layout fix, and PR #36 iPadOS Safari availability toggle reliability fix.
-- Projection & Catalogue: Projection V3 (`cc3-e618bd0ff3b28490`) active with canonical `optionGroups` (`granola-flavour`: 12 choices, `toppings`: 14 choices).
+- Hosting & Firestore Rules: PR #36 (`d8282817ab84cbcbb7e49b4851618f1c21016d21`, Hosting run [51983307762](https://github.com/josurapatt/Greek-Yogert/actions/runs/51983307762)) live with PR #32 Rules ([51943225754](https://github.com/josurapatt/Greek-Yogert/actions/runs/51943225754)). PR #35 promotion adds 13 cropped `400×400` WebP poster menu images, canonical + legacy alias lookup, guarded `sync-production-poster-catalogue.yml` workflow, and poster catalogue sync (5 Walk-in/QR updates + 3 Recommended Menu creates: `Oreo Greek`, `Biscoff Greek`, `Strawberry cream pie` for 21 products total, strictly preserving all existing `Lineman`/`Grab` prices including `product-1797421881561` Grab `159`).
+- Projection & Catalogue: Projection V3 (`cc3-e618bd0ff3b28490`) active before PR #35 sync with canonical `optionGroups` (`granola-flavour`: 12 choices, `toppings`: 14 choices); refreshed via guarded `project-production-public-data.yml` after PR #35 sync.
 - Rules, Indexes & Config: `firebase.json` pinned to `firestore.production.rules`; all 6 composite indexes `READY`; 2 exact Staff authorization documents active.
 - Customer Ordering: Enabled via capable-Staff runtime control with linked audit evidence; Anonymous and Email/Password Authentication enabled.
 - App Check: Disabled and unapproved for Production.
@@ -29,7 +28,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 ## Recently Completed
 
-- **Poster menu images & dry-run sync (`feat/poster-menu-sync-preview`, Draft PR #35)**: Synced with `main` (`d828281`); 13 cropped `400×400` WebP images, canonical + legacy alias lookup in `src/menuImages.ts`, dry-run-first `scripts/syncPosterCatalogue.mjs` (Walk-in/QR updates + 3 missing Recommended Menu creates: `Oreo Greek`, `Biscoff Greek`, `Strawberry cream pie`; preserves LINE MAN & Grab prices including `Greek 250g. - Original` Grab `159`), unit tests, and non-production UAT preview workflow (21 products on UAT).
+- **Poster menu images & Production promotion workflow (PR #35 — `feat/poster-menu-sync-preview`)**: 13 cropped `400×400` WebP images, canonical + legacy alias lookup in `src/menuImages.ts`, dry-run-first `scripts/syncPosterCatalogue.mjs` with runtime `platformPricesPreserved` safety guard (Walk-in/QR updates + 3 missing Recommended Menu creates: `Oreo Greek`, `Biscoff Greek`, `Strawberry cream pie`; preserves LINE MAN & Grab prices including `Greek 250g. - Original` Grab `159`), guarded manual-only `.github/workflows/sync-production-poster-catalogue.yml` workflow, unit tests, and UAT preview (21 products on UAT). `CustomerOrderPage.tsx` and `firestore.production.rules` untouched.
 - **PR #36 (`d828281`, merged & live)**: Hardened iPadOS Safari availability toggle reliability (`.switch` touch target/CSS cascade, `experimentalAutoDetectLongPolling: true`, 15s timeout & `createSerialQueue`, per-ID pending `Set` + optimistic UI, sticky error toast, `GlobalPackagingAvailabilityToggle` error handling, `onSnapshot` `onError` callbacks; Hosting run `51983307762`).
 - **PR #34 (`c0415df`, merged & live)**: Widened `.availability-grid` and prevented text overlap inside `.availability-card` on iPad landscape (Hosting run `51947555290`).
 - **PR #33 (`dbfc4fd`, merged & live)**: Fixed CSS cascade override between `catalogue.css` and `staff-ux.css` on `.catalogue-group-card` (Hosting run `51946261832`).
@@ -39,12 +38,11 @@ See [WORK_LOG.md](./WORK_LOG.md) for earlier milestones and lessons learned.
 
 ## Pending & Deferred Items
 
-- [ ] Review Draft PR #35 (`feat/poster-menu-sync-preview`) and inspect its updated UAT preview before approving merge or Production catalogue sync
 - [ ] Customer QR menu images (`src/pages/CustomerOrderPage.tsx`) — deferred to a separate PR
 - [ ] Production App Check monitoring registration / enforcement (unapproved, disabled)
 - [ ] Cloud Functions, Blaze/billing, and IAM changes (out of scope unless separately approved)
 
 ## Immediate Next Steps
 
-1. Owner reviews Draft PR #35 and its UAT preview URL (`https://greek-yogert-customer-uat-2026--poster-menu-preview-hb76hv7n.web.app/`) with both the 21 poster menu items and PR #36's iPad availability toggle fix.
-2. Decide on approving poster sync (run `syncPosterCatalogue.mjs` dry-run against Production first, then apply only with explicit approval followed by `pnpm projection:public`).
+1. Verify PR #35 post-merge Production Hosting deploy, Production poster catalogue sync (`dry-run` → `apply` → `dry-run` with `writesPlanned: 0` and `platformPricesPreserved: true`), and Production Projection V3 refresh (`writeCount: 0`, 21 menu documents).
+2. Confirm live Production Staff UI displays all 21 poster menu items with cropped images and preserved `Lineman`/`Grab` prices.

@@ -240,6 +240,7 @@ describe("syncPosterCatalogue matching and Walk-in/QR pricing rules", () => {
     expect(run1.updates).toHaveLength(5);
     expect(run1.creates).toHaveLength(3);
     expect(run1.writesPlanned).toBe(8);
+    expect(run1.platformPricesPreserved).toBe(true);
 
     const byId = new Map<string, any>(
       snapshot.products.map((p: any) => [p.id, structuredClone(p)]),
@@ -297,5 +298,34 @@ describe("syncPosterCatalogue matching and Walk-in/QR pricing rules", () => {
     ]);
     expect(report.missingFromFirestore.length).toBe(12);
     expect(report.extraInFirestore).toHaveLength(1);
+  });
+});
+
+describe("Sync Production Poster Catalogue workflow boundary", () => {
+  const workflow = fs
+    .readFileSync(
+      ".github/workflows/sync-production-poster-catalogue.yml",
+      "utf8",
+    )
+    .replace(/\r\n?/g, "\n");
+
+  it("is manual workflow_dispatch only and bound to production environment", () => {
+    expect(workflow).toContain("workflow_dispatch:");
+    expect(workflow).not.toMatch(/^\s*push:/m);
+    expect(workflow).not.toMatch(/^\s*pull_request:/m);
+    expect(workflow).toContain("environment: production");
+  });
+
+  it("enforces exact greek-yogert project, confirmation flags, credential check, and cleanup", () => {
+    expect(workflow).toContain('test "$FIREBASE_PROJECT_ID" = "greek-yogert"');
+    expect(workflow).toContain(
+      'test "$FIREBASE_PROJECT_ID" != "greek-yogert-customer-uat-2026"',
+    );
+    expect(workflow).toContain("APPLY_POSTER_CATALOGUE_SYNC_PRODUCTION");
+    expect(workflow).toContain("--allow-production");
+    expect(workflow).toContain("cred.project_id !== 'greek-yogert'");
+    expect(workflow).toContain('trap \'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"\' EXIT');
+    expect(workflow).not.toMatch(/echo.*FIREBASE_SERVICE_ACCOUNT_JSON/);
+    expect(workflow).not.toContain('cat "$GOOGLE_APPLICATION_CREDENTIALS"');
   });
 });
