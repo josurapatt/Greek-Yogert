@@ -2,6 +2,11 @@
 
 Chronological (newest-first) log of completed milestones, pull requests, and engineering lessons learned. For the live operational snapshot, see [CURRENT_STATUS.md](./CURRENT_STATUS.md); for future plans, see [ROADMAP.md](./ROADMAP.md).
 
+## 2026-12-26 | Fix Availability Card Cramped Layout & Text Overlap on iPad (fix/availability-card-layout)
+- **What was done:** Changed `.availability-grid` from fixed 3 columns to `repeat(auto-fill, minmax(min(100%, 320px), 1fr))` (2 spacious columns on iPad landscape), constrained `.availability-emoji` to a fixed 44×44px box (`flex-shrink: 0`), removed conflicting `display` rules on `.availability-choice-info`, added `flex: 1 1 0; min-width: 0; overflow-wrap: break-word` to card text containers, pinned `.availability-product-action` and its `.status` pill with `flex-shrink: 0; white-space: nowrap`, added `@media (max-width: 430px)` wrapping, and added a CSS regression test in `scripts/optionGroupCardLayout.test.ts`.
+- **Outcome:** `tsc -b`, `oxlint`, full `vitest` suite, Production-mode build, and `validateAppCheckBundle.mjs` passed with zero diff on `CustomerOrderPage.tsx` and `firestore.production.rules`.
+- **Lesson / Note:** Always pair `flex: 1 1 0; min-width: 0` on text containers with fixed-width `flex-shrink: 0` icon and action slots inside responsive cards so multi-emoji strings and long Thai product names never overlap status pills.
+
 ## 2026-12-26 | Fix Option Group Card Layout Overlap on iPad/Desktop (fix/option-group-card-layout)
 - **What was done:** Fixed the CSS cascade bug where `src/catalogue.css` (imported after `staff-ux.css` via `ProductsPage.tsx`) applied a 3-column grid (`grid-template-columns: minmax(0, 1fr) auto auto`) to `.catalogue-group-card`, crushing the header next to choice chips. Switched `.catalogue-group-card` and `.catalogue-group-card.catalogue-group-card-expanded` to a vertical flex stack, grouped status badge and actions cleanly on the right in `OptionGroupManager.tsx`, removed the obsolete mobile grid rule, and added a CSS regression test in `scripts/optionGroupCardLayout.test.ts`.
 - **Outcome:** `tsc -b`, `oxlint`, full `vitest` suite, Production-mode build, and `validateAppCheckBundle.mjs` passed with zero diff on `CustomerOrderPage.tsx` and `firestore.production.rules`.

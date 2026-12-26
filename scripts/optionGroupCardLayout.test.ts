@@ -34,3 +34,48 @@ describe("option group card CSS layout regression", () => {
     );
   });
 });
+
+describe("availability card CSS layout regression", () => {
+  it("uses a spacious responsive grid and prevents text overlap inside .availability-card", () => {
+    const staffUxCss = readFileSync(
+      resolve(process.cwd(), "src/staff-ux.css"),
+      "utf8",
+    );
+
+    const gridRule = staffUxCss.match(
+      /\.availability-grid\s*\{([^}]+)\}/,
+    )?.[1];
+    expect(gridRule).toBeTruthy();
+    expect(gridRule).toContain(
+      "grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr))",
+    );
+
+    const emojiRule = staffUxCss.match(
+      /\.availability-emoji\s*\{([^}]+)\}/,
+    )?.[1];
+    expect(emojiRule).toBeTruthy();
+    expect(emojiRule).toContain("width: 44px");
+    expect(emojiRule).toContain("flex-shrink: 0");
+
+    const infoRule = staffUxCss.match(
+      /\.availability-product-info\s*\{([^}]+)\}/,
+    )?.[1];
+    expect(infoRule).toBeTruthy();
+    expect(infoRule).toContain("flex: 1 1 0");
+    expect(infoRule).toContain("min-width: 0");
+
+    const textRule = staffUxCss.match(
+      /\.availability-product-info\s*>\s*div,\s*\.availability-choice-info\s*\{([^}]+)\}/,
+    )?.[1];
+    expect(textRule).toBeTruthy();
+    expect(textRule).toContain("flex: 1 1 0");
+    expect(textRule).toContain("min-width: 0");
+
+    expect(staffUxCss).toMatch(
+      /\.availability-product-info\s*>\s*div\s*strong[\s\S]*?overflow-wrap:\s*break-word/,
+    );
+    expect(staffUxCss).toMatch(
+      /\.availability-product-action\s*\{[^}]*flex-shrink:\s*0/,
+    );
+  });
+});
