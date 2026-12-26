@@ -190,12 +190,19 @@ async function main() {
         grabBefore: u.before.channelPrices.Grab ?? u.before.channelPrices.Lineman ?? u.before.price,
         grabAfter: u.after.channelPrices.Grab,
       })),
+      creates: preSyncPlan.creates.map((c) => ({
+        documentId: c.documentId,
+        name: c.document.name,
+        walkInPrice: c.document.price,
+        lineman: c.document.channelPrices.Lineman,
+        grab: c.document.channelPrices.Grab,
+      })),
       unmatchedCount: preSyncPlan.unmatchedExisting.length,
     }),
   );
 
   // Apply poster sync to UAT products only (preserving Lineman & Grab strictly).
-  if (preSyncPlan.updates.length > 0) {
+  if (preSyncPlan.updates.length > 0 || preSyncPlan.creates.length > 0) {
     const syncBatch = db.batch();
     for (const update of preSyncPlan.updates) {
       syncBatch.update(db.collection("products").doc(update.documentId), {
@@ -203,6 +210,12 @@ async function main() {
         price: update.patch.price,
         channelPrices: update.patch.channelPrices,
       });
+    }
+    for (const create of preSyncPlan.creates) {
+      syncBatch.set(
+        db.collection("products").doc(create.documentId),
+        stripUndefined(create.document),
+      );
     }
     await syncBatch.commit();
   }
@@ -213,6 +226,12 @@ async function main() {
     ...d.data(),
     id: d.id,
   }));
+  const expectedTotalProducts = products.length + preSyncPlan.creates.length;
+  if (verifyProducts.length !== expectedTotalProducts) {
+    throw new Error(
+      `Product count mismatch after UAT poster sync: expected ${expectedTotalProducts}, got ${verifyProducts.length}`,
+    );
+  }
   const postSyncPlan = planPosterCatalogueSync(verifyProducts, uatToppings);
   if (postSyncPlan.writesPlanned !== 0) {
     throw new Error(
@@ -244,7 +263,10 @@ async function main() {
     JSON.stringify({
       step: "poster-sync-applied-and-verified",
       projectId,
-      writesPerformed: preSyncPlan.updates.length,
+      updatesApplied: preSyncPlan.updates.length,
+      createsApplied: preSyncPlan.creates.length,
+      writesPerformed: preSyncPlan.updates.length + preSyncPlan.creates.length,
+      totalProductsAfterSync: verifyProducts.length,
       postSyncWritesPlanned: postSyncPlan.writesPlanned,
       platformPricesPreserved: true,
     }),

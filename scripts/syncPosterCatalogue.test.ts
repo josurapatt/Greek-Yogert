@@ -1,5 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  buildMissingProductDocument,
   buildProductSyncPatch,
   diffDiyToppings,
   matchPosterProduct,
@@ -141,13 +144,135 @@ describe("syncPosterCatalogue matching and Walk-in/QR pricing rules", () => {
       },
     };
     const run1 = planPosterCatalogueSync([first]);
-    expect(run1.writesPlanned).toBe(1);
+    expect(run1.updates).toHaveLength(1);
+    expect(run1.creates).toHaveLength(3);
+    expect(run1.writesPlanned).toBe(4);
     const updated = { ...first, ...run1.updates[0].patch };
-    const run2 = planPosterCatalogueSync([updated]);
+    const created = run1.creates.map((entry) => entry.document);
+    const run2 = planPosterCatalogueSync([updated, ...created]);
     expect(run2.writesPlanned).toBe(0);
-    expect(run2.unchanged).toHaveLength(1);
+    expect(run2.updates).toHaveLength(0);
+    expect(run2.creates).toHaveLength(0);
+    expect(run2.unchanged).toHaveLength(4);
     expect(updated.channelPrices.Lineman).toBe(189);
     expect(updated.channelPrices.Grab).toBe(199);
+  });
+
+  it("plans creation of the 3 missing Recommended Menu items with Production schema", () => {
+    const plan = planPosterCatalogueSync([]);
+    expect(plan.creates.map((c) => c.documentId)).toEqual([
+      "oreo-greek",
+      "biscoff-greek",
+      "strawberry-cream-pie",
+    ]);
+    expect(plan.writesPlanned).toBe(3);
+
+    const oreo = plan.creates.find((c) => c.documentId === "oreo-greek")!.document;
+    const biscoff = plan.creates.find((c) => c.documentId === "biscoff-greek")!.document;
+    const strawPie = plan.creates.find((c) => c.documentId === "strawberry-cream-pie")!.document;
+
+    for (const [doc, expectedName, expectedWalkIn, expectedPlatform] of [
+      [oreo, "Oreo Greek", 69, 89],
+      [biscoff, "Biscoff Greek", 69, 89],
+      [strawPie, "Strawberry cream pie", 89, 109],
+    ] as const) {
+      expect(doc.name).toBe(expectedName);
+      expect(doc.price).toBe(expectedWalkIn);
+      expect(doc.active).toBe(true);
+      expect(doc.optionMode).toBe("none");
+      expect(doc.includedToppings).toBe(0);
+      expect(doc.maxSelectedOptions).toBe(0);
+      expect(doc.supportsSeparatedToppingPackaging).toBe(true);
+      expect(doc.channelPrices).toEqual({
+        หน้าร้าน: expectedWalkIn,
+        Openchat: expectedWalkIn,
+        Lineman: expectedPlatform,
+        Grab: expectedPlatform,
+      });
+      expect(doc.channelRules.storefront.allowDuplicateToppings).toBe(true);
+      expect(doc.channelRules.platform.allowDuplicateToppings).toBe(false);
+    }
+
+    expect(
+      plan.missingPosterItems.some((m) => m.canonicalId === "plain-greek-2-scoops"),
+    ).toBe(true);
+    expect(
+      plan.missingPosterItems.some((m) => m.canonicalId === "oreo-greek"),
+    ).toBe(false);
+
+    const directDoc = buildMissingProductDocument(
+      POSTER_PRODUCTS.find((p) => p.canonicalId === "oreo-greek")!,
+    );
+    expect(directDoc).toEqual(oreo);
+  });
+
+  it("does not duplicate a Recommended Menu item when matched by name under a custom doc ID", () => {
+    const customOreo = {
+      id: "custom-123",
+      name: "Oreo Greek",
+      price: 69,
+      channelPrices: { หน้าร้าน: 69, Lineman: 95, Grab: 95 },
+    };
+    const plan = planPosterCatalogueSync([customOreo]);
+    expect(plan.creates.map((c) => c.documentId)).toEqual([
+      "biscoff-greek",
+      "strawberry-cream-pie",
+    ]);
+    expect(plan.updates).toHaveLength(0);
+    expect(plan.unchanged).toHaveLength(1);
+    expect(plan.unchanged[0].preservedPlatformPrices).toEqual({
+      Lineman: 95,
+      Grab: 95,
+    });
+  });
+
+  it("plans 5 updates and 3 creates on Production snapshot while preserving Grab 159 and all platform prices", () => {
+    const snapshotPath = path.resolve(
+      process.cwd(),
+      "scripts/fixtures/uat-prod-catalogue-snapshot.json",
+    );
+    const snapshot = JSON.parse(fs.readFileSync(snapshotPath, "utf8"));
+    const toppings =
+      snapshot.optionGroups.find((g: { id: string }) => g.id === "toppings")
+        ?.choices ?? [];
+
+    const run1 = planPosterCatalogueSync(snapshot.products, toppings);
+    expect(run1.updates).toHaveLength(5);
+    expect(run1.creates).toHaveLength(3);
+    expect(run1.writesPlanned).toBe(8);
+
+    const byId = new Map<string, any>(
+      snapshot.products.map((p: any) => [p.id, structuredClone(p)]),
+    );
+    for (const update of run1.updates) {
+      const existing = byId.get(update.documentId);
+      byId.set(update.documentId, { ...existing, ...update.patch });
+    }
+    for (const create of run1.creates) {
+      byId.set(create.documentId, structuredClone(create.document));
+    }
+
+    const syncedProducts = [...byId.values()];
+    expect(syncedProducts).toHaveLength(21);
+
+    const greekOrig = byId.get("product-1797421881561");
+    expect(greekOrig.name).toBe("Greek 250g. - Original");
+    expect(greekOrig.channelPrices.Lineman).toBe(189);
+    expect(greekOrig.channelPrices.Grab).toBe(159);
+
+    for (const orig of snapshot.products) {
+      const after = byId.get(orig.id);
+      const expectedLineman = orig.channelPrices?.Lineman ?? orig.price;
+      const expectedGrab =
+        orig.channelPrices?.Grab ?? orig.channelPrices?.Lineman ?? orig.price;
+      expect(after.channelPrices.Lineman).toBe(expectedLineman);
+      expect(after.channelPrices.Grab).toBe(expectedGrab);
+    }
+
+    const run2 = planPosterCatalogueSync(syncedProducts, toppings);
+    expect(run2.writesPlanned).toBe(0);
+    expect(run2.updates).toHaveLength(0);
+    expect(run2.creates).toHaveLength(0);
   });
 
   it("reports D.I.Y. topping diffs read-only without mutating input", () => {

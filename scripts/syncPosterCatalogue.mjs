@@ -6,6 +6,32 @@ const PRODUCTION_PROJECT = "greek-yogert";
 const APPLY_CONFIRM = "APPLY_POSTER_CATALOGUE_SYNC";
 const PROD_APPLY_CONFIRM = "APPLY_POSTER_CATALOGUE_SYNC_PRODUCTION";
 
+const DEFAULT_GRANOLA_OPTIONS = ["กล้วย", "เบอร์รี่รวม", "ช็อกโกแลต", "น้ำผึ้ง"];
+const DEFAULT_TOPPING_IDS = [
+  "banana",
+  "orange",
+  "dragon-fruit",
+  "apple",
+  "grape",
+  "granola-banana",
+  "granola-berry",
+  "granola-chocolate",
+  "granola-honey",
+  "biscoff",
+  "oreo",
+  "strawberry",
+  "blueberry",
+  "kiwi",
+];
+const DEFAULT_PREMIUM_TOPPING_IDS = ["strawberry", "blueberry", "kiwi"];
+const DEFAULT_PLATFORM_EXTRA_TOPPING_IDS = [
+  "granola-banana",
+  "granola-berry",
+  "granola-chocolate",
+  "granola-honey",
+  "biscoff",
+];
+
 /**
  * Canonical menu items and Walk-in (หน้าร้าน) / Customer QR prices from the 4 shop posters.
  * IMPORTANT: Existing LINE MAN (`Lineman`) and Grab (`Grab`) prices MUST always be preserved.
@@ -22,12 +48,20 @@ export const POSTER_PRODUCTS = [
     canonicalName: "Oreo Greek",
     walkInPrice: 69,
     aliases: ["oreo-greek", "oreo greek"],
+    createIfMissing: true,
+    defaultPlatformPrice: 89,
+    defaultEmoji: "🍪",
+    defaultDescription: ["กรีกโยเกิร์ต", "โอริโอ้", "แถมฟรี! น้ำผึ้ง"],
   },
   {
     canonicalId: "biscoff-greek",
     canonicalName: "Biscoff Greek",
     walkInPrice: 69,
     aliases: ["biscoff-greek", "biscoff greek"],
+    createIfMissing: true,
+    defaultPlatformPrice: 89,
+    defaultEmoji: "🍪",
+    defaultDescription: ["กรีกโยเกิร์ต", "บิสคอฟ", "แถมฟรี! น้ำผึ้ง"],
   },
   {
     canonicalId: "strawberry-biscoff",
@@ -64,6 +98,15 @@ export const POSTER_PRODUCTS = [
     canonicalName: "Strawberry cream pie",
     walkInPrice: 89,
     aliases: ["strawberry-cream-pie", "strawberry cream pie"],
+    createIfMissing: true,
+    defaultPlatformPrice: 109,
+    defaultEmoji: "🍓🥧",
+    defaultDescription: [
+      "กรีกโยเกิร์ต รสวนิลา",
+      "สตรอว์เบอร์รี่",
+      "บิสคอฟบด",
+      "แถมฟรี! คอร์นเฟลก",
+    ],
   },
   {
     canonicalId: "very-berry",
@@ -307,11 +350,59 @@ export function diffDiyToppings(existingChoices = []) {
   return { matched, mismatches, missingFromFirestore, extraInFirestore };
 }
 
+/**
+ * Builds a complete Firestore product document for a missing Recommended Menu item
+ * matching the existing Production schema (`Strawberry Biscoff`, `Berry Shine`).
+ */
+export function buildMissingProductDocument(posterEntry) {
+  return {
+    id: posterEntry.canonicalId,
+    name: posterEntry.canonicalName,
+    price: posterEntry.walkInPrice,
+    active: true,
+    emoji: posterEntry.defaultEmoji,
+    description: [...posterEntry.defaultDescription],
+    optionMode: "none",
+    includedToppings: 0,
+    maxSelectedOptions: 0,
+    supportsSeparatedToppingPackaging: true,
+    granolaOptions: [...DEFAULT_GRANOLA_OPTIONS],
+    availableToppingIds: [...DEFAULT_TOPPING_IDS],
+    premiumToppingIds: [...DEFAULT_PREMIUM_TOPPING_IDS],
+    premiumIncludedSurcharge: 5,
+    extraNormalPrice: 10,
+    extraPremiumPrice: 15,
+    channelPrices: {
+      หน้าร้าน: posterEntry.walkInPrice,
+      Openchat: posterEntry.walkInPrice,
+      Lineman: posterEntry.defaultPlatformPrice,
+      Grab: posterEntry.defaultPlatformPrice,
+    },
+    channelRules: {
+      storefront: {
+        allowDuplicateToppings: true,
+        premiumIncludedSurcharge: 5,
+        allowedExtraToppingIds: [...DEFAULT_TOPPING_IDS],
+        extraNormalPrice: 10,
+        extraPremiumPrice: 15,
+      },
+      platform: {
+        allowDuplicateToppings: false,
+        premiumIncludedSurcharge: 10,
+        allowedExtraToppingIds: [...DEFAULT_PLATFORM_EXTRA_TOPPING_IDS],
+        extraNormalPrice: 10,
+        extraPremiumPrice: 10,
+      },
+    },
+  };
+}
+
 export function planPosterCatalogueSync(
   existingProducts,
   existingToppingChoices = [],
 ) {
   const updates = [];
+  const creates = [];
   const unchanged = [];
   const unmatchedExisting = [];
   const matchedCanonicalIds = new Set();
@@ -328,24 +419,37 @@ export function planPosterCatalogueSync(
     else unchanged.push(plan);
   }
 
-  const missingPosterItems = POSTER_PRODUCTS.filter(
-    (entry) => !matchedCanonicalIds.has(entry.canonicalId),
-  ).map((entry) => ({
-    canonicalId: entry.canonicalId,
-    canonicalName: entry.canonicalName,
-    walkInPrice: entry.walkInPrice,
-    vanillaNote: entry.vanillaNote ?? null,
-  }));
+  const missingPosterItems = [];
+  for (const entry of POSTER_PRODUCTS) {
+    if (matchedCanonicalIds.has(entry.canonicalId)) continue;
+    if (entry.createIfMissing === true) {
+      creates.push({
+        documentId: entry.canonicalId,
+        canonicalId: entry.canonicalId,
+        canonicalName: entry.canonicalName,
+        walkInPrice: entry.walkInPrice,
+        document: buildMissingProductDocument(entry),
+      });
+    } else {
+      missingPosterItems.push({
+        canonicalId: entry.canonicalId,
+        canonicalName: entry.canonicalName,
+        walkInPrice: entry.walkInPrice,
+        vanillaNote: entry.vanillaNote ?? null,
+      });
+    }
+  }
 
   const diyToppingsReport = diffDiyToppings(existingToppingChoices);
 
   return {
     updates,
+    creates,
     unchanged,
     unmatchedExisting,
     missingPosterItems,
     diyToppingsReport,
-    writesPlanned: updates.length,
+    writesPlanned: updates.length + creates.length,
   };
 }
 
@@ -505,6 +609,9 @@ async function main() {
       channelPrices: update.patch.channelPrices,
     });
   }
+  for (const create of report.creates) {
+    batch.set(db.collection("products").doc(create.documentId), create.document);
+  }
   await batch.commit();
 
   console.log(
@@ -512,7 +619,9 @@ async function main() {
       {
         mode: "applied",
         project,
-        writesPerformed: report.updates.length,
+        updatesApplied: report.updates.length,
+        createsApplied: report.creates.length,
+        writesPerformed: report.updates.length + report.creates.length,
         reminder:
           "Run `pnpm projection:public` (dry-run then apply) to rebuild publicMenu Projection V3 cleanly.",
         ...report,

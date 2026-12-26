@@ -7,7 +7,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 - Last verified: 2026-12-26 (Asia/Bangkok)
 - Repository: `josurapatt/Greek-Yogert`
 - Integrated branch: `main` (`c0415dfafd2c022010c0c05948cc3dbc74e83842` — verify actual live `HEAD` before starting new work)
-- Active Draft PR: [#35](https://github.com/josurapatt/Greek-Yogert/pull/35) on `feat/poster-menu-sync-preview` (13 cropped `400×400` WebP poster menu images + refined `syncPosterCatalogue.mjs` preserving `size-s`/`size-m`, `Lineman`, and `Grab` prices + catalogue-only UAT mirror/sync on `greek-yogert-customer-uat-2026` + UAT Hosting preview; `CustomerOrderPage.tsx` and `firestore.production.rules` untouched)
+- Active Draft PR: [#35](https://github.com/josurapatt/Greek-Yogert/pull/35) on `feat/poster-menu-sync-preview` (13 cropped `400×400` WebP poster menu images + refined `syncPosterCatalogue.mjs` preserving `size-s`/`size-m`, `Lineman`, and `Grab` prices + idempotently creating 3 missing Recommended Menu items `Oreo Greek`, `Biscoff Greek`, `Strawberry cream pie` for 21 total products + catalogue-only UAT mirror/sync on `greek-yogert-customer-uat-2026` + UAT Hosting preview; `CustomerOrderPage.tsx` and `firestore.production.rules` untouched)
 - Closed Draft PR #14: `feature/light-purple-ui-refresh` (`b36f8a8`) — **Closed** (superseded by PR #31)
 - Configurable Catalogue workstream: **Closed** (WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 complete / signed off; **WP-CC-04 dropped — won't do** per owner decision)
 
@@ -29,7 +29,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 ## Recently Completed
 
-- **Poster menu images & dry-run sync (`feat/poster-menu-sync-preview`, Draft PR)**: 13 cropped `400×400` WebP images, canonical + legacy alias lookup in `src/menuImages.ts`, dry-run-first `scripts/syncPosterCatalogue.mjs` (Walk-in/QR only, preserves LINE MAN & Grab prices), unit tests, and non-production UAT preview workflow.
+- **Poster menu images & dry-run sync (`feat/poster-menu-sync-preview`, Draft PR #35)**: 13 cropped `400×400` WebP images, canonical + legacy alias lookup in `src/menuImages.ts`, dry-run-first `scripts/syncPosterCatalogue.mjs` (Walk-in/QR updates + 3 missing Recommended Menu creates: `Oreo Greek`, `Biscoff Greek`, `Strawberry cream pie`; preserves LINE MAN & Grab prices including `Greek 250g. - Original` Grab `159`), unit tests, and non-production UAT preview workflow (21 products on UAT).
 - **PR #34 (`c0415df`, merged & live)**: Widened `.availability-grid` and prevented text overlap inside `.availability-card` on iPad landscape (Hosting run `51947555290`).
 - **PR #33 (`dbfc4fd`, merged & live)**: Fixed CSS cascade override between `catalogue.css` and `staff-ux.css` on `.catalogue-group-card` (Hosting run `51946261832`).
 - **PR #32 (`667219c`, merged & live)**: Spark-free cross-device Staff browser menu image upload (`product_images/{productId}`, Rules `51943225754`, Hosting `51943327427`).
