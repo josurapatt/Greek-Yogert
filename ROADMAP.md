@@ -19,10 +19,10 @@ Extend
 
 - Firebase project: `greek-yogert`
 - Production URL: <https://greek-yogert.firebaseapp.com/>
-- Customer QR changes, Production bundle-boundary correction, and Configurable Catalogue (Projection V3) are merged into `main` (`66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`).
-- Hardened canonical Rules, six composite indexes, Projection V3 (`cc3-e618bd0ff3b28490`), canonical `optionGroups` (`granola-flavour` and `toppings`), and exact Staff authorization are active in Production.
+- Customer QR changes, Production bundle-boundary correction, Configurable Catalogue (Projection V3), post-launch catalogue hardening (PR #28), and Node 24 GitHub Actions upgrades (PR #29) are merged into `main` (`45dc5e4e562dfb56f5c46cf42a477be9f55659fa`).
+- Hardened canonical Rules (updated in PR #28, run `51746765060`), six composite indexes, Projection V3 (`cc3-e618bd0ff3b28490`), canonical `optionGroups` (`granola-flavour` and `toppings`), and exact Staff authorization are active in Production.
 - `firebase.json` is pinned to `firestore.production.rules` (legacy open `firestore.rules` is no longer referenced).
-- Corrected Customer-QR-enabled Hosting, Anonymous Authentication, and capable-Staff-enabled Customer Ordering are active in Production. The Customer QR and Configurable Catalogue rollouts are complete.
+- Corrected Customer-QR-enabled Hosting (updated in PR #28, run `51746848580`, from `1d7662fe66a274a8413967508040582ca9f892c5`), Anonymous Authentication, and capable-Staff-enabled Customer Ordering are active in Production. The Customer QR, Configurable Catalogue, and post-launch hardening rollouts are complete.
 
 ### Isolated Customer QR UAT
 
@@ -57,6 +57,9 @@ Extend
 - PR #24: **Production rollout unblock squash-merged as `9e590783bf80c95aed7569d82a97b175cad32a9a`**
 - PR #25: **Dry-run diagnostics squash-merged as `05912992571bfe2398ce22c323252bd6a34f5831`**
 - PR #26: **Live `plain-granola` choices squash-merged as `66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`**
+- PR #27: **Configurable Catalogue closeout and `firebase.json` rules pin squash-merged as `a254ee65befda8fefd5fbb3d463b8b1d9a337202`**
+- PR #28: **Post-launch catalogue hardening squash-merged as `1d7662fe66a274a8413967508040582ca9f892c5` (Production Rules `51746765060` + Hosting `51746848580`)**
+- PR #29: **GitHub Actions Node 24 upgrade squash-merged as `45dc5e4e562dfb56f5c46cf42a477be9f55659fa`**
 
 Exact HEAD, working-tree, validation, workflow, deployment, and blocker state is maintained in `CURRENT_STATUS.md` and must be verified against the repository and GitHub before future work.
 
@@ -81,6 +84,8 @@ Exact HEAD, working-tree, validation, workflow, deployment, and blocker state is
 - [x] Production Hosting deployed (`51580308647`, `VITE_CUSTOMER_QR_ENABLED: true`, `--only hosting`)
 - [x] `firebase.json` updated to reference `firestore.production.rules`
 - [x] Configurable Catalogue workstream closed (WP-CC-03 & WP-CC-05 signed off; WP-CC-04 dropped — won't do)
+- [x] Post-launch catalogue hardening (PR #28) Production Rules (`51746765060`) and Hosting (`51746848580`) deployed from `1d7662fe66a274a8413967508040582ca9f892c5`
+- [x] GitHub Actions workflows upgraded to Node 24-native versions (PR #29, `45dc5e4e562dfb56f5c46cf42a477be9f55659fa`)
 
 ## 4. Completed Capabilities
 
@@ -178,10 +183,11 @@ Exact validation counts and the latest workflow run belong in `CURRENT_STATUS.md
 
 ## 5. Current Active Work
 
-**Configurable Catalogue workstream — closed (2026-12-25)**
+**Configurable Catalogue & post-launch hardening — complete (2026-12-25)**
 
-- PRs #21–#26 are merged into `main` (`66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`).
-- Production `greek-yogert` is running canonical Rules (`51576585409`), Projection V3 (`cc3-e618bd0ff3b28490`, applied in `51580104046`, verified idempotent in `51580203768`), and Customer-QR-enabled Hosting (`51580308647`).
+- PRs #21–#29 are merged into `main` (`45dc5e4e562dfb56f5c46cf42a477be9f55659fa`).
+- Production `greek-yogert` is running Projection V3 (`cc3-e618bd0ff3b28490`, applied in `51580104046`, verified idempotent in `51580203768`) plus PR #28 post-launch hardening Rules (`51746765060`) and Customer-QR-enabled Hosting (`51746848580`) from `1d7662fe66a274a8413967508040582ca9f892c5`.
+- PR #29 upgraded all GitHub Actions workflows to Node 24-native versions (`45dc5e4e562dfb56f5c46cf42a477be9f55659fa`).
 - WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 are complete / signed off.
 - **WP-CC-04** (Queue quick action & bottom baskets) is **dropped (won't do)** per owner decision.
 - `firebase.json` now pins `firestore.rules` to `firestore.production.rules`.
@@ -290,6 +296,8 @@ Current state:
 - [-] Configurable Catalogue WP-CC-04 dropped (won't do) per owner decision
 - [x] Configurable Catalogue Production V3 cutover (`cc3-e618bd0ff3b28490`) complete and workstream closed
 - [x] `firebase.json` pinned to `firestore.production.rules`
+- [x] Post-launch catalogue hardening (PR #28) Production Rules (`51746765060`) and Hosting (`51746848580`) deployed from `1d7662fe66a274a8413967508040582ca9f892c5`
+- [x] GitHub Actions workflows upgraded to Node 24-native versions (PR #29, `45dc5e4e562dfb56f5c46cf42a477be9f55659fa`)
 
 Production Anonymous Authentication must not be enabled automatically.
 

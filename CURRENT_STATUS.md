@@ -4,11 +4,14 @@ This is the current operational snapshot. Git history is authoritative for earli
 
 ## Status metadata
 
-- Last verified: 2026-12-25 (Asia/Bangkok)
+- Last verified: 2026-12-26 (Asia/Bangkok)
 - Repository: `josurapatt/Greek-Yogert`
 - Integrated branch: `main`
-- Verified `main` / `origin/main`: `66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`
+- Verified `main` / `origin/main`: `45dc5e4e562dfb56f5c46cf42a477be9f55659fa` (verify actual current `HEAD` before starting new work)
 - Configurable Catalogue workstream: **Closed** — Production V3 cutover complete on `greek-yogert` (`cc3-e618bd0ff3b28490`); WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 complete / signed off; **WP-CC-04 dropped (won't do)** per owner decision
+- PR [#27 — chore: close out configurable catalogue workstream and fix firebase.json rules path](https://github.com/josurapatt/Greek-Yogert/pull/27) — squash-merged as `a254ee65befda8fefd5fbb3d463b8b1d9a337202` (`firebase.json` pinned to `firestore.production.rules`)
+- PR [#28 — fix: post-launch catalogue hardening](https://github.com/josurapatt/Greek-Yogert/pull/28) — squash-merged as `1d7662fe66a274a8413967508040582ca9f892c5` (JSON backup v2 with `optionGroups`/`choices`, availability race, pricing resilience, hints, public rules); deployed to Production `greek-yogert` via `Deploy Production Firestore Rules` run [51746765060](https://github.com/josurapatt/Greek-Yogert/actions/runs/51746765060) (`success`) and `Deploy Greek & More to Firebase` run [51746848580](https://github.com/josurapatt/Greek-Yogert/actions/runs/51746848580) (`success`)
+- PR [#29 — chore: upgrade GitHub Actions to Node 24-native versions](https://github.com/josurapatt/Greek-Yogert/pull/29) — squash-merged as `45dc5e4e562dfb56f5c46cf42a477be9f55659fa` (CI-only upgrade across `.github/workflows/*.yml`)
 - WP-CC-01 correction PR [#22 — Fix configurable catalogue projection foundation](https://github.com/josurapatt/Greek-Yogert/pull/22) — independently QA-passed and squash-merged into `main` as `59d96e6473d977b01e14db4468d91327aa6904e4`
 - Configurable-catalogue planning branch: `feature/configurable-catalogue-workstream-plan`
 - Configurable-catalogue planning worktree: `C:\Users\surapat.c\Documents\Our Shop\GreekYogurtOrderApp-configurable-catalogue-plan`
@@ -153,6 +156,17 @@ This is the current operational snapshot. Git history is authoritative for earli
   - **WP-CC-04** (Queue quick action & bottom baskets): **Dropped (won't do)** per owner decision.
   - Configurable Catalogue workstream is formally **closed**.
 - Security hardening: `firebase.json` now pins `firestore.rules` to `firestore.production.rules` instead of the legacy open `firestore.rules` file.
+
+## Post-launch hardening and CI maintenance (2026-12-25)
+
+- Merged PRs after the Configurable Catalogue V3 cutover:
+  - PR [#27 — chore: close out configurable catalogue workstream and fix firebase.json rules path](https://github.com/josurapatt/Greek-Yogert/pull/27) → squash-merged as `a254ee65befda8fefd5fbb3d463b8b1d9a337202` (`firebase.json` pinned to `firestore.production.rules` and workstream closeout docs)
+  - PR [#28 — fix: post-launch catalogue hardening](https://github.com/josurapatt/Greek-Yogert/pull/28) → squash-merged as `1d7662fe66a274a8413967508040582ca9f892c5` (JSON backup v2 with `optionGroups` and `choices`, availability race handling, pricing resilience, UI hints, and public rules hardening)
+  - PR [#29 — chore: upgrade GitHub Actions to Node 24-native versions](https://github.com/josurapatt/Greek-Yogert/pull/29) → squash-merged as `45dc5e4e562dfb56f5c46cf42a477be9f55659fa` (CI-only upgrade across all 9 workflows in `.github/workflows/`)
+- Production `greek-yogert` deployments from `1d7662fe66a274a8413967508040582ca9f892c5` (all `success`):
+  - `Deploy Production Firestore Rules`: run [51746765060](https://github.com/josurapatt/Greek-Yogert/actions/runs/51746765060)
+  - `Deploy Greek & More to Firebase` (Hosting-only, Customer QR enabled): run [51746848580](https://github.com/josurapatt/Greek-Yogert/actions/runs/51746848580)
+- Test hygiene on `docs/sync-status-and-cleanup`: awaited mount refresh and post-action settlement in `src/customerOrderingOperationsPanel.test.tsx` to silence React `act(...)` warnings on `stderr`.
 
 ## Production rollout state (2026-07-20)
 
@@ -351,11 +365,12 @@ Defects found and corrected during rehearsal:
 ### Production
 
 - Firebase project: `greek-yogert`
-- Customer QR Ordering and Configurable Catalogue (Projection V3) are live at `main` SHA `66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`.
+- Customer QR Ordering and Configurable Catalogue (Projection V3, `cc3-e618bd0ff3b28490`) are live. Production Rules (run [51746765060](https://github.com/josurapatt/Greek-Yogert/actions/runs/51746765060)) and Customer-QR-enabled Hosting (run [51746848580](https://github.com/josurapatt/Greek-Yogert/actions/runs/51746848580)) run PR #28 post-launch hardening from `1d7662fe66a274a8413967508040582ca9f892c5`.
+- Repository `main` baseline is `45dc5e4e562dfb56f5c46cf42a477be9f55659fa` (CI-only Node 24 workflow upgrades in PR #29).
 - Hardened canonical Rules, six `READY` indexes, Projection V3 (`cc3-e618bd0ff3b28490`), canonical `optionGroups` (`granola-flavour` with 12 choices and `toppings` with 14 choices), and two exact Staff authorization documents are active.
 - Customer Ordering is enabled through the capable-Staff runtime control with linked audit evidence.
 - `firebase.json` now points `firestore.rules` to `firestore.production.rules`.
-- Customer QR Production rollout and Configurable Catalogue V3 cutover are **complete**.
+- Customer QR Production rollout, Configurable Catalogue V3 cutover, and post-launch hardening are **complete**. Production App Check registration and enforcement remain unapproved and disabled.
 
 ## Remaining deferred scope
 
@@ -367,6 +382,9 @@ Defects found and corrected during rehearsal:
 - [-] WP-CC-04 (Queue quick action & bottom baskets) — **dropped (won't do)** per owner decision
 - [x] WP-CC-05 Production V3 cutover complete / signed off (`66893c9fc4c8a0d62ed1fc55f498467ad63d7cd8`, fingerprint `cc3-e618bd0ff3b28490`)
 - [x] `firebase.json` updated to point to `firestore.production.rules`
+- [x] PR #27 closeout and `firebase.json` rules pin merged (`a254ee65befda8fefd5fbb3d463b8b1d9a337202`)
+- [x] PR #28 post-launch catalogue hardening merged (`1d7662fe66a274a8413967508040582ca9f892c5`) and deployed to Production (Rules `51746765060`, Hosting `51746848580`)
+- [x] PR #29 GitHub Actions Node 24-native workflow upgrade merged (`45dc5e4e562dfb56f5c46cf42a477be9f55659fa`)
 - [ ] Product images deferred to a separate explicitly approved work package
 
 - [x] WP5 implementation and exact-head automated isolated Production release rehearsal complete
@@ -382,7 +400,9 @@ Defects found and corrected during rehearsal:
 
 ## Immediate next action
 
-Configurable Catalogue workstream is **closed**. Proceed with post-launch
-hardening fixes on a separate Draft PR (`fix/catalogue-post-launch-hardening`)
-while keeping Cloud Functions, billing, IAM, product images, and UI PR #14 out
-of scope until separately approved.
+Configurable Catalogue and post-launch hardening (PRs #27–#29) are complete on
+`main` (`45dc5e4e562dfb56f5c46cf42a477be9f55659fa`). Awaiting explicit owner
+selection and approval for the next work package (for example, rebasing UI Draft
+PR #14, planning Production App Check monitoring, or selecting a planned
+`ROADMAP.md` capability), while keeping Cloud Functions, billing, IAM, product
+images, and unapproved Production actions out of scope.
