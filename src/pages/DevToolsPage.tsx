@@ -25,7 +25,7 @@ import {
 } from "../devMode";
 import { db, firebaseReady } from "../firebase";
 import { formatThaiDateTime } from "../lib";
-import { MENU_IMAGES } from "../menuImages";
+import { getMenuImage } from "../menuImages";
 import { readPrivateOptionGroups } from "../optionCatalogueRepository";
 import { loadAllOrdersForBackup } from "../staffFirestore";
 import { useAuth, useData } from "../store";
@@ -257,7 +257,7 @@ export default function DevToolsPage() {
           </div>
           <div className="dev-image-list">
             {sortedProducts.map((product) => {
-              const mappedSrc = MENU_IMAGES[product.id];
+              const mappedSrc = getMenuImage(product.id, product.name);
               const isCopied = copiedId === product.id;
               return (
                 <article className="dev-image-row" key={product.id}>

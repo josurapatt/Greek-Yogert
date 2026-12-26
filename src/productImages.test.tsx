@@ -43,25 +43,23 @@ vi.mock("./store", () => ({
 }));
 
 const apple = defaultProducts.find((entry) => entry.id === "apple-ohlala")!;
+const granola = defaultProducts.find((entry) => entry.id === "plain-granola")!;
 const uploadedDataUrl = `data:image/webp;base64,${"U".repeat(2000)}`;
-const staticWebpUrl = "/images/menu/apple-ohlala.webp?v=2";
 
 beforeEach(() => {
   localStorage.clear();
   resetProductImageCache();
-  delete MENU_IMAGES["apple-ohlala"];
   compressMock.mockReset();
 });
 
 afterEach(() => {
   cleanup();
-  delete MENU_IMAGES["apple-ohlala"];
   resetProductImageCache();
 });
 
 describe("ProductImage 3-tier resolution priority", () => {
   it("prefers uploaded image > static .webp > emoji and cascades on error", () => {
-    MENU_IMAGES["apple-ohlala"] = staticWebpUrl;
+    const mappedUrl = MENU_IMAGES["apple-ohlala"];
     resetProductImageCache({
       "apple-ohlala": {
         dataUrl: uploadedDataUrl,
@@ -82,7 +80,7 @@ describe("ProductImage 3-tier resolution priority", () => {
     // Uploaded fails -> falls back to static .webp
     fireEvent.error(uploadedImg);
     const staticImg = container.querySelector("img") as HTMLImageElement;
-    expect(staticImg.getAttribute("src")).toBe(staticWebpUrl);
+    expect(staticImg.getAttribute("src")).toBe(mappedUrl);
 
     // Static fails -> falls back to emoji
     fireEvent.error(staticImg);
@@ -93,7 +91,7 @@ describe("ProductImage 3-tier resolution priority", () => {
   });
 
   it("ignores uploaded Staff image when useUploadedImage is false", () => {
-    MENU_IMAGES["apple-ohlala"] = staticWebpUrl;
+    const mappedUrl = MENU_IMAGES["apple-ohlala"];
     resetProductImageCache({
       "apple-ohlala": {
         dataUrl: uploadedDataUrl,
@@ -113,7 +111,7 @@ describe("ProductImage 3-tier resolution priority", () => {
       />,
     );
     expect(container.querySelector("img")?.getAttribute("src")).toBe(
-      staticWebpUrl,
+      mappedUrl,
     );
   });
 });
@@ -128,14 +126,14 @@ describe("ProductImageUploadField upload, replace, and remove flow", () => {
       sizeBytes: 12 * 1024,
     });
 
-    const { container } = render(<ProductImageUploadField product={apple} />);
+    const { container } = render(<ProductImageUploadField product={granola} />);
     const input = container.querySelector(
       'input[type="file"]',
     ) as HTMLInputElement;
     expect(input.getAttribute("accept")).toBe("image/*");
     expect(screen.getByRole("button", { name: "อัปโหลดรูปภาพ" })).toBeTruthy();
 
-    const file = new File(["img"], "apple.jpg", { type: "image/jpeg" });
+    const file = new File(["img"], "granola.jpg", { type: "image/jpeg" });
     fireEvent.change(input, { target: { files: [file] } });
 
     await waitFor(() =>
@@ -212,7 +210,9 @@ describe("ProductModal & ProductsPage Staff image integration", () => {
         onSave={vi.fn()}
       />,
     );
-    expect(customerView.container.querySelector("img")).toBeNull();
+    expect(customerView.container.querySelector("img")?.getAttribute("src")).not.toBe(
+      uploadedDataUrl,
+    );
   });
 
   it("mounts the image uploader inside ProductsPage editor modal", () => {
