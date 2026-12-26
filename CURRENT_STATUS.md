@@ -6,8 +6,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 - Last verified: 2026-12-27 (Asia/Bangkok)
 - Repository: `josurapatt/Greek-Yogert`
-- Integrated branch: `main` (`c0415dfafd2c022010c0c05948cc3dbc74e83842` — verify actual live `HEAD` before starting new work)
-- Active PR: `fix/ipad-availability-toggle-reliability` (iPadOS Safari availability toggle reliability fix — `.switch` hit target/disabled CSS, Firestore long-polling auto-detection, 15s write timeout, serialized catalogue write queue, per-ID pending/optimistic UI, sticky error toast, listener `onError`; `CustomerOrderPage.tsx`, `firestore.production.rules`, and Draft PR #35 untouched)
+- Integrated branch: `main` (PR #35 `feat/poster-menu-sync-preview` prepared for promotion — verify actual live `HEAD` before starting new work)
 - Closed Draft PR #14: `feature/light-purple-ui-refresh` (`b36f8a8`) — **Closed** (superseded by PR #31)
 - Configurable Catalogue workstream: **Closed** (WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 complete / signed off; **WP-CC-04 dropped — won't do** per owner decision)
 
@@ -15,9 +14,8 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 ### Production (`greek-yogert`)
 
-- Hosting & Firestore Rules: Live at PR #34 (`c0415dfafd2c022010c0c05948cc3dbc74e83842`, Hosting run [51947555290](https://github.com/josurapatt/Greek-Yogert/actions/runs/51947555290)) with PR #32 Rules ([51943225754](https://github.com/josurapatt/Greek-Yogert/actions/runs/51943225754)). Includes PR #31 Staff UX refresh & `DevToolsPage`, PR #32 cross-device Staff browser menu image upload (`product_images/{productId}`), PR #33 option group card layout fix, and PR #34 availability card layout fix.
-- Pending Hosting redeploy: `fix/ipad-availability-toggle-reliability` Hosting-only deploy right after merge to `main`.
-- Projection & Catalogue: Projection V3 (`cc3-e618bd0ff3b28490`) active with canonical `optionGroups` (`granola-flavour`: 12 choices, `toppings`: 14 choices).
+- Hosting & Firestore Rules: PR #36 (`d8282817ab84cbcbb7e49b4851618f1c21016d21`, Hosting run [51983307762](https://github.com/josurapatt/Greek-Yogert/actions/runs/51983307762)) live with PR #32 Rules ([51943225754](https://github.com/josurapatt/Greek-Yogert/actions/runs/51943225754)). PR #35 promotion adds 13 cropped `400×400` WebP poster menu images, canonical + legacy alias lookup, guarded `sync-production-poster-catalogue.yml` workflow, and poster catalogue sync (5 Walk-in/QR updates + 3 Recommended Menu creates: `Oreo Greek`, `Biscoff Greek`, `Strawberry cream pie` for 21 products total, strictly preserving all existing `Lineman`/`Grab` prices including `product-1797421881561` Grab `159`).
+- Projection & Catalogue: Projection V3 (`cc3-e618bd0ff3b28490`) active before PR #35 sync with canonical `optionGroups` (`granola-flavour`: 12 choices, `toppings`: 14 choices); refreshed via guarded `project-production-public-data.yml` after PR #35 sync.
 - Rules, Indexes & Config: `firebase.json` pinned to `firestore.production.rules`; all 6 composite indexes `READY`; 2 exact Staff authorization documents active.
 - Customer Ordering: Enabled via capable-Staff runtime control with linked audit evidence; Anonymous and Email/Password Authentication enabled.
 - App Check: Disabled and unapproved for Production.
@@ -30,11 +28,11 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 ## Recently Completed
 
-- **iPad availability toggle reliability (`fix/ipad-availability-toggle-reliability`)**: Fixed `.switch` touch target/CSS cascade, enabled `experimentalAutoDetectLongPolling: true`, added 15s timeout & `createSerialQueue`, per-ID pending `Set` + optimistic UI, sticky error toast, `GlobalPackagingAvailabilityToggle` error handling, and `onSnapshot` `onError` callbacks.
-- **PR #34 (`c0415df`, merged & live)**: Widened `.availability-grid` to `repeat(auto-fill, minmax(min(100%, 320px), 1fr))`, fixed `.availability-emoji` at 44×44px, and prevented text overlap behind status pills in `.availability-card` (Hosting run `51947555290`).
+- **Poster menu images & Production promotion workflow (PR #35 — `feat/poster-menu-sync-preview`)**: 13 cropped `400×400` WebP images, canonical + legacy alias lookup in `src/menuImages.ts`, dry-run-first `scripts/syncPosterCatalogue.mjs` with runtime `platformPricesPreserved` safety guard (Walk-in/QR updates + 3 missing Recommended Menu creates: `Oreo Greek`, `Biscoff Greek`, `Strawberry cream pie`; preserves LINE MAN & Grab prices including `Greek 250g. - Original` Grab `159`), guarded manual-only `.github/workflows/sync-production-poster-catalogue.yml` workflow, unit tests, and UAT preview (21 products on UAT). `CustomerOrderPage.tsx` and `firestore.production.rules` untouched.
+- **PR #36 (`d828281`, merged & live)**: Hardened iPadOS Safari availability toggle reliability (`.switch` touch target/CSS cascade, `experimentalAutoDetectLongPolling: true`, 15s timeout & `createSerialQueue`, per-ID pending `Set` + optimistic UI, sticky error toast, `GlobalPackagingAvailabilityToggle` error handling, `onSnapshot` `onError` callbacks; Hosting run `51983307762`).
+- **PR #34 (`c0415df`, merged & live)**: Widened `.availability-grid` and prevented text overlap inside `.availability-card` on iPad landscape (Hosting run `51947555290`).
 - **PR #33 (`dbfc4fd`, merged & live)**: Fixed CSS cascade override between `catalogue.css` and `staff-ux.css` on `.catalogue-group-card` (Hosting run `51946261832`).
-- **PR #32 (`667219c`, merged & live)**: Spark-free cross-device Staff browser menu image upload (`product_images/{productId}`, 400×400 WebP/JPEG compression, `ProductImageUploadField`, 3-tier `ProductImage`, Staff-only Rules) deployed to Production (Rules `51943225754`, Hosting `51943327427`).
-- **PR #31 (`8e636eb`, merged & live)**: Staff UX refresh, PIN-gated `DevToolsPage` (`/dev`), and Staff-only static menu images (`CustomerOrderPage.tsx` untouched).
+- **PR #32 (`667219c`, merged & live)**: Spark-free cross-device Staff browser menu image upload (`product_images/{productId}`, Rules `51943225754`, Hosting `51943327427`).
 
 See [WORK_LOG.md](./WORK_LOG.md) for earlier milestones and lessons learned.
 
@@ -46,5 +44,5 @@ See [WORK_LOG.md](./WORK_LOG.md) for earlier milestones and lessons learned.
 
 ## Immediate Next Steps
 
-1. Verify the **เปิด/ปิดขาย** tab layout on iPad landscape at `https://greek-yogert.firebaseapp.com/` after Hosting deploy completes.
-2. Decide whether to open a separate PR for Customer QR menu images or prioritize Production App Check monitoring / another [ROADMAP.md](./ROADMAP.md) workstream.
+1. Verify PR #35 post-merge Production Hosting deploy, Production poster catalogue sync (`dry-run` → `apply` → `dry-run` with `writesPlanned: 0` and `platformPricesPreserved: true`), and Production Projection V3 refresh (`writeCount: 0`, 21 menu documents).
+2. Confirm live Production Staff UI displays all 21 poster menu items with cropped images and preserved `Lineman`/`Grab` prices.

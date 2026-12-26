@@ -31,7 +31,7 @@ export default function ProductImageUploadField({
   updatedBy,
 }: Props) {
   const uploaded = useProductImage(product.id);
-  const staticSrc = getMenuImage(product.id);
+  const staticSrc = getMenuImage(product.id, product.name);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [busyAction, setBusyAction] = useState<"upload" | "remove" | null>(
     null,

@@ -21,7 +21,7 @@ export default function ProductImage({
 
   const candidates = [
     useUploadedImage ? uploaded?.dataUrl : undefined,
-    getMenuImage(product.id),
+    getMenuImage(product.id, product.name),
   ].filter((value): value is string => Boolean(value));
 
   const src = candidates.find((value) => !failedSrcs.includes(value));

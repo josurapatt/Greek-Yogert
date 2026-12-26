@@ -1,0 +1,1730 @@
+{
+  "schemaVersion": 1,
+  "source": "public-catalogue-only",
+  "products": [
+    {
+      "premiumIncludedSurcharge": 5,
+      "extraNormalPrice": 10,
+      "extraPremiumPrice": 15,
+      "active": true,
+      "channelPrices": {
+        "หน้าร้าน": 69,
+        "Openchat": 69,
+        "Lineman": 89,
+        "Grab": 89
+      },
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "id": "apple-ohlala",
+      "name": "Apple Ohlala",
+      "price": 69,
+      "emoji": "🍎",
+      "description": [
+        "กรีกโยเกิร์ต 1 สกู๊ป (65 กรัม)",
+        "แอปเปิ้ล",
+        "น้ำผึ้ง",
+        "กราโนล่า"
+      ],
+      "optionMode": "granola",
+      "includedToppings": 0,
+      "granolaOptions": [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ],
+      "availableToppingIds": [],
+      "supportsSeparatedToppingPackaging": true,
+      "maxSelectedOptions": 1
+    },
+    {
+      "premiumIncludedSurcharge": 5,
+      "extraNormalPrice": 10,
+      "extraPremiumPrice": 15,
+      "active": true,
+      "channelPrices": {
+        "หน้าร้าน": 79,
+        "Openchat": 79,
+        "Lineman": 99,
+        "Grab": 99
+      },
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "id": "healthy-banana",
+      "name": "Healthy Banana",
+      "price": 79,
+      "emoji": "🍌",
+      "description": [
+        "กรีกโยเกิร์ต 1 สกู๊ป (65 กรัม)",
+        "กล้วย",
+        "น้ำผึ้ง",
+        "บิสคอฟ 1 ชิ้น",
+        "กราโนล่า"
+      ],
+      "optionMode": "granola",
+      "includedToppings": 0,
+      "granolaOptions": [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ],
+      "availableToppingIds": [],
+      "supportsSeparatedToppingPackaging": true,
+      "maxSelectedOptions": 1
+    },
+    {
+      "premiumIncludedSurcharge": 5,
+      "extraNormalPrice": 10,
+      "extraPremiumPrice": 15,
+      "active": true,
+      "channelPrices": {
+        "หน้าร้าน": 10,
+        "Openchat": 10,
+        "Lineman": 10,
+        "Grab": 10
+      },
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "id": "plain-granola",
+      "name": "ทอปปิ้งเพิ่มเติม",
+      "price": 10,
+      "emoji": "🥜",
+      "description": [
+        "กราโนล่าเปล่า 1 ถ้วย",
+        "เลือกรสชาติ 1 รส"
+      ],
+      "optionMode": "granola",
+      "includedToppings": 0,
+      "granolaOptions": [
+        "กราโนล่าน้ำผึ้ง",
+        "กราโนล่าเบอร์รี่รวม",
+        "กราโนล่าชอคโกแลต",
+        "น้ำผึ้งเปล่า",
+        "บราวนี่",
+        "โอริโอ้บด",
+        "บิสคอฟ(ชิ้น)",
+        "บิสคอฟ(บด)"
+      ],
+      "availableToppingIds": [],
+      "supportsSeparatedToppingPackaging": true,
+      "maxSelectedOptions": 1
+    },
+    {
+      "premiumIncludedSurcharge": 5,
+      "extraNormalPrice": 10,
+      "extraPremiumPrice": 15,
+      "active": true,
+      "channelPrices": {
+        "หน้าร้าน": 59,
+        "Openchat": 59,
+        "Lineman": 79,
+        "Grab": 79
+      },
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "id": "plain-greek",
+      "name": "Plain Greek",
+      "price": 59,
+      "emoji": "🥣",
+      "description": [
+        "กรีกโยเกิร์ต 1 สกู๊ป (65 กรัม)",
+        "คอร์นเฟลกส์",
+        "น้ำผึ้ง"
+      ],
+      "optionMode": "none",
+      "includedToppings": 0,
+      "granolaOptions": [],
+      "availableToppingIds": [],
+      "maxSelectedOptions": 0,
+      "supportsSeparatedToppingPackaging": false
+    },
+    {
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "premiumIncludedSurcharge": 5,
+      "channelPrices": {
+        "Grab": 0,
+        "Openchat": 0,
+        "Lineman": 0,
+        "หน้าร้าน": 35
+      },
+      "supportsSeparatedToppingPackaging": false,
+      "price": 35,
+      "active": true,
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "granolaOptions": [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ],
+      "extraNormalPrice": 10,
+      "description": [
+        "กรีกโยเกิร์ต"
+      ],
+      "includedToppings": 0,
+      "emoji": "🌽",
+      "maxSelectedOptions": 0,
+      "extraPremiumPrice": 15,
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "optionMode": "none",
+      "id": "product-1784981471495",
+      "name": "คอร์นเฟลกส์"
+    },
+    {
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "id": "product-1785161728686",
+      "optionMode": "none",
+      "maxSelectedOptions": 0,
+      "premiumIncludedSurcharge": 5,
+      "granolaOptions": [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ],
+      "supportsSeparatedToppingPackaging": false,
+      "price": 79,
+      "extraNormalPrice": 10,
+      "channelPrices": {
+        "Grab": 99,
+        "Lineman": 99,
+        "หน้าร้าน": 79,
+        "Openchat": 0
+      },
+      "includedToppings": 0,
+      "extraPremiumPrice": 15,
+      "active": true,
+      "description": [],
+      "name": "Banana cream pie",
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "emoji": "🍪🍌"
+    },
+    {
+      "price": 69,
+      "optionMode": "none",
+      "description": [
+        "กรีกโยเกิร์ต+บราวนี่+โอริโอ้บด"
+      ],
+      "extraPremiumPrice": 15,
+      "name": "Oh Brownie",
+      "channelPrices": {
+        "หน้าร้าน": 69,
+        "Lineman": 89,
+        "Openchat": 69,
+        "Grab": 89
+      },
+      "includedToppings": 0,
+      "active": true,
+      "premiumIncludedSurcharge": 5,
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "granolaOptions": [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ],
+      "emoji": "🍫",
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "supportsSeparatedToppingPackaging": false,
+      "extraNormalPrice": 10,
+      "id": "product-1785317283549",
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "maxSelectedOptions": 0
+    },
+    {
+      "active": true,
+      "id": "product-1787417673920",
+      "includedToppings": 0,
+      "optionMode": "none",
+      "emoji": "🍓🫐🥝",
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "channelPrices": {
+        "Lineman": 129,
+        "หน้าร้าน": 0,
+        "Grab": 129,
+        "Openchat": 0
+      },
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "extraNormalPrice": 10,
+      "supportsSeparatedToppingPackaging": true,
+      "maxSelectedOptions": 0,
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "premiumIncludedSurcharge": 5,
+      "name": "3 ใบเถา",
+      "extraPremiumPrice": 15,
+      "description": [],
+      "granolaOptions": [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ],
+      "price": 0
+    },
+    {
+      "premiumIncludedSurcharge": 5,
+      "id": "product-1787834902751",
+      "includedToppings": 0,
+      "channelPrices": {
+        "Openchat": 49,
+        "Lineman": 69,
+        "หน้าร้าน": 49,
+        "Grab": 69
+      },
+      "emoji": "🧊",
+      "supportsSeparatedToppingPackaging": false,
+      "optionMode": "none",
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "name": "เพิ่มกรีก 1 Scoop",
+      "maxSelectedOptions": 0,
+      "active": true,
+      "description": [
+        "กรีกโยเกิร์ต"
+      ],
+      "extraPremiumPrice": 15,
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "price": 49,
+      "granolaOptions": [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ],
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "extraNormalPrice": 10
+    },
+    {
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "extraPremiumPrice": 15,
+      "price": 35,
+      "includedToppings": 0,
+      "id": "product-1790339015506",
+      "maxSelectedOptions": 0,
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "optionMode": "none",
+      "supportsSeparatedToppingPackaging": false,
+      "active": true,
+      "premiumIncludedSurcharge": 5,
+      "emoji": "🍓",
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "extraNormalPrice": 10,
+      "granolaOptions": [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ],
+      "channelPrices": {
+        "หน้าร้าน": 35,
+        "Openchat": 35,
+        "Lineman": 49,
+        "Grab": 49
+      },
+      "name": "Srawberry Yogurt",
+      "description": [
+        "กรีกโยเกิร์ต"
+      ]
+    },
+    {
+      "maxSelectedOptions": 0,
+      "price": 100,
+      "description": [
+        "กรีกโยเกิร์ต"
+      ],
+      "granolaOptions": [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ],
+      "extraNormalPrice": 10,
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "supportsSeparatedToppingPackaging": false,
+      "emoji": "🍓🍼",
+      "premiumIncludedSurcharge": 5,
+      "channelPrices": {
+        "หน้าร้าน": 100,
+        "Lineman": 135,
+        "Grab": 135,
+        "Openchat": 100
+      },
+      "includedToppings": 0,
+      "name": "Set Strawberry Yogurt (3 ขวด)",
+      "active": true,
+      "id": "product-1790339103606",
+      "extraPremiumPrice": 15,
+      "optionMode": "none"
+    },
+    {
+      "includedToppings": 0,
+      "description": [
+        "กรีกโยเกิร์ตเปล่า รสธรรมชาติ"
+      ],
+      "maxSelectedOptions": 0,
+      "name": "กรีกเปล่า 200g.-Original",
+      "id": "product-1797421881561",
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "emoji": "🥣",
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "premiumIncludedSurcharge": 5,
+      "granolaOptions": [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ],
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "optionMode": "none",
+      "price": 159,
+      "channelPrices": {
+        "Lineman": 189,
+        "หน้าร้าน": 159,
+        "Openchat": 159,
+        "Grab": 159
+      },
+      "supportsSeparatedToppingPackaging": true,
+      "extraPremiumPrice": 15,
+      "extraNormalPrice": 10,
+      "active": true
+    },
+    {
+      "extraPremiumPrice": 15,
+      "maxSelectedOptions": 0,
+      "emoji": "🍦",
+      "extraNormalPrice": 10,
+      "name": "กรีกเปล่า 200g. - Vanila",
+      "premiumIncludedSurcharge": 5,
+      "supportsSeparatedToppingPackaging": true,
+      "optionMode": "none",
+      "active": true,
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "includedToppings": 0,
+      "channelPrices": {
+        "หน้าร้าน": 169,
+        "Lineman": 204,
+        "Grab": 204,
+        "Openchat": 169
+      },
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "price": 169,
+      "id": "product-1797421958801",
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "description": [
+        "กรีกเปล่า รสวนิลา 200ก."
+      ],
+      "granolaOptions": [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ]
+    },
+    {
+      "optionMode": "none",
+      "includedToppings": 0,
+      "maxSelectedOptions": 0,
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "price": 79,
+      "id": "product-1797918771925",
+      "channelPrices": {
+        "Openchat": 0,
+        "หน้าร้าน": 79,
+        "Lineman": 99,
+        "Grab": 99
+      },
+      "active": true,
+      "premiumIncludedSurcharge": 5,
+      "name": "Strawberry Biscoff",
+      "supportsSeparatedToppingPackaging": true,
+      "granolaOptions": [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ],
+      "description": [
+        "กรีกโยเกิร์ต"
+      ],
+      "emoji": "🍓🍪",
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "extraPremiumPrice": 15,
+      "extraNormalPrice": 10
+    },
+    {
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "emoji": "🍇🍓🫐",
+      "maxSelectedOptions": 0,
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "granolaOptions": [
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ],
+      "channelPrices": {
+        "Lineman": 119,
+        "Grab": 119,
+        "Openchat": 99,
+        "หน้าร้าน": 99
+      },
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "includedToppings": 0,
+      "name": "Berry Shine",
+      "price": 99,
+      "extraNormalPrice": 10,
+      "premiumIncludedSurcharge": 5,
+      "id": "product-1797941466320",
+      "extraPremiumPrice": 15,
+      "description": [
+        "กรีกโยเกิร์ต"
+      ],
+      "active": true,
+      "supportsSeparatedToppingPackaging": true,
+      "optionMode": "none"
+    },
+    {
+      "name": "Size S (1 scoop)",
+      "extraNormalPrice": 10,
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "active": true,
+      "maxSelectedOptions": 10,
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "emoji": "🥰",
+      "premiumIncludedSurcharge": 5,
+      "id": "product-1798028270099",
+      "extraPremiumPrice": 15,
+      "granolaOptions": [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง"
+      ],
+      "supportsSeparatedToppingPackaging": true,
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "description": [
+        "กรีกโยเกิร์ต 1 สกู๊ป (65 กรัม)",
+        "คอร์นเฟลกส์",
+        "น้ำผึ้ง"
+      ],
+      "includedToppings": 0,
+      "channelPrices": {
+        "Openchat": 59,
+        "Grab": 0,
+        "Lineman": 0,
+        "หน้าร้าน": 59
+      },
+      "price": 59,
+      "optionMode": "toppings"
+    },
+    {
+      "premiumIncludedSurcharge": 5,
+      "extraNormalPrice": 10,
+      "extraPremiumPrice": 15,
+      "active": true,
+      "channelPrices": {
+        "หน้าร้าน": 99,
+        "Openchat": 99,
+        "Lineman": 119,
+        "Grab": 119
+      },
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "id": "size-m",
+      "name": "Size M",
+      "price": 99,
+      "emoji": "🍨",
+      "description": [
+        "กรีกโยเกิร์ต 1 สกู๊ป (65 กรัม)",
+        "คอร์นเฟลกส์",
+        "น้ำผึ้ง",
+        "เลือกท็อปปิ้ง 4 อย่าง"
+      ],
+      "optionMode": "toppings",
+      "includedToppings": 4,
+      "granolaOptions": [],
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "maxSelectedOptions": 10,
+      "supportsSeparatedToppingPackaging": true
+    },
+    {
+      "premiumIncludedSurcharge": 5,
+      "extraNormalPrice": 10,
+      "extraPremiumPrice": 15,
+      "active": true,
+      "channelPrices": {
+        "หน้าร้าน": 89,
+        "Openchat": 89,
+        "Lineman": 109,
+        "Grab": 109
+      },
+      "channelRules": {
+        "storefront": {
+          "allowDuplicateToppings": true,
+          "premiumIncludedSurcharge": 5,
+          "allowedExtraToppingIds": [
+            "banana",
+            "orange",
+            "dragon-fruit",
+            "apple",
+            "grape",
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff",
+            "oreo",
+            "strawberry",
+            "blueberry",
+            "kiwi"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 15
+        },
+        "platform": {
+          "allowDuplicateToppings": false,
+          "premiumIncludedSurcharge": 10,
+          "allowedExtraToppingIds": [
+            "granola-banana",
+            "granola-berry",
+            "granola-chocolate",
+            "granola-honey",
+            "biscoff"
+          ],
+          "extraNormalPrice": 10,
+          "extraPremiumPrice": 10
+        }
+      },
+      "id": "size-s",
+      "name": "Size S",
+      "price": 89,
+      "emoji": "🍧",
+      "description": [
+        "กรีกโยเกิร์ต 1 สกู๊ป (65 กรัม)",
+        "คอร์นเฟลกส์",
+        "น้ำผึ้ง",
+        "เลือกท็อปปิ้ง 3 อย่าง"
+      ],
+      "optionMode": "toppings",
+      "includedToppings": 3,
+      "granolaOptions": [],
+      "availableToppingIds": [
+        "banana",
+        "orange",
+        "dragon-fruit",
+        "apple",
+        "grape",
+        "granola-banana",
+        "granola-berry",
+        "granola-chocolate",
+        "granola-honey",
+        "biscoff",
+        "oreo",
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "premiumToppingIds": [
+        "strawberry",
+        "blueberry",
+        "kiwi"
+      ],
+      "maxSelectedOptions": 10,
+      "supportsSeparatedToppingPackaging": true
+    }
+  ],
+  "optionGroups": [
+    {
+      "id": "toppings",
+      "displayName": "ท็อปปิ้ง",
+      "active": true,
+      "displayOrder": 10,
+      "required": true,
+      "minSelections": 0,
+      "maxSelections": 10,
+      "allowDuplicates": true,
+      "pricingMode": "legacy-topping",
+      "choices": [
+        {
+          "id": "banana",
+          "name": "กล้วย",
+          "active": true,
+          "displayOrder": 0,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "banana",
+          "everUsed": true
+        },
+        {
+          "id": "orange",
+          "name": "ส้ม",
+          "active": true,
+          "displayOrder": 1,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "orange",
+          "everUsed": true
+        },
+        {
+          "id": "dragon-fruit",
+          "name": "แก้วมังกร",
+          "active": true,
+          "displayOrder": 2,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "dragon-fruit",
+          "everUsed": true
+        },
+        {
+          "id": "apple",
+          "name": "แอปเปิ้ล",
+          "active": true,
+          "displayOrder": 3,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "apple",
+          "everUsed": true
+        },
+        {
+          "id": "grape",
+          "name": "องุ่น",
+          "active": true,
+          "displayOrder": 4,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "grape",
+          "everUsed": true
+        },
+        {
+          "id": "granola-banana",
+          "name": "กราโนล่ารสกล้วย",
+          "active": true,
+          "displayOrder": 5,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "granola-banana",
+          "everUsed": true
+        },
+        {
+          "id": "granola-berry",
+          "name": "กราโนล่ารสเบอร์รี่รวม",
+          "active": true,
+          "displayOrder": 6,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "granola-berry",
+          "everUsed": true
+        },
+        {
+          "id": "granola-chocolate",
+          "name": "กราโนล่ารสช็อกโกแลต",
+          "active": true,
+          "displayOrder": 7,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "granola-chocolate",
+          "everUsed": true
+        },
+        {
+          "id": "granola-honey",
+          "name": "กราโนล่ารสน้ำผึ้ง",
+          "active": true,
+          "displayOrder": 8,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "granola-honey",
+          "everUsed": true
+        },
+        {
+          "id": "biscoff",
+          "name": "บิสคอฟ",
+          "active": true,
+          "displayOrder": 9,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "biscoff",
+          "everUsed": true
+        },
+        {
+          "id": "oreo",
+          "name": "โอริโอ้บด",
+          "active": true,
+          "displayOrder": 10,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "oreo",
+          "everUsed": true
+        },
+        {
+          "id": "strawberry",
+          "name": "สตรอว์เบอร์รี่",
+          "active": true,
+          "displayOrder": 11,
+          "classification": "premium",
+          "surcharge": 0,
+          "availabilityId": "strawberry",
+          "everUsed": true
+        },
+        {
+          "id": "blueberry",
+          "name": "บลูเบอร์รี่",
+          "active": true,
+          "displayOrder": 12,
+          "classification": "premium",
+          "surcharge": 0,
+          "availabilityId": "blueberry",
+          "everUsed": true
+        },
+        {
+          "id": "kiwi",
+          "name": "กีวี่",
+          "active": true,
+          "displayOrder": 13,
+          "classification": "premium",
+          "surcharge": 0,
+          "availabilityId": "kiwi",
+          "everUsed": true
+        }
+      ]
+    },
+    {
+      "id": "granola-flavour",
+      "displayName": "รสกราโนล่า",
+      "active": true,
+      "displayOrder": 20,
+      "required": true,
+      "minSelections": 1,
+      "maxSelections": 1,
+      "allowDuplicates": false,
+      "pricingMode": "choice-surcharge",
+      "choices": [
+        {
+          "id": "กล้วย",
+          "name": "กล้วย",
+          "active": true,
+          "displayOrder": 0,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "granola-banana",
+          "everUsed": true
+        },
+        {
+          "id": "เบอร์รี่รวม",
+          "name": "เบอร์รี่รวม",
+          "active": true,
+          "displayOrder": 1,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "granola-berry",
+          "everUsed": true
+        },
+        {
+          "id": "ช็อกโกแลต",
+          "name": "ช็อกโกแลต",
+          "active": true,
+          "displayOrder": 2,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "granola-chocolate",
+          "everUsed": true
+        },
+        {
+          "id": "น้ำผึ้ง",
+          "name": "น้ำผึ้ง",
+          "active": true,
+          "displayOrder": 3,
+          "classification": "normal",
+          "surcharge": 0,
+          "availabilityId": "granola-honey",
+          "everUsed": true
+        },
+        {
+          "id": "กราโนล่าน้ำผึ้ง",
+          "name": "กราโนล่าน้ำผึ้ง",
+          "active": true,
+          "displayOrder": 4,
+          "classification": "normal",
+          "surcharge": 0,
+          "everUsed": true
+        },
+        {
+          "id": "กราโนล่าเบอร์รี่รวม",
+          "name": "กราโนล่าเบอร์รี่รวม",
+          "active": true,
+          "displayOrder": 5,
+          "classification": "normal",
+          "surcharge": 0,
+          "everUsed": true
+        },
+        {
+          "id": "กราโนล่าชอคโกแลต",
+          "name": "กราโนล่าชอคโกแลต",
+          "active": true,
+          "displayOrder": 6,
+          "classification": "normal",
+          "surcharge": 0,
+          "everUsed": true
+        },
+        {
+          "id": "น้ำผึ้งเปล่า",
+          "name": "น้ำผึ้งเปล่า",
+          "active": true,
+          "displayOrder": 7,
+          "classification": "normal",
+          "surcharge": 0,
+          "everUsed": true
+        },
+        {
+          "id": "บราวนี่",
+          "name": "บราวนี่",
+          "active": true,
+          "displayOrder": 8,
+          "classification": "normal",
+          "surcharge": 0,
+          "everUsed": true
+        },
+        {
+          "id": "โอริโอ้บด",
+          "name": "โอริโอ้บด",
+          "active": true,
+          "displayOrder": 9,
+          "classification": "normal",
+          "surcharge": 0,
+          "everUsed": true
+        },
+        {
+          "id": "บิสคอฟ(ชิ้น)",
+          "name": "บิสคอฟ(ชิ้น)",
+          "active": true,
+          "displayOrder": 10,
+          "classification": "normal",
+          "surcharge": 0,
+          "everUsed": true
+        },
+        {
+          "id": "บิสคอฟ(บด)",
+          "name": "บิสคอฟ(บด)",
+          "active": true,
+          "displayOrder": 11,
+          "classification": "normal",
+          "surcharge": 0,
+          "everUsed": true
+        }
+      ]
+    }
+  ]
+}

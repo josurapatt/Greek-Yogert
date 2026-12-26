@@ -1,0 +1,84 @@
+name: Sync Production Poster Catalogue
+
+on:
+  workflow_dispatch:
+    inputs:
+      approved_source_sha:
+        description: Exact approved 40-character source SHA
+        required: true
+        type: string
+      mode:
+        description: Defaults to dry-run; apply requires the typed confirmation
+        required: true
+        default: dry-run
+        type: choice
+        options: [dry-run, apply]
+      confirmation:
+        description: Type APPLY_POSTER_CATALOGUE_SYNC_PRODUCTION to permit apply mode
+        required: true
+        default: DRY_RUN
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-poster-catalogue-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-production-poster-catalogue:
+    if: inputs.mode == 'dry-run' || inputs.confirmation == 'APPLY_POSTER_CATALOGUE_SYNC_PRODUCTION'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout exact approved source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.approved_source_sha }}
+          fetch-depth: 1
+
+      - uses: pnpm/action-setup@v6
+        with: { version: 11.7.0 }
+
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: pnpm }
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Verify restricted Production target and approved source
+        env:
+          APPROVED_SOURCE_SHA: ${{ inputs.approved_source_sha }}
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
+        run: |
+          test "${#APPROVED_SOURCE_SHA}" -eq 40
+          test "$(git rev-parse HEAD)" = "$APPROVED_SOURCE_SHA"
+          test "$FIREBASE_PROJECT_ID" = "greek-yogert"
+          test "$FIREBASE_PROJECT_ID" != "greek-yogert-customer-uat-2026"
+
+      - name: Prepare Production credentials
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+        run: |
+          test -n "$FIREBASE_SERVICE_ACCOUNT_JSON"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          node -e "const cred = JSON.parse(require('fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS, 'utf8')); if (cred.project_id !== 'greek-yogert') throw new Error('Production credential project mismatch');"
+
+      - name: Run guarded Production poster catalogue sync
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
+          SYNC_MODE: ${{ inputs.mode }}
+          SYNC_CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          if [ "$SYNC_MODE" = "dry-run" ]; then
+            node scripts/syncPosterCatalogue.mjs --project greek-yogert
+          else
+            test "$SYNC_CONFIRMATION" = "APPLY_POSTER_CATALOGUE_SYNC_PRODUCTION"
+            node scripts/syncPosterCatalogue.mjs \
+              --project greek-yogert \
+              --apply \
+              --allow-production \
+              --confirm "$SYNC_CONFIRMATION"
+          fi
