@@ -132,6 +132,47 @@ describe("syncPosterCatalogue matching and Walk-in/QR pricing rules", () => {
     expect(plan.patch.channelPrices.Grab).toBe(49);
   });
 
+  it("skips updating apple-ohlala when channelPrices is missing and name/price already match (preserves seeded Lineman/Grab 89)", () => {
+    const appleWithoutChannelPrices = {
+      id: "apple-ohlala",
+      name: "Apple Ohlala",
+      price: 69,
+    };
+    const poster = matchPosterProduct(appleWithoutChannelPrices)!;
+    const patchPlan = buildProductSyncPatch(appleWithoutChannelPrices, poster);
+    expect(patchPlan.changed).toBe(false);
+    expect(patchPlan.patch.channelPrices).toBeUndefined();
+    expect(patchPlan.preservedPlatformPrices).toEqual({
+      Lineman: 89,
+      Grab: 89,
+    });
+
+    const syncPlan = planPosterCatalogueSync([appleWithoutChannelPrices]);
+    expect(syncPlan.updates).toHaveLength(0);
+    expect(syncPlan.unchanged).toHaveLength(1);
+    expect(syncPlan.platformPricesPreserved).toBe(true);
+  });
+
+  it("preserves seeded Lineman/Grab defaults when a seeded product without channelPrices changes base price", () => {
+    const applePriceMismatch = {
+      id: "apple-ohlala",
+      name: "Apple Ohlala",
+      price: 59,
+    };
+    const syncPlan = planPosterCatalogueSync([applePriceMismatch]);
+    expect(syncPlan.updates).toHaveLength(1);
+    expect(syncPlan.updates[0].patch.channelPrices).toEqual({
+      หน้าร้าน: 69,
+      Lineman: 89,
+      Grab: 89,
+    });
+    expect(syncPlan.updates[0].preservedPlatformPrices).toEqual({
+      Lineman: 89,
+      Grab: 89,
+    });
+    expect(syncPlan.platformPricesPreserved).toBe(true);
+  });
+
   it("is idempotent (second run plans zero writes)", () => {
     const first = {
       id: "legacy-g200",

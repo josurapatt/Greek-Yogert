@@ -33,6 +33,20 @@ const DEFAULT_PLATFORM_EXTRA_TOPPING_IDS = [
 ];
 
 /**
+ * Mirrors default platform prices hydrated in `src/data.ts` (`defaultProducts`).
+ * If a live Firestore document omits `channelPrices`, the app resolves `Lineman`/`Grab`
+ * from these seeded defaults rather than falling back to the base walk-in price.
+ */
+const SEEDED_PLATFORM_PRICES = {
+  "apple-ohlala": { Lineman: 89, Grab: 89 },
+  "healthy-banana": { Lineman: 99, Grab: 99 },
+  "plain-greek": { Lineman: 79, Grab: 79 },
+  "size-s": { Lineman: 109, Grab: 109 },
+  "size-m": { Lineman: 119, Grab: 119 },
+  "plain-granola": { Lineman: 10, Grab: 10 },
+};
+
+/**
  * Canonical menu items and Walk-in (หน้าร้าน) / Customer QR prices from the 4 shop posters.
  * IMPORTANT: Existing LINE MAN (`Lineman`) and Grab (`Grab`) prices MUST always be preserved.
  */
@@ -230,25 +244,44 @@ export function matchPosterProduct(product) {
  * are strictly preserved untouched.
  */
 export function buildProductSyncPatch(existingProduct, posterEntry) {
-  const existingChannelPrices =
+  const hasExplicitChannelPrices = Boolean(
     existingProduct.channelPrices &&
-    typeof existingProduct.channelPrices === "object"
-      ? { ...existingProduct.channelPrices }
-      : {};
+      typeof existingProduct.channelPrices === "object" &&
+      Object.keys(existingProduct.channelPrices).length > 0,
+  );
+  const existingChannelPrices = hasExplicitChannelPrices
+    ? { ...existingProduct.channelPrices }
+    : {};
+  const seededPlatform = SEEDED_PLATFORM_PRICES[existingProduct.id];
 
   const preservedLineman =
-    existingChannelPrices.Lineman ?? existingProduct.price;
+    existingChannelPrices.Lineman ??
+    seededPlatform?.Lineman ??
+    existingProduct.price;
   const preservedGrab =
     existingChannelPrices.Grab ??
+    seededPlatform?.Grab ??
     existingChannelPrices.Lineman ??
-    existingProduct.price;
+    preservedLineman;
 
-  const nextChannelPrices = {
-    ...existingChannelPrices,
-    หน้าร้าน: posterEntry.walkInPrice,
-    Lineman: preservedLineman,
-    Grab: preservedGrab,
-  };
+  const nameChanged = existingProduct.name !== posterEntry.canonicalName;
+  const basePriceChanged = existingProduct.price !== posterEntry.walkInPrice;
+  const walkInChanged =
+    hasExplicitChannelPrices &&
+    existingChannelPrices["หน้าร้าน"] !== posterEntry.walkInPrice;
+
+  const changed = nameChanged || basePriceChanged || walkInChanged;
+
+  const shouldWriteChannelPrices =
+    hasExplicitChannelPrices || basePriceChanged;
+  const nextChannelPrices = shouldWriteChannelPrices
+    ? {
+        ...existingChannelPrices,
+        หน้าร้าน: posterEntry.walkInPrice,
+        Lineman: preservedLineman,
+        Grab: preservedGrab,
+      }
+    : existingChannelPrices;
 
   const before = {
     name: existingProduct.name,
@@ -260,20 +293,16 @@ export function buildProductSyncPatch(existingProduct, posterEntry) {
     price: posterEntry.walkInPrice,
     channelPrices: nextChannelPrices,
   };
-
-  const nameChanged = existingProduct.name !== posterEntry.canonicalName;
-  const basePriceChanged = existingProduct.price !== posterEntry.walkInPrice;
-  const walkInChanged =
-    existingChannelPrices["หน้าร้าน"] !== posterEntry.walkInPrice;
-  const linemanMissing = existingChannelPrices.Lineman === undefined;
-  const grabMissing = existingChannelPrices.Grab === undefined;
-
-  const changed =
-    nameChanged ||
-    basePriceChanged ||
-    walkInChanged ||
-    linemanMissing ||
-    grabMissing;
+  const patch = shouldWriteChannelPrices
+    ? {
+        name: posterEntry.canonicalName,
+        price: posterEntry.walkInPrice,
+        channelPrices: nextChannelPrices,
+      }
+    : {
+        name: posterEntry.canonicalName,
+        price: posterEntry.walkInPrice,
+      };
 
   return {
     changed,
@@ -282,11 +311,7 @@ export function buildProductSyncPatch(existingProduct, posterEntry) {
     canonicalName: posterEntry.canonicalName,
     before,
     after,
-    patch: {
-      name: posterEntry.canonicalName,
-      price: posterEntry.walkInPrice,
-      channelPrices: nextChannelPrices,
-    },
+    patch,
     preservedPlatformPrices: {
       Lineman: preservedLineman,
       Grab: preservedGrab,
@@ -443,13 +468,16 @@ export function planPosterCatalogueSync(
   const diyToppingsReport = diffDiyToppings(existingToppingChoices);
 
   const platformPricesPreserved = updates.every((u) => {
-    const beforeLineman = u.before.channelPrices?.Lineman;
-    const beforeGrab = u.before.channelPrices?.Grab;
+    if (u.patch.channelPrices === undefined) return true;
+    const seeded = SEEDED_PLATFORM_PRICES[u.documentId];
+    const expectedLineman = u.before.channelPrices?.Lineman ?? seeded?.Lineman;
+    const expectedGrab = u.before.channelPrices?.Grab ?? seeded?.Grab;
     const linemanOk =
-      beforeLineman === undefined ||
-      u.after.channelPrices.Lineman === beforeLineman;
+      expectedLineman === undefined ||
+      u.after.channelPrices.Lineman === expectedLineman;
     const grabOk =
-      beforeGrab === undefined || u.after.channelPrices.Grab === beforeGrab;
+      expectedGrab === undefined ||
+      u.after.channelPrices.Grab === expectedGrab;
     return linemanOk && grabOk;
   });
 
@@ -621,11 +649,17 @@ async function main() {
 
   const batch = db.batch();
   for (const update of report.updates) {
-    batch.update(db.collection("products").doc(update.documentId), {
+    const updatePayload = {
       name: update.patch.name,
       price: update.patch.price,
-      channelPrices: update.patch.channelPrices,
-    });
+      ...(update.patch.channelPrices !== undefined
+        ? { channelPrices: update.patch.channelPrices }
+        : {}),
+    };
+    batch.update(
+      db.collection("products").doc(update.documentId),
+      updatePayload,
+    );
   }
   for (const create of report.creates) {
     batch.set(db.collection("products").doc(create.documentId), create.document);
