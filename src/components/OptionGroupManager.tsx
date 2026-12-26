@@ -331,7 +331,7 @@ export default function OptionGroupManager({
               key={group.id}
             >
               <div className="catalogue-group-card-top">
-                <div>
+                <div className="catalogue-group-card-heading">
                   <h3>{group.displayName}</h3>
                   <p>
                     {group.required ? "จำเป็นต้องเลือก" : "ไม่จำเป็นต้องเลือก"}{" "}
@@ -339,12 +339,12 @@ export default function OptionGroupManager({
                     {group.choices.length} ตัวเลือก
                   </p>
                 </div>
-                <span
-                  className={`status ${group.active ? "completed" : "cancelled"}`}
-                >
-                  {group.active ? "เปิดใช้งาน" : "เก็บถาวร"}
-                </span>
                 <div className="catalogue-group-card-actions">
+                  <span
+                    className={`status ${group.active ? "completed" : "cancelled"}`}
+                  >
+                    {group.active ? "เปิดใช้งาน" : "เก็บถาวร"}
+                  </span>
                   {!group.active && (
                     <button
                       className="secondary"

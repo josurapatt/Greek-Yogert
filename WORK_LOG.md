@@ -2,6 +2,11 @@
 
 Chronological (newest-first) log of completed milestones, pull requests, and engineering lessons learned. For the live operational snapshot, see [CURRENT_STATUS.md](./CURRENT_STATUS.md); for future plans, see [ROADMAP.md](./ROADMAP.md).
 
+## 2026-12-26 | Fix Option Group Card Layout Overlap on iPad/Desktop (fix/option-group-card-layout)
+- **What was done:** Fixed the CSS cascade bug where `src/catalogue.css` (imported after `staff-ux.css` via `ProductsPage.tsx`) applied a 3-column grid (`grid-template-columns: minmax(0, 1fr) auto auto`) to `.catalogue-group-card`, crushing the header next to choice chips. Switched `.catalogue-group-card` and `.catalogue-group-card.catalogue-group-card-expanded` to a vertical flex stack, grouped status badge and actions cleanly on the right in `OptionGroupManager.tsx`, removed the obsolete mobile grid rule, and added a CSS regression test in `scripts/optionGroupCardLayout.test.ts`.
+- **Outcome:** `tsc -b`, `oxlint`, full `vitest` suite, Production-mode build, and `validateAppCheckBundle.mjs` passed with zero diff on `CustomerOrderPage.tsx` and `firestore.production.rules`.
+- **Lesson / Note:** Keep container layout rules consistent across `catalogue.css` and `staff-ux.css` because lazy/page-level CSS imports override global CSS rules of equal specificity.
+
 ## 2026-12-26 | Cross-Device Staff Browser Image Upload on Spark (feat/staff-browser-image-upload)
 - **What was done:** Added client-side 400×400 center-crop WebP/JPEG compression (`src/utils/imageCompressor.ts`), Staff-only `product_images/{productId}` Firestore storage layer with in-memory cache (`src/productImages.ts`), touch-friendly `ProductImageUploadField` in `ProductsPage`, 3-tier `ProductImage` fallback (uploaded → static `.webp` → emoji), and Staff-only Firestore security rules (`validProductImage` ≤ 140,000 chars, O(1) MIME prefix check). Kept `src/pages/CustomerOrderPage.tsx` untouched.
 - **Outcome:** `tsc -b`, `oxlint` (0 warnings/errors, 164 files), 53/53 test files (507 passed, 1 skipped), Production-mode build, and bundle isolation checks passed with zero prohibited marker hits and zero hits in the Customer QR chunk.
