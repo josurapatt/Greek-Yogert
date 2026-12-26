@@ -5,8 +5,10 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultProducts } from "./data";
+import { DEV_PIN } from "./devMode";
 import { fallbackOptionGroups } from "./optionCatalogue";
 
 const mocks = vi.hoisted(() => ({
@@ -30,11 +32,26 @@ vi.mock("./store", () => ({
   }),
 }));
 
-vi.mock("./components/CustomerOrderingSettingsSection", () => ({
+vi.mock("./components/CustomerOrderingOperationsPanel", () => ({
   default: () => null,
 }));
 
-import SettingsPage from "./pages/SettingsPage";
+import DevToolsPage from "./pages/DevToolsPage";
+
+function openBackupTab() {
+  render(
+    <MemoryRouter initialEntries={["/dev"]}>
+      <DevToolsPage />
+    </MemoryRouter>,
+  );
+  fireEvent.change(screen.getByLabelText("รหัส PIN 4 หลัก"), {
+    target: { value: DEV_PIN },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /ปลดล็อก/ }));
+  fireEvent.click(
+    screen.getByRole("tab", { name: "ข้อมูลถาวร (Backup/Restore)" }),
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -45,9 +62,10 @@ beforeEach(() => {
   mocks.catalogueError = "";
   mocks.importBackup.mockClear();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
-describe("SettingsPage backup and restore with optionGroups", () => {
+describe("DevToolsPage backup and restore with optionGroups", () => {
   it("exports version 2 JSON containing optionGroups and choices", async () => {
     let exportedBlob: Blob | undefined;
     vi.stubGlobal("URL", {
@@ -60,7 +78,7 @@ describe("SettingsPage backup and restore with optionGroups", () => {
     });
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 
-    render(<SettingsPage />);
+    openBackupTab();
     fireEvent.click(screen.getByRole("button", { name: /ดาวน์โหลด JSON/ }));
 
     await waitFor(() =>
@@ -82,8 +100,9 @@ describe("SettingsPage backup and restore with optionGroups", () => {
   });
 
   it("refuses to create a partial backup when catalogueError is present", async () => {
-    mocks.catalogueError = "Option group toppings exceeds the maximum of 50 choices.";
-    render(<SettingsPage />);
+    mocks.catalogueError =
+      "Option group toppings exceeds the maximum of 50 choices.";
+    openBackupTab();
     fireEvent.click(screen.getByRole("button", { name: /ดาวน์โหลด JSON/ }));
 
     await waitFor(() =>
@@ -97,8 +116,8 @@ describe("SettingsPage backup and restore with optionGroups", () => {
 
   it("forwards optionGroups from an uploaded backup file to importBackup", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    const { container } = render(<SettingsPage />);
-    const fileInput = container.querySelector(
+    openBackupTab();
+    const fileInput = document.querySelector(
       'input[type="file"]',
     ) as HTMLInputElement;
     const backupFile = {

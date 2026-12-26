@@ -13,6 +13,7 @@ import OrderDetailPage from "./pages/OrderDetailPage";
 import ReportsPage from "./pages/ReportsPage";
 import ProductsPage from "./pages/ProductsPage";
 import SettingsPage from "./pages/SettingsPage";
+import DevToolsPage from "./pages/DevToolsPage";
 import CustomerRequestsPage from "./pages/CustomerRequestsPage";
 import CustomerRequestDetailPage from "./pages/CustomerRequestDetailPage";
 import CustomerUnavailablePage from "./pages/CustomerUnavailablePage";
@@ -78,6 +79,7 @@ export default function App() {
         <Route path="/reports" element={<ReportsPage />} />
         <Route path="/products" element={<ProductsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/dev" element={<DevToolsPage />} />
         {runtimeConfig.customerQrEnabled && (
           <Route path="/customer-requests" element={<CustomerRequestsPage />} />
         )}

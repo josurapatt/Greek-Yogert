@@ -9,6 +9,7 @@ import {
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import ProductModal from "../components/ProductModal";
+import ProductImage from "../components/ProductImage";
 import { catalogueAdminErrorMessage } from "../catalogueAdmin";
 import {
   cataloguePricingUnavailableError,
@@ -133,7 +134,7 @@ export default function OrderPage() {
             key={product.id}
             onClick={() => setSelected(product)}
           >
-            <span className="product-emoji">{product.emoji}</span>
+            <ProductImage product={product} emojiClassName="product-emoji" />
             <div>
               <h2>{product.name}</h2>
               <p>{product.description.slice(0, 2).join(" • ")}</p>

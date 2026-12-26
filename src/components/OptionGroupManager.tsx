@@ -1,17 +1,38 @@
-import { Archive, Plus, Save } from "lucide-react";
+import { Archive, Pencil, Plus, RotateCcw, Save } from "lucide-react";
 import { useState } from "react";
 import {
   catalogueAdminErrorMessage,
   resolveCatalogueDraftIds,
 } from "../catalogueAdmin";
+import { useShowLegacyFields } from "../devMode";
+import { getChoiceSurchargeHint, money } from "../lib";
 import { fallbackOptionGroups } from "../optionCatalogue";
 import { useData } from "../store";
-import type { OptionChoice, OptionGroup } from "../types";
+import type { ChoiceSurchargeChannel, OptionChoice, OptionGroup } from "../types";
+
+interface Props {
+  showLegacyFields?: boolean;
+}
 
 interface GroupEditor {
   original?: OptionGroup;
   draft: OptionGroup;
+  touchedArchivedIds: string[];
 }
+
+interface ChoiceEditorState {
+  source: "card" | "group-draft";
+  group: OptionGroup;
+  choice: OptionChoice;
+}
+
+const surchargeChannelFields = [
+  ["หน้าร้าน", "ราคาเพิ่มหน้าร้าน"],
+  ["Openchat", "ราคาเพิ่ม OpenChat"],
+  ["Lineman", "ราคาเพิ่ม LINE MAN"],
+  ["Grab", "ราคาเพิ่ม Grab"],
+  ["customerQr", "ราคาเพิ่ม Customer QR"],
+] as const;
 
 const newGroup = (): OptionGroup => ({
   id: "__draft-group",
@@ -36,7 +57,17 @@ const newChoice = (index: number): OptionChoice => ({
   everUsed: false,
 });
 
-export default function OptionGroupManager() {
+function formatChoiceBadge(choice: OptionChoice): string {
+  const parts = [choice.classification === "premium" ? "พรีเมียม" : "ปกติ"];
+  if (choice.surcharge > 0) parts.push(`+${money(choice.surcharge)}`);
+  return parts.join(" · ");
+}
+
+export default function OptionGroupManager({
+  showLegacyFields: showLegacyFieldsProp,
+}: Props) {
+  const sessionLegacyFields = useShowLegacyFields();
+  const showLegacyFields = showLegacyFieldsProp ?? sessionLegacyFields;
   const {
     optionGroups: storedOptionGroups,
     catalogueError,
@@ -44,8 +75,29 @@ export default function OptionGroupManager() {
   } = useData();
   const optionGroups = storedOptionGroups ?? fallbackOptionGroups;
   const [editor, setEditor] = useState<GroupEditor | null>(null);
+  const [choiceEditor, setChoiceEditor] = useState<ChoiceEditorState | null>(
+    null,
+  );
+  const [showArchived, setShowArchived] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [choiceSaving, setChoiceSaving] = useState(false);
+  const [restoringGroupId, setRestoringGroupId] = useState("");
   const [error, setError] = useState("");
+  const [choiceError, setChoiceError] = useState("");
+
+  const sortedGroups = [...optionGroups].sort(
+    (left, right) =>
+      left.displayOrder - right.displayOrder || left.id.localeCompare(right.id),
+  );
+  const archivedGroupCount = optionGroups.filter((group) => !group.active).length;
+  const archivedChoiceCount = optionGroups.reduce(
+    (sum, group) => sum + group.choices.filter((choice) => !choice.active).length,
+    0,
+  );
+  const totalArchivedCount = archivedGroupCount + archivedChoiceCount;
+  const visibleGroups = showArchived
+    ? sortedGroups
+    : sortedGroups.filter((group) => group.active);
 
   const changeGroup = <Key extends keyof OptionGroup>(
     key: Key,
@@ -66,6 +118,10 @@ export default function OptionGroupManager() {
       current
         ? {
             ...current,
+            touchedArchivedIds:
+              key === "active" && value === false
+                ? [...new Set([...current.touchedArchivedIds, choiceId])]
+                : current.touchedArchivedIds,
             draft: {
               ...current.draft,
               choices: current.draft.choices.map((choice) =>
@@ -76,13 +132,30 @@ export default function OptionGroupManager() {
         : current,
     );
 
-  const removeOrArchiveChoice = (choice: OptionChoice) => {
+  const archiveChoiceInDraft = (choice: OptionChoice) => {
     if (!editor) return;
     if (
       !window.confirm(`ยืนยันการเก็บ “${choice.name}” เป็นรายการถาวรหรือไม่?`)
     )
       return;
     changeChoice(choice.id, "active", false);
+  };
+
+  const restoreGroup = async (group: OptionGroup) => {
+    try {
+      setRestoringGroupId(group.id);
+      setError("");
+      await saveOptionGroup({ ...group, active: true }, group);
+    } catch (cause) {
+      setError(
+        catalogueAdminErrorMessage(
+          cause,
+          "ไม่สามารถกู้คืนกลุ่มตัวเลือกได้ กรุณาลองใหม่",
+        ),
+      );
+    } finally {
+      setRestoringGroupId("");
+    }
   };
 
   const save = async () => {
@@ -120,21 +193,108 @@ export default function OptionGroupManager() {
     }
   };
 
+  const updateChoiceEditor = <Key extends keyof OptionChoice>(
+    key: Key,
+    value: OptionChoice[Key],
+  ) =>
+    setChoiceEditor((current) =>
+      current
+        ? { ...current, choice: { ...current.choice, [key]: value } }
+        : current,
+    );
+
+  const setChoiceChannelSurcharge = (
+    channel: ChoiceSurchargeChannel,
+    value: string,
+  ) =>
+    setChoiceEditor((current) => {
+      if (!current) return current;
+      const channelSurcharges = { ...current.choice.channelSurcharges };
+      if (value === "") delete channelSurcharges[channel];
+      else channelSurcharges[channel] = Number(value);
+      return {
+        ...current,
+        choice: {
+          ...current.choice,
+          channelSurcharges:
+            Object.keys(channelSurcharges).length > 0
+              ? channelSurcharges
+              : undefined,
+        },
+      };
+    });
+
+  const saveChoiceEditor = async () => {
+    if (!choiceEditor) return;
+    if (choiceEditor.source === "group-draft") {
+      setEditor((current) =>
+        current
+          ? {
+              ...current,
+              touchedArchivedIds: !choiceEditor.choice.active
+                ? [
+                    ...new Set([
+                      ...current.touchedArchivedIds,
+                      choiceEditor.choice.id,
+                    ]),
+                  ]
+                : current.touchedArchivedIds,
+              draft: {
+                ...current.draft,
+                choices: current.draft.choices.map((choice) =>
+                  choice.id === choiceEditor.choice.id
+                    ? choiceEditor.choice
+                    : choice,
+                ),
+              },
+            }
+          : current,
+      );
+      setChoiceEditor(null);
+      return;
+    }
+
+    try {
+      setChoiceSaving(true);
+      setChoiceError("");
+      await saveOptionGroup(
+        {
+          ...choiceEditor.group,
+          choices: choiceEditor.group.choices.map((choice) =>
+            choice.id === choiceEditor.choice.id ? choiceEditor.choice : choice,
+          ),
+        },
+        choiceEditor.group,
+      );
+      setChoiceEditor(null);
+    } catch (cause) {
+      setChoiceError(
+        catalogueAdminErrorMessage(
+          cause,
+          "ไม่สามารถบันทึกรายละเอียดตัวเลือกได้ กรุณาลองใหม่",
+        ),
+      );
+    } finally {
+      setChoiceSaving(false);
+    }
+  };
+
   return (
     <section className="catalogue-panel" aria-labelledby="catalogue-heading">
       <div className="section-heading catalogue-heading">
         <div>
           <h2 id="catalogue-heading">กลุ่มตัวเลือกและท็อปปิ้ง</h2>
           <p>
-            สถานะการใช้งานแยกจากสถานะเปิดขาย ตัวเลือกที่เก็บถาวรจะยังคง ID
-            เดิมไว้สำหรับข้อมูลประวัติ
+            สร้างกลุ่มตัวเลือก ปรับประเภทและราคาเพิ่มรายช่องทาง
+            รายการที่เก็บถาวรจะยังคงข้อมูลประวัติเดิมไว้
           </p>
         </div>
         <button
-          className="secondary"
+          className="primary"
+          type="button"
           onClick={() => {
             setError("");
-            setEditor({ draft: newGroup() });
+            setEditor({ draft: newGroup(), touchedArchivedIds: [] });
           }}
         >
           <Plus /> เพิ่มกลุ่มตัวเลือก
@@ -148,48 +308,112 @@ export default function OptionGroupManager() {
           )}
         </p>
       )}
+      {error && !editor && (
+        <p className="validation" role="alert">
+          {error}
+        </p>
+      )}
       <div className="catalogue-group-list">
-        {optionGroups.length === 0 && (
-          <p className="hint">ยังไม่มีกลุ่มตัวเลือก</p>
+        {visibleGroups.length === 0 && (
+          <p className="hint">
+            {optionGroups.length === 0
+              ? "ยังไม่มีกลุ่มตัวเลือก"
+              : "ไม่มีกลุ่มตัวเลือกที่เปิดใช้งาน"}
+          </p>
         )}
-        {[...optionGroups]
-          .sort(
-            (left, right) =>
-              left.displayOrder - right.displayOrder ||
-              left.id.localeCompare(right.id),
-          )
-          .map((group) => (
+        {visibleGroups.map((group) => {
+          const visibleChoices = showArchived
+            ? group.choices
+            : group.choices.filter((choice) => choice.active);
+          return (
             <article
-              className={`catalogue-group-card ${group.active ? "" : "disabled"}`}
+              className={`catalogue-group-card catalogue-group-card-expanded ${group.active ? "" : "disabled"}`}
               key={group.id}
             >
-              <div>
-                <h3>{group.displayName}</h3>
-                <p>
-                  {group.required ? "จำเป็นต้องเลือก" : "ไม่จำเป็นต้องเลือก"} ·{" "}
-                  เลือก {group.minSelections}–{group.maxSelections} รายการ ·{" "}
-                  {group.choices.length} ตัวเลือก
-                </p>
+              <div className="catalogue-group-card-top">
+                <div>
+                  <h3>{group.displayName}</h3>
+                  <p>
+                    {group.required ? "จำเป็นต้องเลือก" : "ไม่จำเป็นต้องเลือก"}{" "}
+                    · เลือก {group.minSelections}–{group.maxSelections} รายการ ·{" "}
+                    {group.choices.length} ตัวเลือก
+                  </p>
+                </div>
+                <span
+                  className={`status ${group.active ? "completed" : "cancelled"}`}
+                >
+                  {group.active ? "เปิดใช้งาน" : "เก็บถาวร"}
+                </span>
+                <div className="catalogue-group-card-actions">
+                  {!group.active && (
+                    <button
+                      className="secondary"
+                      type="button"
+                      disabled={restoringGroupId === group.id}
+                      onClick={() => void restoreGroup(group)}
+                    >
+                      <RotateCcw />{" "}
+                      {restoringGroupId === group.id ? "กำลังกู้คืน…" : "กู้คืน"}
+                    </button>
+                  )}
+                  <button
+                    className="secondary"
+                    type="button"
+                    onClick={() => {
+                      setError("");
+                      setEditor({
+                        original: structuredClone(group),
+                        draft: structuredClone(group),
+                        touchedArchivedIds: [],
+                      });
+                    }}
+                  >
+                    แก้ไข
+                  </button>
+                </div>
               </div>
-              <span
-                className={`status ${group.active ? "completed" : "cancelled"}`}
-              >
-                {group.active ? "เปิดใช้งาน" : "เก็บถาวร"}
-              </span>
-              <button
-                className="secondary"
-                onClick={() => {
-                  setError("");
-                  setEditor({
-                    original: structuredClone(group),
-                    draft: structuredClone(group),
-                  });
-                }}
-              >
-                แก้ไข
-              </button>
+              {visibleChoices.length > 0 && (
+                <div className="catalogue-choice-chip-list">
+                  {visibleChoices.map((choice) => (
+                    <button
+                      type="button"
+                      className={`catalogue-choice-chip ${choice.active ? "" : "archived"}`}
+                      key={choice.id}
+                      onClick={() => {
+                        setChoiceError("");
+                        setChoiceEditor({
+                          source: "card",
+                          group: structuredClone(group),
+                          choice: structuredClone(choice),
+                        });
+                      }}
+                    >
+                      <strong>{choice.name}</strong>
+                      <small>{formatChoiceBadge(choice)}</small>
+                      {!choice.active && (
+                        <span className="status cancelled">เก็บถาวร</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
             </article>
-          ))}
+          );
+        })}
+      </div>
+
+      <div className="archive-filter-bar">
+        <label className="inline-check">
+          <input
+            type="checkbox"
+            checked={showArchived}
+            onChange={(event) => setShowArchived(event.target.checked)}
+          />
+          <span>
+            แสดงรายการที่เก็บถาวร
+            {totalArchivedCount > 0 ? ` (${totalArchivedCount})` : ""}
+          </span>
+        </label>
       </div>
 
       {editor && (
@@ -204,7 +428,7 @@ export default function OptionGroupManager() {
               ตั้งชื่อ เพิ่มรายการตัวเลือก และกำหนดจำนวนที่ลูกค้าเลือกได้
             </p>
             <div className="form-grid">
-              <label>
+              <label className="wide">
                 ชื่อที่แสดง
                 <input
                   value={editor.draft.displayName}
@@ -239,91 +463,99 @@ export default function OptionGroupManager() {
                   }
                 />
               </label>
-              <details className="wide catalogue-advanced">
-                <summary>การตั้งค่าขั้นสูง</summary>
-                <div className="form-grid">
-                  <label>
-                    ID ถาวร
-                    <input
-                      disabled
-                      value={
-                        editor.draft.id.startsWith("__draft-")
-                          ? "ระบบจะสร้างเมื่อบันทึก"
-                          : editor.draft.id
-                      }
-                    />
-                  </label>
-                  <label>
-                    ลำดับการแสดงผล
-                    <input
-                      min="0"
-                      max="10000"
-                      type="number"
-                      value={editor.draft.displayOrder}
-                      onChange={(event) =>
-                        changeGroup("displayOrder", Number(event.target.value))
-                      }
-                    />
-                  </label>
-                  <label>
-                    การกำหนดราคา
-                    <select
-                      value={editor.draft.pricingMode}
-                      onChange={(event) =>
-                        changeGroup(
-                          "pricingMode",
-                          event.target.value as OptionGroup["pricingMode"],
-                        )
-                      }
-                    >
-                      <option value="choice-surcharge">
-                        ราคาเพิ่มตามตัวเลือก
-                      </option>
-                      <option value="legacy-topping">
-                        ราคาท็อปปิ้งแบบเดิม
-                      </option>
-                    </select>
-                  </label>
-                  <label className="inline-check">
-                    <input
-                      checked={editor.draft.active}
-                      type="checkbox"
-                      onChange={(event) =>
-                        changeGroup("active", event.target.checked)
-                      }
-                    />
-                    {editor.draft.active
-                      ? "เปิดใช้งานกลุ่มตัวเลือก"
-                      : "กู้คืนกลุ่มตัวเลือก"}
-                  </label>
-                  <label className="inline-check">
-                    <input
-                      checked={editor.draft.required}
-                      type="checkbox"
-                      onChange={(event) =>
-                        changeGroup("required", event.target.checked)
-                      }
-                    />
-                    จำเป็นต้องเลือกเป็นค่าเริ่มต้น
-                  </label>
-                  <label className="inline-check">
-                    <input
-                      checked={editor.draft.allowDuplicates}
-                      type="checkbox"
-                      onChange={(event) =>
-                        changeGroup("allowDuplicates", event.target.checked)
-                      }
-                    />
-                    อนุญาตให้เลือกซ้ำ
-                  </label>
-                </div>
-              </details>
+              <label className="inline-check">
+                <input
+                  checked={editor.draft.required}
+                  type="checkbox"
+                  onChange={(event) =>
+                    changeGroup("required", event.target.checked)
+                  }
+                />
+                จำเป็นต้องเลือกเป็นค่าเริ่มต้น
+              </label>
+              <label className="inline-check">
+                <input
+                  checked={editor.draft.allowDuplicates}
+                  type="checkbox"
+                  onChange={(event) =>
+                    changeGroup("allowDuplicates", event.target.checked)
+                  }
+                />
+                อนุญาตให้เลือกซ้ำ
+              </label>
+              {editor.original && (
+                <label className="inline-check wide">
+                  <input
+                    checked={editor.draft.active}
+                    type="checkbox"
+                    onChange={(event) =>
+                      changeGroup("active", event.target.checked)
+                    }
+                  />
+                  {editor.draft.active
+                    ? "เปิดใช้งานกลุ่มตัวเลือก"
+                    : "กู้คืนกลุ่มตัวเลือก"}
+                </label>
+              )}
+              {showLegacyFields && (
+                <details className="wide catalogue-advanced">
+                  <summary>การตั้งค่าขั้นสูง</summary>
+                  <div className="form-grid">
+                    <label>
+                      ID ถาวร
+                      <input
+                        disabled
+                        value={
+                          editor.draft.id.startsWith("__draft-")
+                            ? "ระบบจะสร้างเมื่อบันทึก"
+                            : editor.draft.id
+                        }
+                      />
+                    </label>
+                    <label>
+                      ลำดับการแสดงผล
+                      <input
+                        min="0"
+                        max="10000"
+                        type="number"
+                        value={editor.draft.displayOrder}
+                        onChange={(event) =>
+                          changeGroup(
+                            "displayOrder",
+                            Number(event.target.value),
+                          )
+                        }
+                      />
+                    </label>
+                    <label>
+                      การกำหนดราคา
+                      <select
+                        value={editor.draft.pricingMode}
+                        onChange={(event) =>
+                          changeGroup(
+                            "pricingMode",
+                            event.target.value as OptionGroup["pricingMode"],
+                          )
+                        }
+                      >
+                        <option value="choice-surcharge">
+                          ราคาเพิ่มตามตัวเลือก
+                        </option>
+                        <option value="legacy-topping">
+                          ราคาท็อปปิ้งแบบเดิม
+                        </option>
+                      </select>
+                    </label>
+                  </div>
+                </details>
+              )}
             </div>
 
             <div className="catalogue-choice-heading">
               <h3>ตัวเลือก</h3>
               <button
                 className="secondary"
+                type="button"
                 onClick={() =>
                   changeGroup("choices", [
                     ...editor.draft.choices,
@@ -340,11 +572,20 @@ export default function OptionGroupManager() {
                   ยังไม่มีตัวเลือก กด “เพิ่มตัวเลือก” เพื่อเริ่มต้น
                 </p>
               )}
-              {editor.draft.choices.map((choice) => {
-                return (
-                  <fieldset className="catalogue-choice-card" key={choice.id}>
+              {editor.draft.choices
+                .filter(
+                  (choice) =>
+                    showArchived ||
+                    choice.active ||
+                    editor.touchedArchivedIds.includes(choice.id),
+                )
+                .map((choice) => (
+                  <fieldset
+                    className={`catalogue-choice-card ${choice.active ? "" : "archived"}`}
+                    key={choice.id}
+                  >
                     <legend>{choice.name}</legend>
-                    <div className="form-grid">
+                    <div className="catalogue-choice-inline-row">
                       <label>
                         ชื่อตัวเลือก
                         <input
@@ -354,70 +595,103 @@ export default function OptionGroupManager() {
                           }
                         />
                       </label>
-                    </div>
-                    <details className="catalogue-choice-advanced">
-                      <summary>ข้อมูลเพิ่มเติมและการเก็บถาวร</summary>
-                      <div className="form-grid">
-                        <label>
-                          ID ถาวร
-                          <input
-                            disabled
-                            value={
-                              choice.id.startsWith("__draft-")
-                                ? "ระบบจะสร้างเมื่อบันทึก"
-                                : choice.id
+                      <div className="catalogue-choice-inline-actions">
+                        <small className="choice-meta-pill">
+                          {formatChoiceBadge(choice)}
+                        </small>
+                        <button
+                          className="secondary"
+                          type="button"
+                          onClick={() => {
+                            setChoiceError("");
+                            setChoiceEditor({
+                              source: "group-draft",
+                              group: editor.draft,
+                              choice: structuredClone(choice),
+                            });
+                          }}
+                        >
+                          <Pencil /> ประเภทและราคา
+                        </button>
+                        {choice.active ? (
+                          <button
+                            className="secondary"
+                            type="button"
+                            onClick={() => archiveChoiceInDraft(choice)}
+                          >
+                            <Archive /> เก็บถาวร
+                          </button>
+                        ) : (
+                          <button
+                            className="secondary"
+                            type="button"
+                            onClick={() =>
+                              changeChoice(choice.id, "active", true)
                             }
-                          />
-                        </label>
-                        <label>
-                          ลำดับการแสดงผล
-                          <input
-                            min="0"
-                            max="10000"
-                            type="number"
-                            value={choice.displayOrder}
-                            onChange={(event) =>
-                              changeChoice(
-                                choice.id,
-                                "displayOrder",
-                                Number(event.target.value),
-                              )
-                            }
-                          />
-                        </label>
-                        <label className="inline-check">
-                          <input
-                            checked={choice.active}
-                            type="checkbox"
-                            onChange={(event) =>
-                              changeChoice(
-                                choice.id,
-                                "active",
-                                event.target.checked,
-                              )
-                            }
-                          />
-                          {choice.active
-                            ? "เปิดใช้งานตัวเลือก"
-                            : "กู้คืนตัวเลือก"}
-                        </label>
+                          >
+                            <RotateCcw /> กู้คืนตัวเลือก
+                          </button>
+                        )}
                       </div>
-                      <button
-                        className="secondary"
-                        onClick={() => removeOrArchiveChoice(choice)}
-                      >
-                        <Archive />
-                        เก็บถาวร
-                      </button>
-                    </details>
+                    </div>
+                    {showLegacyFields && (
+                      <details className="catalogue-choice-advanced">
+                        <summary>ข้อมูลเพิ่มเติมและการเก็บถาวร</summary>
+                        <div className="form-grid">
+                          <label>
+                            ID ถาวร
+                            <input
+                              disabled
+                              value={
+                                choice.id.startsWith("__draft-")
+                                  ? "ระบบจะสร้างเมื่อบันทึก"
+                                  : choice.id
+                              }
+                            />
+                          </label>
+                          <label>
+                            ลำดับการแสดงผล
+                            <input
+                              min="0"
+                              max="10000"
+                              type="number"
+                              value={choice.displayOrder}
+                              onChange={(event) =>
+                                changeChoice(
+                                  choice.id,
+                                  "displayOrder",
+                                  Number(event.target.value),
+                                )
+                              }
+                            />
+                          </label>
+                          <label className="inline-check">
+                            <input
+                              checked={choice.active}
+                              type="checkbox"
+                              onChange={(event) =>
+                                changeChoice(
+                                  choice.id,
+                                  "active",
+                                  event.target.checked,
+                                )
+                              }
+                            />
+                            {choice.active
+                              ? "เปิดใช้งานตัวเลือก"
+                              : "กู้คืนตัวเลือก"}
+                          </label>
+                        </div>
+                      </details>
+                    )}
                   </fieldset>
-                );
-              })}
+                ))}
             </div>
             {error && <p className="validation">{error}</p>}
             <div className="modal-footer">
               <button
                 className="secondary"
+                type="button"
                 disabled={saving}
                 onClick={() => setEditor(null)}
               >
@@ -425,10 +699,169 @@ export default function OptionGroupManager() {
               </button>
               <button
                 className="primary"
+                type="button"
                 disabled={saving}
                 onClick={() => void save()}
               >
                 <Save /> {saving ? "กำลังบันทึก…" : "บันทึกกลุ่มตัวเลือก"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {choiceEditor && (
+        <div className="modal-backdrop">
+          <section className="modal-card choice-quick-editor">
+            <h2>แก้ไข {choiceEditor.choice.name}</h2>
+            <p className="hint">กลุ่ม {choiceEditor.group.displayName}</p>
+            <div className="form-grid">
+              <label className="wide">
+                ชื่อตัวเลือก
+                <input
+                  value={choiceEditor.choice.name}
+                  onChange={(event) =>
+                    updateChoiceEditor("name", event.target.value)
+                  }
+                />
+              </label>
+              <label>
+                ประเภทตัวเลือก
+                <select
+                  value={choiceEditor.choice.classification}
+                  onChange={(event) =>
+                    updateChoiceEditor(
+                      "classification",
+                      event.target.value as OptionChoice["classification"],
+                    )
+                  }
+                >
+                  <option value="normal">ปกติ</option>
+                  <option value="premium">พรีเมียม</option>
+                </select>
+              </label>
+              <label>
+                ราคาเพิ่มเริ่มต้น
+                <input
+                  type="number"
+                  min="0"
+                  max="5000"
+                  value={choiceEditor.choice.surcharge}
+                  onChange={(event) =>
+                    updateChoiceEditor("surcharge", Number(event.target.value))
+                  }
+                />
+              </label>
+              {surchargeChannelFields.map(([channel, label]) => (
+                <label key={channel}>
+                  {label}
+                  <input
+                    type="number"
+                    min="0"
+                    max="5000"
+                    value={
+                      choiceEditor.choice.channelSurcharges?.[channel] ?? ""
+                    }
+                    placeholder={getChoiceSurchargeHint(
+                      choiceEditor.choice,
+                      channel,
+                    )}
+                    onChange={(event) =>
+                      setChoiceChannelSurcharge(channel, event.target.value)
+                    }
+                  />
+                </label>
+              ))}
+              {showLegacyFields && (
+                <>
+                  <label>
+                    ID ถาวร
+                    <input
+                      disabled
+                      value={
+                        choiceEditor.choice.id.startsWith("__draft-")
+                          ? "ระบบจะสร้างเมื่อบันทึก"
+                          : choiceEditor.choice.id
+                      }
+                    />
+                  </label>
+                  <label>
+                    ลำดับการแสดงผล
+                    <input
+                      min="0"
+                      max="10000"
+                      type="number"
+                      value={choiceEditor.choice.displayOrder}
+                      onChange={(event) =>
+                        updateChoiceEditor(
+                          "displayOrder",
+                          Number(event.target.value),
+                        )
+                      }
+                    />
+                  </label>
+                </>
+              )}
+            </div>
+            <div className="choice-sale-state">
+              <span>
+                สถานะการใช้งาน:{" "}
+                <strong>
+                  {choiceEditor.choice.active ? "เปิดใช้งาน" : "เก็บถาวร"}
+                </strong>
+              </span>
+              {choiceEditor.choice.active ? (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `ยืนยันการเก็บ “${choiceEditor.choice.name}” เป็นรายการถาวรหรือไม่?`,
+                      )
+                    )
+                      updateChoiceEditor("active", false);
+                  }}
+                >
+                  <Archive /> เก็บถาวร
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => updateChoiceEditor("active", true)}
+                >
+                  <RotateCcw /> กู้คืนตัวเลือก
+                </button>
+              )}
+            </div>
+            <p className="hint">
+              เว้นว่างเพื่อใช้ค่าเริ่มต้น โดย OpenChat และ Customer QR
+              จะใช้ราคาหน้าร้าน และ Grab จะใช้ราคา LINE MAN
+              เมื่อไม่ได้กำหนดราคาเฉพาะ
+            </p>
+            {choiceError && <p className="validation">{choiceError}</p>}
+            <div className="modal-footer">
+              <button
+                className="secondary"
+                type="button"
+                disabled={choiceSaving}
+                onClick={() => setChoiceEditor(null)}
+              >
+                ยกเลิก
+              </button>
+              <button
+                className="primary"
+                type="button"
+                disabled={choiceSaving}
+                onClick={() => void saveChoiceEditor()}
+              >
+                <Save />{" "}
+                {choiceSaving
+                  ? "กำลังบันทึก…"
+                  : choiceEditor.source === "group-draft"
+                    ? "ตกลง"
+                    : "บันทึกรายละเอียด"}
               </button>
             </div>
           </section>

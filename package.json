@@ -9,6 +9,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
+    "images:menu": "node scripts/convertMenuImages.mjs",
     "test": "vitest run",
     "test:app-check": "vitest run src/appCheckConfig.test.ts src/appCheckBootstrap.test.ts src/firebaseInitialization.test.ts scripts/appCheckDebugBoundary.test.ts scripts/validateAppCheckBundle.test.ts scripts/appCheckWorkflow.test.ts",
     "validate:app-check-bundle": "node scripts/validateAppCheckBundle.mjs",
@@ -53,6 +54,7 @@
     "jsdom": "^29.1.1",
     "oxlint": "^1.71.0",
     "playwright": "1.61.1",
+    "sharp": "^0.35.6",
     "typescript": "~6.0.2",
     "vite": "^8.1.1",
     "vitest": "^4.1.10"

@@ -1,17 +1,14 @@
-import { Plus, Save } from "lucide-react";
+import { Copy, Plus, Save } from "lucide-react";
 import { useState } from "react";
 import "../catalogue.css";
 import GlobalPackagingAvailabilityToggle from "../components/GlobalPackagingAvailabilityToggle";
 import OptionGroupManager from "../components/OptionGroupManager";
+import ProductImage from "../components/ProductImage";
 import ProductOptionAssignmentsField from "../components/ProductOptionAssignmentsField";
 import { catalogueAdminErrorMessage } from "../catalogueAdmin";
 import { normalizeProduct, toppings } from "../data";
-import {
-  getChannelRules,
-  getChoiceSurchargeHint,
-  getProductPrice,
-  money,
-} from "../lib";
+import { useShowLegacyFields } from "../devMode";
+import { getChannelRules, getProductPrice, money } from "../lib";
 import { productSelectedOptionLimits } from "../customerRequestPolicy";
 import {
   fallbackOptionGroups,
@@ -21,12 +18,13 @@ import { useData } from "../store";
 import type {
   ChannelGroup,
   ChannelToppingRules,
-  ChoiceSurchargeChannel,
   OptionChoice,
   OptionGroup,
   OrderChannel,
   Product,
 } from "../types";
+
+type ProductsTab = "availability" | "products" | "groups";
 
 const blankProduct = (catalogueToppings: OptionChoice[]) =>
   normalizeProduct({
@@ -53,16 +51,42 @@ const blankProduct = (catalogueToppings: OptionChoice[]) =>
     active: true,
   });
 
+function productOptionSummary(
+  product: Product,
+  optionGroups: OptionGroup[],
+): string {
+  if (product.optionGroupAssignments !== undefined) {
+    if (product.optionGroupAssignments.length === 0)
+      return "ไม่มีตัวเลือกเพิ่มเติม";
+    const names = product.optionGroupAssignments
+      .map(
+        (assignment) =>
+          optionGroups.find((group) => group.id === assignment.groupId)
+            ?.displayName,
+      )
+      .filter(Boolean);
+    return names.length > 0
+      ? `กลุ่ม: ${names.join(", ")}`
+      : `${product.optionGroupAssignments.length} กลุ่มตัวเลือก`;
+  }
+  if (product.optionMode === "toppings")
+    return `รวม ${product.includedToppings} ท็อปปิ้ง`;
+  if (product.optionMode === "granola") return "เลือกรสกราโนล่า";
+  return "ไม่มีตัวเลือกบังคับ";
+}
+
 export default function ProductsPage() {
   const {
     products: storedProducts,
     optionGroups: storedOptionGroups,
     toppingAvailability,
     saveProduct,
-    saveOptionGroup,
     setToppingAvailability,
   } = useData();
-  const products = [...storedProducts];
+  const showLegacyFields = useShowLegacyFields();
+  const products = [...storedProducts].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  );
   const optionGroups = storedOptionGroups ?? fallbackOptionGroups;
   const catalogueToppings =
     optionGroups.find((group) => group.id === toppingsOptionGroupId)?.choices ??
@@ -78,19 +102,20 @@ export default function ProductsPage() {
       availabilityId: topping.id,
       everUsed: true,
     }));
+
+  const [activeTab, setActiveTab] = useState<ProductsTab>("availability");
   const [editing, setEditing] = useState<Product | null>(null);
   const [saved, setSaved] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const [choiceEditor, setChoiceEditor] = useState<{
-    group: OptionGroup;
-    choice: OptionChoice;
-  } | null>(null);
-  const [choiceSaving, setChoiceSaving] = useState(false);
+  const [productStatusChanging, setProductStatusChanging] = useState("");
+  const [productStatusError, setProductStatusError] = useState("");
   const [choiceStatusChanging, setChoiceStatusChanging] = useState("");
   const [choiceError, setChoiceError] = useState("");
+
   const change = <K extends keyof Product>(key: K, value: Product[K]) =>
     setEditing((product) => (product ? { ...product, [key]: value } : product));
+
   const setPrice = (channel: OrderChannel, value: number) =>
     setEditing((product) =>
       product
@@ -101,6 +126,7 @@ export default function ProductsPage() {
           }
         : product,
     );
+
   const setRule = <K extends keyof ChannelToppingRules>(
     group: ChannelGroup,
     key: K,
@@ -120,6 +146,7 @@ export default function ProductsPage() {
         },
       };
     });
+
   const save = async () => {
     if (!editing?.name.trim() || editing.price < 0) return;
     try {
@@ -141,45 +168,29 @@ export default function ProductsPage() {
       setSaving(false);
     }
   };
+
   const openEditor = (product: Product) => {
     setSaveError("");
     setEditing(normalizeProduct(product));
   };
-  const changeChoice = <K extends keyof OptionChoice>(
-    key: K,
-    value: OptionChoice[K],
-  ) =>
-    setChoiceEditor((current) =>
-      current
-        ? { ...current, choice: { ...current.choice, [key]: value } }
-        : current,
-    );
-  const saveChoiceDetails = async () => {
-    if (!choiceEditor) return;
+
+  const toggleProductActive = async (product: Product) => {
     try {
-      setChoiceSaving(true);
-      setChoiceError("");
-      await saveOptionGroup(
-        {
-          ...choiceEditor.group,
-          choices: choiceEditor.group.choices.map((choice) =>
-            choice.id === choiceEditor.choice.id ? choiceEditor.choice : choice,
-          ),
-        },
-        choiceEditor.group,
-      );
-      setChoiceEditor(null);
+      setProductStatusChanging(product.id);
+      setProductStatusError("");
+      await saveProduct({ ...product, active: !product.active });
     } catch (cause) {
-      setChoiceError(
+      setProductStatusError(
         catalogueAdminErrorMessage(
           cause,
-          "ไม่สามารถบันทึกรายละเอียดตัวเลือกได้ กรุณาลองใหม่",
+          "ไม่สามารถเปลี่ยนสถานะเมนูได้ กรุณาลองใหม่",
         ),
       );
     } finally {
-      setChoiceSaving(false);
+      setProductStatusChanging("");
     }
   };
+
   const changeChoiceAvailability = async (
     availabilityId: string,
     available: boolean,
@@ -199,65 +210,144 @@ export default function ProductsPage() {
       setChoiceStatusChanging("");
     }
   };
-  const setChoiceChannelSurcharge = (
-    channel: ChoiceSurchargeChannel,
-    value: string,
-  ) =>
-    setChoiceEditor((current) => {
-      if (!current) return current;
-      const channelSurcharges = { ...current.choice.channelSurcharges };
-      if (value === "") delete channelSurcharges[channel];
-      else channelSurcharges[channel] = Number(value);
-      return {
-        ...current,
-        choice: {
-          ...current.choice,
-          channelSurcharges:
-            Object.keys(channelSurcharges).length > 0
-              ? channelSurcharges
-              : undefined,
-        },
-      };
-    });
+
+  const activeChoices = optionGroups
+    .filter((group) => group.active)
+    .flatMap((group) =>
+      group.choices
+        .filter((choice) => choice.active)
+        .map((choice) => ({ group, choice })),
+    )
+    .sort(
+      (left, right) =>
+        left.group.displayOrder - right.group.displayOrder ||
+        left.choice.displayOrder - right.choice.displayOrder ||
+        left.choice.id.localeCompare(right.choice.id),
+    );
 
   return (
     <div className="page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">เมนู ราคา และกฎตามช่องทาง</p>
+          <p className="eyebrow">เมนู ราคา และสถานะขาย</p>
           <h1>จัดการสินค้า</h1>
-          <p>ใช้สินค้าเดิมหนึ่งรายการ พร้อมราคาแยกตามช่องทาง</p>
+          <p>เช็กของหมด แก้ไขเมนูหลัก และจัดการกลุ่มตัวเลือกได้ในหน้าเดียว</p>
         </div>
+        {activeTab === "products" && (
+          <button
+            className="primary"
+            type="button"
+            onClick={() => {
+              setSaveError("");
+              setEditing(blankProduct(catalogueToppings));
+            }}
+          >
+            <Plus /> เพิ่มสินค้า
+          </button>
+        )}
+      </div>
+
+      {showLegacyFields && (
+        <div className="notice" role="status">
+          <strong>โหมด Dev เปิดอยู่:</strong> กำลังแสดงฟิลด์ Legacy
+          และข้อมูลเทคนิคชั่วคราวในเซสชันนี้
+        </div>
+      )}
+
+      <div className="page-tabs" role="tablist" aria-label="หมวดจัดการสินค้า">
         <button
-          className="primary"
-          onClick={() => setEditing(blankProduct(catalogueToppings))}
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "availability"}
+          className={activeTab === "availability" ? "tab active" : "tab"}
+          onClick={() => setActiveTab("availability")}
         >
-          <Plus /> เพิ่มสินค้า
+          เช็กของหมด
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "products"}
+          className={activeTab === "products" ? "tab active" : "tab"}
+          onClick={() => setActiveTab("products")}
+        >
+          เมนูหลัก
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "groups"}
+          className={activeTab === "groups" ? "tab active" : "tab"}
+          onClick={() => setActiveTab("groups")}
+        >
+          กลุ่มตัวเลือก &amp; ท็อปปิ้ง
         </button>
       </div>
-      <section className="availability-panel">
-        <GlobalPackagingAvailabilityToggle className="global-packaging-summary" />
-        <div className="section-heading">
-          <h2>สถานะตัวเลือก ท็อปปิ้ง และรสชาติ</h2>
-          <p>
-            ใช้ร่วมกันทุกช่องทาง กดการ์ดเพื่อแก้ประเภท ราคาเพิ่ม และสถานะเปิดขาย
-          </p>
-        </div>
-        <div className="availability-grid">
-          {optionGroups
-            .filter((group) => group.active)
-            .flatMap((group) =>
-              group.choices
-                .filter((choice) => choice.active)
-                .map((choice) => ({ group, choice })),
-            )
-            .sort(
-              (left, right) =>
-                left.group.displayOrder - right.group.displayOrder ||
-                left.choice.displayOrder - right.choice.displayOrder ||
-                left.choice.id.localeCompare(right.choice.id),
-            )
-            .map(({ group, choice }) => {
+
+      {activeTab === "availability" && (
+        <section className="availability-panel" role="tabpanel">
+          <GlobalPackagingAvailabilityToggle className="global-packaging-summary" />
+
+          <div className="section-heading">
+            <h2>สถานะเมนูหลัก</h2>
+            <p>เปิดหรือปิดขายเมนูหลักได้อย่างรวดเร็ว มีผลทั้งหน้าร้านและ QR</p>
+          </div>
+          {productStatusError && (
+            <p className="validation" role="alert">
+              {productStatusError}
+            </p>
+          )}
+          <div className="availability-grid availability-products-grid">
+            {products.map((product) => (
+              <article
+                className={`availability-card availability-product-card ${product.active ? "available" : "sold-out"}`}
+                key={product.id}
+              >
+                <div className="availability-product-info">
+                  <ProductImage
+                    product={product}
+                    emojiClassName="availability-emoji"
+                  />
+                  <div>
+                    <strong>{product.name}</strong>
+                    <small>{money(getProductPrice(product, "หน้าร้าน"))}</small>
+                  </div>
+                </div>
+                <div className="availability-product-action">
+                  <span
+                    className={`status ${product.active ? "completed" : "cancelled"}`}
+                  >
+                    {product.active ? "เปิดขาย" : "ปิดขาย"}
+                  </span>
+                  <label className="switch">
+                    <input
+                      aria-label={`เปิดขาย ${product.name}`}
+                      type="checkbox"
+                      checked={product.active}
+                      disabled={productStatusChanging === product.id}
+                      onChange={() => void toggleProductActive(product)}
+                    />
+                    <span />
+                  </label>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <div className="section-heading">
+            <h2>สถานะตัวเลือก ท็อปปิ้ง และรสชาติ</h2>
+            <p>
+              ใช้ร่วมกันทุกช่องทาง หากต้องการแก้ประเภทหรือราคาเพิ่มไปที่แท็บ
+              “กลุ่มตัวเลือก &amp; ท็อปปิ้ง”
+            </p>
+          </div>
+          {choiceError && (
+            <p className="validation" role="alert">
+              {choiceError}
+            </p>
+          )}
+          <div className="availability-grid">
+            {activeChoices.map(({ group, choice }) => {
               const availabilityId = choice.availabilityId ?? choice.id;
               const available = toppingAvailability[availabilityId] !== false;
               return (
@@ -265,101 +355,101 @@ export default function ProductsPage() {
                   className={`availability-card ${available ? "available" : "sold-out"}`}
                   key={`${group.id}/${choice.id}`}
                 >
-                  <button
-                    type="button"
-                    className="availability-card-editor"
-                    onClick={() => {
-                      setChoiceError("");
-                      setChoiceEditor({
-                        group: structuredClone(group),
-                        choice: structuredClone(choice),
-                      });
-                    }}
-                  >
-                    <span>
-                      <strong>{choice.name}</strong>
-                      <small>{group.displayName}</small>
-                    </span>
-                    <span className="availability-card-details">
-                      <small>
-                        {choice.classification === "premium"
-                          ? "พรีเมียม"
-                          : "ปกติ"}
-                        {choice.surcharge > 0
-                          ? ` · +${choice.surcharge} บาท`
-                          : ""}
-                      </small>
-                      <b>{available ? "เปิดขาย" : "หมด"}</b>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary availability-card-toggle"
-                    disabled={choiceStatusChanging === availabilityId}
-                    onClick={() =>
-                      void changeChoiceAvailability(availabilityId, !available)
-                    }
-                  >
-                    {choiceStatusChanging === availabilityId
-                      ? "กำลังบันทึก…"
-                      : available
-                        ? "ปิดขาย"
-                        : "เปิดขาย"}
-                  </button>
+                  <div className="availability-choice-info">
+                    <strong>{choice.name}</strong>
+                    <small>
+                      {group.displayName} ·{" "}
+                      {choice.classification === "premium" ? "พรีเมียม" : "ปกติ"}
+                      {choice.surcharge > 0
+                        ? ` · +${choice.surcharge} บาท`
+                        : ""}
+                    </small>
+                  </div>
+                  <div className="availability-product-action">
+                    <b className={available ? "state-available" : "state-out"}>
+                      {available ? "เปิดขาย" : "หมด"}
+                    </b>
+                    <button
+                      type="button"
+                      className="secondary availability-card-toggle"
+                      disabled={choiceStatusChanging === availabilityId}
+                      onClick={() =>
+                        void changeChoiceAvailability(
+                          availabilityId,
+                          !available,
+                        )
+                      }
+                    >
+                      {choiceStatusChanging === availabilityId
+                        ? "กำลังบันทึก…"
+                        : available
+                          ? "ปิดขาย"
+                          : "เปิดขาย"}
+                    </button>
+                  </div>
                 </article>
               );
             })}
-        </div>
-        {choiceError && !choiceEditor && (
-          <p className="validation" role="alert">
-            {choiceError}
-          </p>
-        )}
-      </section>
-      <OptionGroupManager />
-      <section className="manage-grid">
-        {products
-          .sort((a, b) => a.name.localeCompare(b.name))
-          .map((product) => (
-            <article
-              className={`manage-card ${!product.active ? "disabled" : ""}`}
-              key={product.id}
-            >
-              <span className="manage-emoji">{product.emoji}</span>
-              <div>
-                <h2>{product.name}</h2>
-                <p>
-                  หน้าร้าน {money(getProductPrice(product, "หน้าร้าน"))} • LINE
-                  MAN {money(getProductPrice(product, "Lineman"))} • Grab{" "}
-                  {money(getProductPrice(product, "Grab"))}
-                </p>
-                <strong>
-                  {product.optionMode === "toppings"
-                    ? `รวม ${product.includedToppings} ท็อปปิ้ง`
-                    : product.optionMode === "granola"
-                      ? "เลือกรสกราโนล่า"
-                      : "ไม่มีตัวเลือกบังคับ"}
-                </strong>
-                {saved === product.id && (
-                  <small className="saved">บันทึกแล้ว</small>
-                )}
-              </div>
-              <label className="switch">
-                <input
-                  type="checkbox"
-                  checked={product.active}
-                  onChange={() =>
-                    void saveProduct({ ...product, active: !product.active })
-                  }
-                />
-                <span />
-              </label>
-              <button className="secondary" onClick={() => openEditor(product)}>
-                แก้ไข
-              </button>
-            </article>
-          ))}
-      </section>
+          </div>
+        </section>
+      )}
+
+      {activeTab === "products" && (
+        <section role="tabpanel">
+          {productStatusError && (
+            <p className="validation" role="alert">
+              {productStatusError}
+            </p>
+          )}
+          <div className="manage-grid">
+            {products.map((product) => (
+              <article
+                className={`manage-card ${!product.active ? "disabled" : ""}`}
+                key={product.id}
+              >
+                <ProductImage product={product} emojiClassName="manage-emoji" />
+                <div>
+                  <h2>{product.name}</h2>
+                  <p>
+                    หน้าร้าน {money(getProductPrice(product, "หน้าร้าน"))} •
+                    Openchat {money(getProductPrice(product, "Openchat"))} •
+                    LINE MAN {money(getProductPrice(product, "Lineman"))} • Grab{" "}
+                    {money(getProductPrice(product, "Grab"))}
+                  </p>
+                  <strong>{productOptionSummary(product, optionGroups)}</strong>
+                  {saved === product.id && (
+                    <small className="saved">บันทึกแล้ว</small>
+                  )}
+                </div>
+                <label className="switch">
+                  <input
+                    aria-label={`สถานะเปิดขาย ${product.name}`}
+                    type="checkbox"
+                    checked={product.active}
+                    disabled={productStatusChanging === product.id}
+                    onChange={() => void toggleProductActive(product)}
+                  />
+                  <span />
+                </label>
+                <button
+                  className="secondary"
+                  type="button"
+                  onClick={() => openEditor(product)}
+                >
+                  แก้ไข
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {activeTab === "groups" && (
+        <section role="tabpanel">
+          <OptionGroupManager showLegacyFields={showLegacyFields} />
+        </section>
+      )}
+
       {editing &&
         (() => {
           const storefrontRules = getChannelRules(editing, "หน้าร้าน");
@@ -386,6 +476,7 @@ export default function ProductsPage() {
                       value={editing.emoji}
                       onChange={(event) => change("emoji", event.target.value)}
                     />
+                    <small className="hint">ใช้แสดงแทนเมื่อยังไม่มีรูปภาพ</small>
                   </label>
                   <label>
                     ราคาหน้าร้าน
@@ -430,6 +521,30 @@ export default function ProductsPage() {
                         setPrice("Grab", Number(event.target.value))
                       }
                     />
+                    <button
+                      type="button"
+                      className="inline-helper-btn"
+                      onClick={() =>
+                        setPrice("Grab", getProductPrice(editing, "Lineman"))
+                      }
+                    >
+                      <Copy /> คัดลอก LINE MAN → Grab
+                    </button>
+                  </label>
+                  <label className="inline-check wide">
+                    <input
+                      type="checkbox"
+                      checked={
+                        editing.supportsSeparatedToppingPackaging !== false
+                      }
+                      onChange={(event) =>
+                        change(
+                          "supportsSeparatedToppingPackaging",
+                          event.target.checked,
+                        )
+                      }
+                    />{" "}
+                    รองรับแยกท็อปปิ้ง
                   </label>
                   <ProductOptionAssignmentsField
                     onChange={(assignments) =>
@@ -437,114 +552,100 @@ export default function ProductsPage() {
                     }
                     optionGroups={optionGroups}
                     product={editing}
+                    showLegacyFields={showLegacyFields}
                   />
-                  {editing.optionGroupAssignments === undefined && (
-                    <details className="wide legacy-product-settings">
-                      <summary>การตั้งค่าตัวเลือกแบบเดิม</summary>
-                      <p className="hint">
-                        ใช้สำหรับสินค้าเก่าที่ยังไม่ได้เปลี่ยนมาใช้กลุ่มตัวเลือก
-                      </p>
-                      <div className="form-grid">
-                        <label>
-                          รูปแบบตัวเลือกเดิม
-                          <select
-                            value={editing.optionMode}
-                            onChange={(event) =>
-                              setEditing((product) => {
-                                if (!product) return product;
-                                const optionMode = event.target
-                                  .value as Product["optionMode"];
-                                return {
-                                  ...product,
-                                  optionMode,
-                                  maxSelectedOptions:
-                                    optionMode === "none"
-                                      ? 0
-                                      : optionMode === "granola"
-                                        ? 1
-                                        : Math.max(
-                                            product.includedToppings,
-                                            10,
-                                          ),
-                                };
-                              })
-                            }
-                          >
-                            <option value="none">ไม่มี</option>
-                            <option value="granola">เลือกรสกราโนล่า</option>
-                            <option value="toppings">เลือกท็อปปิ้ง</option>
-                          </select>
-                        </label>
-                        <label className="inline-check">
-                          <input
-                            type="checkbox"
-                            checked={
-                              editing.supportsSeparatedToppingPackaging !==
-                              false
-                            }
-                            onChange={(event) =>
-                              change(
-                                "supportsSeparatedToppingPackaging",
-                                event.target.checked,
-                              )
-                            }
-                          />{" "}
-                          รองรับแยกท็อปปิ้ง
-                        </label>
-                        {editing.optionMode === "toppings" && (
+                  {showLegacyFields &&
+                    editing.optionGroupAssignments === undefined && (
+                      <details className="wide legacy-product-settings">
+                        <summary>การตั้งค่าตัวเลือกแบบเดิม</summary>
+                        <p className="hint">
+                          ใช้สำหรับสินค้าเก่าที่ยังไม่ได้เปลี่ยนมาใช้กลุ่มตัวเลือก
+                        </p>
+                        <div className="form-grid">
                           <label>
-                            จำนวนท็อปปิ้งที่รวม
-                            <input
-                              type="number"
-                              min="0"
-                              max="10"
-                              value={editing.includedToppings}
+                            รูปแบบตัวเลือกเดิม
+                            <select
+                              value={editing.optionMode}
                               onChange={(event) =>
-                                change(
-                                  "includedToppings",
-                                  Number(event.target.value),
-                                )
+                                setEditing((product) => {
+                                  if (!product) return product;
+                                  const optionMode = event.target
+                                    .value as Product["optionMode"];
+                                  return {
+                                    ...product,
+                                    optionMode,
+                                    maxSelectedOptions:
+                                      optionMode === "none"
+                                        ? 0
+                                        : optionMode === "granola"
+                                          ? 1
+                                          : Math.max(
+                                              product.includedToppings,
+                                              10,
+                                            ),
+                                  };
+                                })
                               }
-                            />
+                            >
+                              <option value="none">ไม่มี</option>
+                              <option value="granola">เลือกรสกราโนล่า</option>
+                              <option value="toppings">เลือกท็อปปิ้ง</option>
+                            </select>
                           </label>
-                        )}
-                        {editing.optionMode === "toppings" && (
-                          <label>
-                            จำนวนท็อปปิ้งสูงสุด
-                            <input
-                              type="number"
-                              min={editing.includedToppings}
-                              max="10"
-                              value={editing.maxSelectedOptions ?? 10}
-                              onChange={(event) =>
-                                change(
-                                  "maxSelectedOptions",
-                                  Number(event.target.value),
-                                )
-                              }
-                            />
-                          </label>
-                        )}
-                        {editing.optionMode === "granola" && (
-                          <label className="wide">
-                            รสกราโนล่า (คั่นด้วยจุลภาค)
-                            <input
-                              value={editing.granolaOptions.join(", ")}
-                              onChange={(event) =>
-                                change(
-                                  "granolaOptions",
-                                  event.target.value
-                                    .split(",")
-                                    .map((item) => item.trim())
-                                    .filter(Boolean),
-                                )
-                              }
-                            />
-                          </label>
-                        )}
-                      </div>
-                    </details>
-                  )}
+                          {editing.optionMode === "toppings" && (
+                            <label>
+                              จำนวนท็อปปิ้งที่รวม
+                              <input
+                                type="number"
+                                min="0"
+                                max="10"
+                                value={editing.includedToppings}
+                                onChange={(event) =>
+                                  change(
+                                    "includedToppings",
+                                    Number(event.target.value),
+                                  )
+                                }
+                              />
+                            </label>
+                          )}
+                          {editing.optionMode === "toppings" && (
+                            <label>
+                              จำนวนท็อปปิ้งสูงสุด
+                              <input
+                                type="number"
+                                min={editing.includedToppings}
+                                max="10"
+                                value={editing.maxSelectedOptions ?? 10}
+                                onChange={(event) =>
+                                  change(
+                                    "maxSelectedOptions",
+                                    Number(event.target.value),
+                                  )
+                                }
+                              />
+                            </label>
+                          )}
+                          {editing.optionMode === "granola" && (
+                            <label className="wide">
+                              รสกราโนล่า (คั่นด้วยจุลภาค)
+                              <input
+                                value={editing.granolaOptions.join(", ")}
+                                onChange={(event) =>
+                                  change(
+                                    "granolaOptions",
+                                    event.target.value
+                                      .split(",")
+                                      .map((item) => item.trim())
+                                      .filter(Boolean),
+                                  )
+                                }
+                              />
+                            </label>
+                          )}
+                        </div>
+                      </details>
+                    )}
                   <label className="wide">
                     รายละเอียด (หนึ่งบรรทัดต่อรายการ)
                     <textarea
@@ -559,7 +660,8 @@ export default function ProductsPage() {
                     />
                   </label>
                 </div>
-                {editing.optionGroupAssignments === undefined &&
+                {showLegacyFields &&
+                  editing.optionGroupAssignments === undefined &&
                   editing.optionMode === "toppings" && (
                     <details className="legacy-product-settings">
                       <summary>ราคาและกฎท็อปปิ้งแบบเดิม</summary>
@@ -781,6 +883,7 @@ export default function ProductsPage() {
                 <div className="modal-footer">
                   <button
                     className="secondary"
+                    type="button"
                     disabled={saving}
                     onClick={() => setEditing(null)}
                   >
@@ -788,120 +891,11 @@ export default function ProductsPage() {
                   </button>
                   <button
                     className="primary"
+                    type="button"
                     disabled={saving}
                     onClick={() => void save()}
                   >
                     <Save /> {saving ? "กำลังบันทึก…" : "บันทึกสินค้า"}
-                  </button>
-                </div>
-              </section>
-            </div>
-          );
-        })()}
-      {choiceEditor &&
-        (() => {
-          const availabilityId =
-            choiceEditor.choice.availabilityId ?? choiceEditor.choice.id;
-          const available = toppingAvailability[availabilityId] !== false;
-          return (
-            <div className="modal-backdrop">
-              <section className="modal-card choice-quick-editor">
-                <h2>แก้ไข {choiceEditor.choice.name}</h2>
-                <p className="hint">กลุ่ม {choiceEditor.group.displayName}</p>
-                <div className="form-grid">
-                  <label>
-                    ประเภทตัวเลือก
-                    <select
-                      value={choiceEditor.choice.classification}
-                      onChange={(event) =>
-                        changeChoice(
-                          "classification",
-                          event.target.value as OptionChoice["classification"],
-                        )
-                      }
-                    >
-                      <option value="normal">ปกติ</option>
-                      <option value="premium">พรีเมียม</option>
-                    </select>
-                  </label>
-                  <label>
-                    ราคาเพิ่มเริ่มต้น
-                    <input
-                      type="number"
-                      min="0"
-                      max="5000"
-                      value={choiceEditor.choice.surcharge}
-                      onChange={(event) =>
-                        changeChoice("surcharge", Number(event.target.value))
-                      }
-                    />
-                  </label>
-                  {(
-                    [
-                      ["หน้าร้าน", "ราคาเพิ่มหน้าร้าน"],
-                      ["Openchat", "ราคาเพิ่ม OpenChat"],
-                      ["Lineman", "ราคาเพิ่ม LINE MAN"],
-                      ["Grab", "ราคาเพิ่ม Grab"],
-                      ["customerQr", "ราคาเพิ่ม Customer QR"],
-                    ] as const
-                  ).map(([channel, label]) => (
-                    <label key={channel}>
-                      {label}
-                      <input
-                        type="number"
-                        min="0"
-                        max="5000"
-                        value={
-                          choiceEditor.choice.channelSurcharges?.[channel] ?? ""
-                        }
-                        placeholder={getChoiceSurchargeHint(
-                          choiceEditor.choice,
-                          channel,
-                        )}
-                        onChange={(event) =>
-                          setChoiceChannelSurcharge(channel, event.target.value)
-                        }
-                      />
-                    </label>
-                  ))}
-                </div>
-                <div className="choice-sale-state">
-                  <span>
-                    สถานะเปิดขาย:{" "}
-                    <strong>{available ? "เปิดขาย" : "หมด"}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={choiceStatusChanging === availabilityId}
-                    onClick={() =>
-                      void changeChoiceAvailability(availabilityId, !available)
-                    }
-                  >
-                    {available ? "เปลี่ยนเป็นหมด" : "เปิดขายตัวเลือกนี้"}
-                  </button>
-                </div>
-                <p className="hint">
-                  เว้นว่างเพื่อใช้ค่าเริ่มต้น โดย OpenChat และ Customer QR
-                  จะใช้ราคาหน้าร้าน และ Grab จะใช้ราคา LINE MAN
-                  เมื่อไม่ได้กำหนดราคาเฉพาะ
-                </p>
-                {choiceError && <p className="validation">{choiceError}</p>}
-                <div className="modal-footer">
-                  <button
-                    className="secondary"
-                    disabled={choiceSaving}
-                    onClick={() => setChoiceEditor(null)}
-                  >
-                    ยกเลิก
-                  </button>
-                  <button
-                    className="primary"
-                    disabled={choiceSaving}
-                    onClick={() => void saveChoiceDetails()}
-                  >
-                    <Save />{" "}
-                    {choiceSaving ? "กำลังบันทึก…" : "บันทึกรายละเอียด"}
                   </button>
                 </div>
               </section>
