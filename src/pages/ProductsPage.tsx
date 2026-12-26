@@ -16,6 +16,10 @@ import {
   toppingsOptionGroupId,
 } from "../optionCatalogue";
 import { useData } from "../store";
+import {
+  AVAILABILITY_WRITE_TIMEOUT_MS,
+  withTimeout,
+} from "../utils/asyncQueue";
 import type {
   ChannelGroup,
   ChannelToppingRules,
@@ -81,6 +85,7 @@ export default function ProductsPage() {
     products: storedProducts,
     optionGroups: storedOptionGroups,
     toppingAvailability,
+    syncError = "",
     saveProduct,
     setToppingAvailability,
   } = useData();
@@ -109,9 +114,19 @@ export default function ProductsPage() {
   const [saved, setSaved] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const [productStatusChanging, setProductStatusChanging] = useState("");
+  const [pendingProductIds, setPendingProductIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [optimisticProductActive, setOptimisticProductActive] = useState<
+    Record<string, boolean>
+  >({});
   const [productStatusError, setProductStatusError] = useState("");
-  const [choiceStatusChanging, setChoiceStatusChanging] = useState("");
+  const [pendingChoiceIds, setPendingChoiceIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [optimisticChoiceAvailable, setOptimisticChoiceAvailable] = useState<
+    Record<string, boolean>
+  >({});
   const [choiceError, setChoiceError] = useState("");
 
   const change = <K extends keyof Product>(key: K, value: Product[K]) =>
@@ -176,10 +191,23 @@ export default function ProductsPage() {
   };
 
   const toggleProductActive = async (product: Product) => {
+    if (pendingProductIds.has(product.id)) return;
+    const nextActive = !(optimisticProductActive[product.id] ?? product.active);
+    setPendingProductIds((current) => {
+      const next = new Set(current);
+      next.add(product.id);
+      return next;
+    });
+    setOptimisticProductActive((current) => ({
+      ...current,
+      [product.id]: nextActive,
+    }));
+    setProductStatusError("");
     try {
-      setProductStatusChanging(product.id);
-      setProductStatusError("");
-      await saveProduct({ ...product, active: !product.active });
+      await withTimeout(
+        saveProduct({ ...product, active: nextActive }),
+        AVAILABILITY_WRITE_TIMEOUT_MS,
+      );
     } catch (cause) {
       setProductStatusError(
         catalogueAdminErrorMessage(
@@ -188,7 +216,16 @@ export default function ProductsPage() {
         ),
       );
     } finally {
-      setProductStatusChanging("");
+      setPendingProductIds((current) => {
+        const next = new Set(current);
+        next.delete(product.id);
+        return next;
+      });
+      setOptimisticProductActive((current) => {
+        const next = { ...current };
+        delete next[product.id];
+        return next;
+      });
     }
   };
 
@@ -196,10 +233,22 @@ export default function ProductsPage() {
     availabilityId: string,
     available: boolean,
   ) => {
+    if (pendingChoiceIds.has(availabilityId)) return;
+    setPendingChoiceIds((current) => {
+      const next = new Set(current);
+      next.add(availabilityId);
+      return next;
+    });
+    setOptimisticChoiceAvailable((current) => ({
+      ...current,
+      [availabilityId]: available,
+    }));
+    setChoiceError("");
     try {
-      setChoiceStatusChanging(availabilityId);
-      setChoiceError("");
-      await setToppingAvailability(availabilityId, available);
+      await withTimeout(
+        setToppingAvailability(availabilityId, available),
+        AVAILABILITY_WRITE_TIMEOUT_MS,
+      );
     } catch (cause) {
       setChoiceError(
         catalogueAdminErrorMessage(
@@ -208,7 +257,16 @@ export default function ProductsPage() {
         ),
       );
     } finally {
-      setChoiceStatusChanging("");
+      setPendingChoiceIds((current) => {
+        const next = new Set(current);
+        next.delete(availabilityId);
+        return next;
+      });
+      setOptimisticChoiceAvailable((current) => {
+        const next = { ...current };
+        delete next[availabilityId];
+        return next;
+      });
     }
   };
 
@@ -285,6 +343,26 @@ export default function ProductsPage() {
         </button>
       </div>
 
+      {(syncError || productStatusError || choiceError) && (
+        <div className="validation availability-error-toast">
+          <span role="alert">
+            {productStatusError || choiceError || syncError}
+          </span>
+          {(productStatusError || choiceError) && (
+            <button
+              type="button"
+              className="inline-helper-btn"
+              onClick={() => {
+                setProductStatusError("");
+                setChoiceError("");
+              }}
+            >
+              ปิด
+            </button>
+          )}
+        </div>
+      )}
+
       {activeTab === "availability" && (
         <section className="availability-panel" role="tabpanel">
           <GlobalPackagingAvailabilityToggle className="global-packaging-summary" />
@@ -293,46 +371,46 @@ export default function ProductsPage() {
             <h2>สถานะเมนูหลัก</h2>
             <p>เปิดหรือปิดขายเมนูหลักได้อย่างรวดเร็ว มีผลทั้งหน้าร้านและ QR</p>
           </div>
-          {productStatusError && (
-            <p className="validation" role="alert">
-              {productStatusError}
-            </p>
-          )}
           <div className="availability-grid availability-products-grid">
-            {products.map((product) => (
-              <article
-                className={`availability-card availability-product-card ${product.active ? "available" : "sold-out"}`}
-                key={product.id}
-              >
-                <div className="availability-product-info">
-                  <ProductImage
-                    product={product}
-                    emojiClassName="availability-emoji"
-                  />
-                  <div>
-                    <strong>{product.name}</strong>
-                    <small>{money(getProductPrice(product, "หน้าร้าน"))}</small>
-                  </div>
-                </div>
-                <div className="availability-product-action">
-                  <span
-                    className={`status ${product.active ? "completed" : "cancelled"}`}
-                  >
-                    {product.active ? "เปิดขาย" : "ปิดขาย"}
-                  </span>
-                  <label className="switch">
-                    <input
-                      aria-label={`เปิดขาย ${product.name}`}
-                      type="checkbox"
-                      checked={product.active}
-                      disabled={productStatusChanging === product.id}
-                      onChange={() => void toggleProductActive(product)}
+            {products.map((product) => {
+              const isActive =
+                optimisticProductActive[product.id] ?? product.active;
+              const isPending = pendingProductIds.has(product.id);
+              return (
+                <article
+                  className={`availability-card availability-product-card ${isActive ? "available" : "sold-out"}`}
+                  key={product.id}
+                >
+                  <div className="availability-product-info">
+                    <ProductImage
+                      product={product}
+                      emojiClassName="availability-emoji"
                     />
-                    <span />
-                  </label>
-                </div>
-              </article>
-            ))}
+                    <div>
+                      <strong>{product.name}</strong>
+                      <small>{money(getProductPrice(product, "หน้าร้าน"))}</small>
+                    </div>
+                  </div>
+                  <div className="availability-product-action">
+                    <span
+                      className={`status ${isActive ? "completed" : "cancelled"}`}
+                    >
+                      {isActive ? "เปิดขาย" : "ปิดขาย"}
+                    </span>
+                    <label className="switch">
+                      <input
+                        aria-label={`เปิดขาย ${product.name}`}
+                        type="checkbox"
+                        checked={isActive}
+                        disabled={isPending}
+                        onChange={() => void toggleProductActive(product)}
+                      />
+                      <span />
+                    </label>
+                  </div>
+                </article>
+              );
+            })}
           </div>
 
           <div className="section-heading">
@@ -342,15 +420,13 @@ export default function ProductsPage() {
               “กลุ่มตัวเลือก &amp; ท็อปปิ้ง”
             </p>
           </div>
-          {choiceError && (
-            <p className="validation" role="alert">
-              {choiceError}
-            </p>
-          )}
           <div className="availability-grid">
             {activeChoices.map(({ group, choice }) => {
               const availabilityId = choice.availabilityId ?? choice.id;
-              const available = toppingAvailability[availabilityId] !== false;
+              const available =
+                optimisticChoiceAvailable[availabilityId] ??
+                toppingAvailability[availabilityId] !== false;
+              const isPending = pendingChoiceIds.has(availabilityId);
               return (
                 <article
                   className={`availability-card ${available ? "available" : "sold-out"}`}
@@ -373,7 +449,7 @@ export default function ProductsPage() {
                     <button
                       type="button"
                       className="secondary availability-card-toggle"
-                      disabled={choiceStatusChanging === availabilityId}
+                      disabled={isPending}
                       onClick={() =>
                         void changeChoiceAvailability(
                           availabilityId,
@@ -381,7 +457,7 @@ export default function ProductsPage() {
                         )
                       }
                     >
-                      {choiceStatusChanging === availabilityId
+                      {isPending
                         ? "กำลังบันทึก…"
                         : available
                           ? "ปิดขาย"
@@ -397,50 +473,55 @@ export default function ProductsPage() {
 
       {activeTab === "products" && (
         <section role="tabpanel">
-          {productStatusError && (
-            <p className="validation" role="alert">
-              {productStatusError}
-            </p>
-          )}
           <div className="manage-grid">
-            {products.map((product) => (
-              <article
-                className={`manage-card ${!product.active ? "disabled" : ""}`}
-                key={product.id}
-              >
-                <ProductImage product={product} emojiClassName="manage-emoji" />
-                <div>
-                  <h2>{product.name}</h2>
-                  <p>
-                    หน้าร้าน {money(getProductPrice(product, "หน้าร้าน"))} •
-                    Openchat {money(getProductPrice(product, "Openchat"))} •
-                    LINE MAN {money(getProductPrice(product, "Lineman"))} • Grab{" "}
-                    {money(getProductPrice(product, "Grab"))}
-                  </p>
-                  <strong>{productOptionSummary(product, optionGroups)}</strong>
-                  {saved === product.id && (
-                    <small className="saved">บันทึกแล้ว</small>
-                  )}
-                </div>
-                <label className="switch">
-                  <input
-                    aria-label={`สถานะเปิดขาย ${product.name}`}
-                    type="checkbox"
-                    checked={product.active}
-                    disabled={productStatusChanging === product.id}
-                    onChange={() => void toggleProductActive(product)}
-                  />
-                  <span />
-                </label>
-                <button
-                  className="secondary"
-                  type="button"
-                  onClick={() => openEditor(product)}
+            {products.map((product) => {
+              const isActive =
+                optimisticProductActive[product.id] ?? product.active;
+              const isPending = pendingProductIds.has(product.id);
+              return (
+                <article
+                  className={`manage-card ${!isActive ? "disabled" : ""}`}
+                  key={product.id}
                 >
-                  แก้ไข
-                </button>
-              </article>
-            ))}
+                  <ProductImage
+                    product={product}
+                    emojiClassName="manage-emoji"
+                  />
+                  <div>
+                    <h2>{product.name}</h2>
+                    <p>
+                      หน้าร้าน {money(getProductPrice(product, "หน้าร้าน"))} •
+                      Openchat {money(getProductPrice(product, "Openchat"))} •
+                      LINE MAN {money(getProductPrice(product, "Lineman"))} •
+                      Grab {money(getProductPrice(product, "Grab"))}
+                    </p>
+                    <strong>
+                      {productOptionSummary(product, optionGroups)}
+                    </strong>
+                    {saved === product.id && (
+                      <small className="saved">บันทึกแล้ว</small>
+                    )}
+                  </div>
+                  <label className="switch">
+                    <input
+                      aria-label={`สถานะเปิดขาย ${product.name}`}
+                      type="checkbox"
+                      checked={isActive}
+                      disabled={isPending}
+                      onChange={() => void toggleProductActive(product)}
+                    />
+                    <span />
+                  </label>
+                  <button
+                    className="secondary"
+                    type="button"
+                    onClick={() => openEditor(product)}
+                  >
+                    แก้ไข
+                  </button>
+                </article>
+              );
+            })}
           </div>
         </section>
       )}

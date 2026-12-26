@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -71,6 +72,11 @@ import {
   subscribePendingOrders,
 } from "./staffFirestore";
 import { subscribeProductImages } from "./productImages";
+import {
+  AVAILABILITY_WRITE_TIMEOUT_MS,
+  createSerialQueue,
+  withTimeout,
+} from "./utils/asyncQueue";
 import {
   applyCartItemUpdate,
   businessDate,
@@ -213,6 +219,7 @@ interface DataValue {
   products: Product[];
   optionGroups: OptionGroup[];
   catalogueError: string;
+  syncError?: string;
   orders: ShopOrder[];
   customerRequests: CustomerOrderRequest[];
   toppingAvailability: ToppingAvailability;
@@ -259,6 +266,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       : mergeOptionGroupsWithFallback(readLocal(OPTION_GROUPS_KEY, [])),
   );
   const [catalogueError, setCatalogueError] = useState("");
+  const [syncError, setSyncError] = useState("");
+  const catalogueWriteQueueRef = useRef(createSerialQueue());
   const [orders, setOrders] = useState<ShopOrder[]>(() =>
     firebaseReady ? [] : readLocal(ORDERS_KEY, []),
   );
@@ -275,6 +284,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setCatalogueError("");
+    setSyncError("");
     if (!db || !user || isAnonymous) {
       setLoading(false);
       return;
@@ -292,6 +302,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
           defaultProducts.forEach(
             (product) => void setDoc(doc(db!, "products", product.id), product),
           );
+        setSyncError("");
+        setLoading(false);
+      },
+      () => {
+        setSyncError("การเชื่อมต่อรายการสินค้าขาดหาย กรุณารีเฟรชหน้าเว็บ");
         setLoading(false);
       },
     );
@@ -314,6 +329,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
           (snapshot.data()?.availability as ToppingAvailability | undefined) ??
             {},
         );
+        setSyncError("");
+      },
+      () => {
+        setSyncError("การเชื่อมต่อสถานะของหมดขาดหาย กรุณารีเฟรชหน้าเว็บ");
       },
     );
     const stopProductImages = subscribeProductImages(db);
@@ -489,76 +508,90 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const normalized = normalizeProduct(product);
     if (db) {
       const firestore = db;
-      const controlRef = doc(
-        firestore,
-        "publicProjectionControl",
-        publicProjectionControlId,
+      return catalogueWriteQueueRef.current.enqueue(() =>
+        withTimeout(
+          (async () => {
+            const controlRef = doc(
+              firestore,
+              "publicProjectionControl",
+              publicProjectionControlId,
+            );
+            const baselineControl = await getDoc(controlRef);
+            const baselineControlVersion = catalogueControlVersion(
+              baselineControl.exists(),
+              baselineControl.data(),
+            );
+            const [current, catalogue] = await Promise.all([
+              getDocs(query(collection(firestore, "products"), limit(100))),
+              readPrivateOptionGroups(firestore),
+            ]);
+            const currentProducts = current.docs.map((entry) =>
+              normalizeProduct(entry.data() as Product),
+            );
+            await runTransaction(firestore, async (transaction) => {
+              const availabilityRef = doc(
+                firestore,
+                "settings",
+                "toppingAvailability",
+              );
+              const [control, availability] = await Promise.all([
+                transaction.get(controlRef),
+                transaction.get(availabilityRef),
+                ...catalogue.map((group) =>
+                  transaction.get(doc(firestore, "optionGroups", group.id)),
+                ),
+              ]);
+              const canonicalAvailability =
+                (availability.data()?.availability as
+                  | ToppingAvailability
+                  | undefined) ?? {};
+              assertCatalogueControlUnchanged(
+                baselineControlVersion,
+                control.exists(),
+                control.data(),
+              );
+              const currentProjection = buildPublicProjection(
+                currentProducts,
+                canonicalAvailability,
+                catalogue,
+              );
+              const prepared = prepareProductCatalogueSave({
+                product: normalized,
+                products: currentProducts,
+                catalogue,
+              });
+              const projection = buildPublicProjection(
+                prepared.products,
+                canonicalAvailability,
+                prepared.catalogue,
+              );
+              transaction.set(
+                doc(firestore, "products", normalized.id),
+                toFirestoreData(normalized),
+              );
+              prepared.catalogue.forEach((group) => {
+                const previous = catalogue.find(
+                  (entry) => entry.id === group.id,
+                );
+                if (!sameOptionGroup(previous, group))
+                  writePrivateOptionGroup(
+                    transaction,
+                    firestore,
+                    group,
+                    previous,
+                  );
+              });
+              writePublicProjectionChanges(
+                transaction,
+                firestore,
+                currentProjection,
+                projection,
+              );
+            });
+          })(),
+          AVAILABILITY_WRITE_TIMEOUT_MS,
+        ),
       );
-      const baselineControl = await getDoc(controlRef);
-      const baselineControlVersion = catalogueControlVersion(
-        baselineControl.exists(),
-        baselineControl.data(),
-      );
-      const [current, catalogue] = await Promise.all([
-        getDocs(query(collection(firestore, "products"), limit(100))),
-        readPrivateOptionGroups(firestore),
-      ]);
-      const currentProducts = current.docs.map((entry) =>
-        normalizeProduct(entry.data() as Product),
-      );
-      await runTransaction(firestore, async (transaction) => {
-        const availabilityRef = doc(
-          firestore,
-          "settings",
-          "toppingAvailability",
-        );
-        const [control, availability] = await Promise.all([
-          transaction.get(controlRef),
-          transaction.get(availabilityRef),
-          ...catalogue.map((group) =>
-            transaction.get(doc(firestore, "optionGroups", group.id)),
-          ),
-        ]);
-        const canonicalAvailability =
-          (availability.data()?.availability as
-            | ToppingAvailability
-            | undefined) ?? {};
-        assertCatalogueControlUnchanged(
-          baselineControlVersion,
-          control.exists(),
-          control.data(),
-        );
-        const currentProjection = buildPublicProjection(
-          currentProducts,
-          canonicalAvailability,
-          catalogue,
-        );
-        const prepared = prepareProductCatalogueSave({
-          product: normalized,
-          products: currentProducts,
-          catalogue,
-        });
-        const projection = buildPublicProjection(
-          prepared.products,
-          canonicalAvailability,
-          prepared.catalogue,
-        );
-        transaction.set(
-          doc(firestore, "products", normalized.id),
-          toFirestoreData(normalized),
-        );
-        prepared.catalogue.forEach((group) => {
-          const previous = catalogue.find((entry) => entry.id === group.id);
-          if (!sameOptionGroup(previous, group))
-            writePrivateOptionGroup(transaction, firestore, group, previous);
-        });
-        writePublicProjectionChanges(
-          transaction,
-          firestore,
-          currentProjection,
-          projection,
-        );
-      });
     } else {
       const prepared = prepareProductCatalogueSave({
         product: normalized,
@@ -669,66 +702,78 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const setToppingAvailability = async (id: string, available: boolean) => {
     if (db) {
       const firestore = db;
-      const controlRef = doc(
-        firestore,
-        "publicProjectionControl",
-        publicProjectionControlId,
+      return catalogueWriteQueueRef.current.enqueue(() =>
+        withTimeout(
+          (async () => {
+            const controlRef = doc(
+              firestore,
+              "publicProjectionControl",
+              publicProjectionControlId,
+            );
+            const privateRef = doc(
+              firestore,
+              "settings",
+              "toppingAvailability",
+            );
+            const baselineControl = await getDoc(controlRef);
+            const baselineControlVersion = catalogueControlVersion(
+              baselineControl.exists(),
+              baselineControl.data(),
+            );
+            const [currentProductsSnapshot, catalogue] = await Promise.all([
+              getDocs(query(collection(firestore, "products"), limit(100))),
+              readPrivateOptionGroups(firestore),
+            ]);
+            const currentProducts = currentProductsSnapshot.docs.map((entry) =>
+              normalizeProduct(entry.data() as Product),
+            );
+            await runTransaction(firestore, async (transaction) => {
+              const [control, current] = await Promise.all([
+                transaction.get(controlRef),
+                transaction.get(privateRef),
+              ]);
+              assertCatalogueControlUnchanged(
+                baselineControlVersion,
+                control.exists(),
+                control.data(),
+              );
+              const currentAvailability =
+                (current.data()?.availability as
+                  | ToppingAvailability
+                  | undefined) ?? {};
+              const next = {
+                ...currentAvailability,
+                [id]: available,
+              };
+              const currentProjection = buildPublicProjection(
+                currentProducts,
+                currentAvailability,
+                catalogue,
+              );
+              const projection = buildPublicProjection(
+                currentProducts,
+                next,
+                catalogue,
+              );
+              transaction.set(privateRef, {
+                availability: next,
+                updatedAt: new Date().toISOString(),
+              });
+              transaction.set(
+                doc(firestore, "publicSettings", "toppingAvailability"),
+                { availability: next },
+              );
+              writePublicProjectionChanges(
+                transaction,
+                firestore,
+                currentProjection,
+                projection,
+              );
+            });
+          })(),
+          AVAILABILITY_WRITE_TIMEOUT_MS,
+        ),
       );
-      const privateRef = doc(firestore, "settings", "toppingAvailability");
-      const baselineControl = await getDoc(controlRef);
-      const baselineControlVersion = catalogueControlVersion(
-        baselineControl.exists(),
-        baselineControl.data(),
-      );
-      const [currentProductsSnapshot, catalogue] = await Promise.all([
-        getDocs(query(collection(firestore, "products"), limit(100))),
-        readPrivateOptionGroups(firestore),
-      ]);
-      const currentProducts = currentProductsSnapshot.docs.map((entry) =>
-        normalizeProduct(entry.data() as Product),
-      );
-      await runTransaction(firestore, async (transaction) => {
-        const [control, current] = await Promise.all([
-          transaction.get(controlRef),
-          transaction.get(privateRef),
-        ]);
-        assertCatalogueControlUnchanged(
-          baselineControlVersion,
-          control.exists(),
-          control.data(),
-        );
-        const currentAvailability =
-          (current.data()?.availability as ToppingAvailability | undefined) ??
-          {};
-        const next = {
-          ...currentAvailability,
-          [id]: available,
-        };
-        const currentProjection = buildPublicProjection(
-          currentProducts,
-          currentAvailability,
-          catalogue,
-        );
-        const projection = buildPublicProjection(
-          currentProducts,
-          next,
-          catalogue,
-        );
-        transaction.set(privateRef, {
-          availability: next,
-          updatedAt: new Date().toISOString(),
-        });
-        transaction.set(
-          doc(firestore, "publicSettings", "toppingAvailability"),
-          { availability: next },
-        );
-        writePublicProjectionChanges(
-          transaction,
-          firestore,
-          currentProjection,
-          projection,
-        );
-      });
     } else setAvailability((current) => ({ ...current, [id]: available }));
   };
 
@@ -825,6 +870,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     products,
     optionGroups,
     catalogueError,
+    syncError,
     orders,
     customerRequests,
     toppingAvailability,
