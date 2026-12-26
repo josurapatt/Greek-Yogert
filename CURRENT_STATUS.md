@@ -6,7 +6,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 - Last verified: 2026-12-27 (Asia/Bangkok)
 - Repository: `josurapatt/Greek-Yogert`
-- Integrated branch: `main` (PR #35 `feat/poster-menu-sync-preview` prepared for promotion — verify actual live `HEAD` before starting new work)
+- Integrated branch: `main` (`ee2f3f42` — PR #35 & PR #37 promoted and live; Draft PR #38 `feat/promotional-discount-system` staged for UAT preview only)
 - Closed Draft PR #14: `feature/light-purple-ui-refresh` (`b36f8a8`) — **Closed** (superseded by PR #31)
 - Configurable Catalogue workstream: **Closed** (WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 complete / signed off; **WP-CC-04 dropped — won't do** per owner decision)
 
@@ -28,6 +28,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 ## Recently Completed
 
+- **Promotional Discount System (Draft PR #38 — `feat/promotional-discount-system`, UAT-only)**: Added pure pricing engine (`src/utils/discountPricing.ts`) with store-wide default & per-item/per-topping inheritance/opt-out/override, channel-specific rounding (`Math.ceil` for LINE MAN, `Math.round` for Grab & Walk-in/QR/OpenChat), `Asia/Bangkok` (UTC+7) schedule boundaries, seeded `channelPrices` fallback, strict form validation, immutable order & line-item discount snapshots (`originalUnitPrice`, `discountAmount`, `finalUnitPrice`, `appliedPromotion`, `originalSubtotal`, `promoDiscountTotal`), reporting/Excel snapshot integrity, sanitized `publicSettings/promotions` projection (`walkInQr` only), Customer QR strikethrough + promo pricing, Staff modals (`StorePromotionModal`, `PromotionOverrideModal`), staged `firestore.promotional-uat.rules` / `firebase.promotional-uat.json`, and UAT-only preview workflow (`.github/workflows/deploy-promotional-discount-uat-preview.yml`). `firestore.production.rules`, `firebase.json`, and Production remain untouched.
 - **Poster menu images & Production promotion workflow (PR #35 — `feat/poster-menu-sync-preview`)**: 13 cropped `400×400` WebP images, canonical + legacy alias lookup in `src/menuImages.ts`, dry-run-first `scripts/syncPosterCatalogue.mjs` with runtime `platformPricesPreserved` safety guard (Walk-in/QR updates + 3 missing Recommended Menu creates: `Oreo Greek`, `Biscoff Greek`, `Strawberry cream pie`; preserves LINE MAN & Grab prices including `Greek 250g. - Original` Grab `159`), guarded manual-only `.github/workflows/sync-production-poster-catalogue.yml` workflow, unit tests, and UAT preview (21 products on UAT). `CustomerOrderPage.tsx` and `firestore.production.rules` untouched.
 - **PR #36 (`d828281`, merged & live)**: Hardened iPadOS Safari availability toggle reliability (`.switch` touch target/CSS cascade, `experimentalAutoDetectLongPolling: true`, 15s timeout & `createSerialQueue`, per-ID pending `Set` + optimistic UI, sticky error toast, `GlobalPackagingAvailabilityToggle` error handling, `onSnapshot` `onError` callbacks; Hosting run `51983307762`).
 - **PR #34 (`c0415df`, merged & live)**: Widened `.availability-grid` and prevented text overlap inside `.availability-card` on iPad landscape (Hosting run `51947555290`).

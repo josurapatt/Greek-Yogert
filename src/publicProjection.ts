@@ -8,11 +8,17 @@ import {
   selectedOptionLabels,
   toPublicOptionGroup,
 } from "./optionCatalogue";
+import {
+  hasAnyPublicPromotion,
+  toPublicPromotionsProjection,
+} from "./utils/discountPricing";
 import type {
   OptionGroup,
   Product,
+  PromotionsSettings,
   PublicCustomerProduct,
   PublicOptionGroup,
+  PublicPromotionsProjection,
   ToppingAvailability,
 } from "./types";
 
@@ -78,6 +84,7 @@ export interface PublicProjection {
   menu: Record<string, PublicCustomerProduct>;
   optionGroups: Record<string, PublicOptionGroup>;
   availability: ToppingAvailability;
+  promotions: PublicPromotionsProjection;
   requestPolicy: PublicCustomerRequestPolicyV3;
   control: PublicProjectionControlV3;
   fingerprint: string;
@@ -98,6 +105,7 @@ export interface PublicProjectionWritePlan {
   menuIds: string[];
   optionGroupIds: string[];
   updatePolicyAndControl: boolean;
+  updatePromotions: boolean;
 }
 
 function stableStringify(value: unknown): string {
@@ -182,6 +190,7 @@ export function buildPublicProjection(
   products: Product[],
   availability: ToppingAvailability,
   optionGroups: OptionGroup[] = fallbackOptionGroups,
+  promotions?: PromotionsSettings,
 ): PublicProjection {
   const productIds = products.map((product) => product.id);
   if (productIds.some((id) => !id))
@@ -254,13 +263,23 @@ export function buildPublicProjection(
       ];
     }),
   );
-  const fingerprint = projectionFingerprint({
+  const publicPromotions = toPublicPromotionsProjection(
+    normalizedProducts,
+    promotions,
+  );
+  const fingerprintInput: Record<string, unknown> = {
     schemaVersion: publicProjectionSchemaVersion,
     menu,
     optionGroups: projectedOptionGroups,
     availability: canonicalAvailability,
     productLimits,
-  });
+  };
+  // Include promotions in the fingerprint only when any public promo exists
+  // so the baseline V3 fingerprint stays stable when no promotions are active.
+  if (hasAnyPublicPromotion(publicPromotions)) {
+    fingerprintInput.promotions = publicPromotions;
+  }
+  const fingerprint = projectionFingerprint(fingerprintInput);
   const requestPolicy: PublicCustomerRequestPolicyV3 = {
     schemaVersion: publicProjectionSchemaVersion,
     fingerprint,
@@ -270,6 +289,7 @@ export function buildPublicProjection(
     menu,
     optionGroups: projectedOptionGroups,
     availability: canonicalAvailability,
+    promotions: publicPromotions,
     fingerprint,
     requestPolicy,
   };
@@ -322,6 +342,7 @@ export function publicProjectionWritePlan(
     menuIds: [...diff.create, ...diff.update],
     optionGroupIds: [...diff.groupsCreate, ...diff.groupsUpdate],
     updatePolicyAndControl: current.fingerprint !== next.fingerprint,
+    updatePromotions: !samePublicValue(current.promotions, next.promotions),
   };
 }
 

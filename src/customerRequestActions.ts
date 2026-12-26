@@ -32,6 +32,7 @@ import {
   optionGroupIdsForProducts,
   readPrivateOptionGroupsInTransaction,
 } from "./optionCatalogueRepository";
+import { normalizePromotionsSettings } from "./utils/discountPricing";
 import type {
   CustomerOrderRequest,
   Product,
@@ -78,10 +79,12 @@ export async function confirmCustomerRequestTransaction(
         doc(firestore, "products", id),
       );
       const availabilityRef = doc(firestore, "settings", "toppingAvailability");
-      const [counter, availabilitySnapshot, ...productSnapshots] =
+      const promotionsRef = doc(firestore, "settings", "promotions");
+      const [counter, availabilitySnapshot, promotionsSnapshot, ...productSnapshots] =
         await Promise.all([
           transaction.get(counterRef),
           transaction.get(availabilityRef),
+          transaction.get(promotionsRef),
           ...productRefs.map((ref) => transaction.get(ref)),
         ]);
       const privateProducts = productSnapshots.map((snapshot, index) => {
@@ -98,6 +101,9 @@ export async function confirmCustomerRequestTransaction(
         (availabilitySnapshot.data()?.availability as
           | ToppingAvailability
           | undefined) ?? {};
+      const promotions = promotionsSnapshot.exists()
+        ? normalizePromotionsSettings(promotionsSnapshot.data())
+        : undefined;
       const privateOptionGroups = await readPrivateOptionGroupsInTransaction(
         firestore,
         transaction,
@@ -109,6 +115,7 @@ export async function confirmCustomerRequestTransaction(
         privateProducts,
         availability,
         privateOptionGroups,
+        promotions,
       );
       const result = confirmCustomerRequest(
         current,

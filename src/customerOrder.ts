@@ -21,6 +21,7 @@ import type {
   OptionGroup,
   PublicCustomerProduct,
   Product,
+  PromotionsSettings,
   ShopOrder,
   StaffPaymentMethod,
   ToppingAvailability,
@@ -166,6 +167,32 @@ export function customerPublicProductToProduct(
   };
 }
 
+export function toCustomerRequestItem(item: CartItem): CartItem {
+  const {
+    baseOriginalPrice: _baseOriginalPrice,
+    baseDiscountAmount: _baseDiscountAmount,
+    toppingDiscountAmount: _toppingDiscountAmount,
+    originalUnitPrice,
+    discountAmount,
+    finalUnitPrice,
+    appliedPromotion,
+    ...rest
+  } = item;
+  void _baseOriginalPrice;
+  void _baseDiscountAmount;
+  void _toppingDiscountAmount;
+  if (typeof discountAmount === "number" && discountAmount > 0) {
+    return {
+      ...rest,
+      originalUnitPrice,
+      discountAmount,
+      finalUnitPrice,
+      appliedPromotion,
+    };
+  }
+  return rest;
+}
+
 export function createCustomerRequest(
   id: string,
   ownerUid: string,
@@ -175,6 +202,7 @@ export function createCustomerRequest(
   input: { customerName?: string; customerNote?: string } = {},
   now = new Date().toISOString(),
   optionGroups?: OptionGroup[],
+  promotions?: PromotionsSettings,
 ): CustomerOrderRequest {
   if (!ownerUid) throw new Error("ไม่พบตัวตนลูกค้า");
   const prepared = prepareOrderItems(
@@ -185,7 +213,9 @@ export function createCustomerRequest(
     availability,
     optionGroups,
     "customerQr",
-  );
+    promotions,
+    now,
+  ).map(toCustomerRequestItem);
   if (!prepared.length) throw new Error("ตะกร้าว่าง");
   const totals = orderTotals(prepared);
   const request: CustomerOrderRequest = {

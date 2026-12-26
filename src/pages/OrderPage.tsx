@@ -19,6 +19,10 @@ import {
   orderChannels,
   orderSurchargeChannel,
 } from "../lib";
+import {
+  formatPromotionBadge,
+  resolveProductPromotion,
+} from "../utils/discountPricing";
 import { useCart, useData } from "../store";
 import type { OrderChannel, Product } from "../types";
 
@@ -33,8 +37,13 @@ const channelDetails: Record<
 };
 
 export default function OrderPage() {
-  const { products, optionGroups, catalogueError, toppingAvailability } =
-    useData();
+  const {
+    products,
+    optionGroups,
+    promotions,
+    catalogueError,
+    toppingAvailability,
+  } = useData();
   const { items, add, channel, changeChannel, editingOrder } = useCart();
   const [selected, setSelected] = useState<Product | null>(null);
   const active = products.filter((product) => product.active);
@@ -50,7 +59,13 @@ export default function OrderPage() {
       )
     )
       return;
-    changeChannel(next, products, toppingAvailability, optionGroups);
+    changeChannel(
+      next,
+      products,
+      toppingAvailability,
+      optionGroups,
+      promotions,
+    );
   };
 
   if (!channel)
@@ -128,32 +143,49 @@ export default function OrderPage() {
         </p>
       )}
       <section className="product-grid">
-        {active.map((product, index) => (
-          <button
-            className={`product-card product-${index % 5}`}
-            key={product.id}
-            onClick={() => setSelected(product)}
-          >
-            <ProductImage product={product} emojiClassName="product-emoji" />
-            <div>
-              <h2>{product.name}</h2>
-              <p>{product.description.slice(0, 2).join(" • ")}</p>
-              <strong>{money(getProductPrice(product, channel))}</strong>
-              {product.optionMode === "toppings" && (
-                <small>เลือก {product.includedToppings} ท็อปปิ้ง</small>
-              )}
-              {product.optionMode === "granola" && (
-                <small>เลือกรสกราโนล่า</small>
-              )}
-            </div>
-          </button>
-        ))}
+        {active.map((product, index) => {
+          const promo = resolveProductPromotion(product, channel, promotions);
+          const badge = formatPromotionBadge(promo.appliedPromotion);
+          return (
+            <button
+              className={`product-card product-${index % 5}`}
+              key={product.id}
+              onClick={() => setSelected(product)}
+            >
+              <ProductImage product={product} emojiClassName="product-emoji" />
+              <div>
+                <h2>{product.name}</h2>
+                <p>{product.description.slice(0, 2).join(" • ")}</p>
+                {promo.discountAmount > 0 ? (
+                  <div className="price-promo-group">
+                    <s className="price-original">
+                      {money(promo.originalPrice)}
+                    </s>
+                    <strong className="price-discounted">
+                      {money(promo.finalPrice)}
+                    </strong>
+                    {badge && <span className="promo-badge">{badge}</span>}
+                  </div>
+                ) : (
+                  <strong>{money(getProductPrice(product, channel))}</strong>
+                )}
+                {product.optionMode === "toppings" && (
+                  <small>เลือก {product.includedToppings} ท็อปปิ้ง</small>
+                )}
+                {product.optionMode === "granola" && (
+                  <small>เลือกรสกราโนล่า</small>
+                )}
+              </div>
+            </button>
+          );
+        })}
       </section>
       {!active.length && <div className="empty">ยังไม่มีสินค้าที่เปิดขาย</div>}
       {selected && (
         <ProductModal
           product={selected}
           optionGroups={optionGroups}
+          promotions={promotions}
           channel={channel}
           surchargeChannel={orderSurchargeChannel(editingOrder, channel)}
           availability={toppingAvailability}

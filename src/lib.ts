@@ -6,7 +6,14 @@ import {
   selectedChoicesByEffectiveGroup,
   validateCatalogueSelection,
 } from "./optionCatalogue";
+import {
+  getEffectiveBasePrice,
+  resolveChoicePromotion,
+  resolveProductPromotion,
+  toPromotionChannel,
+} from "./utils/discountPricing";
 import type {
+  AppliedPromotionSnapshot,
   CartItem,
   ChannelGroup,
   ChannelToppingRules,
@@ -18,6 +25,7 @@ import type {
   PaymentMethod,
   PriceBreakdown,
   Product,
+  PromotionsSettings,
   ShopOrder,
   Topping,
   ToppingAvailability,
@@ -258,21 +266,7 @@ export function getProductPrice(
   product: Product,
   channel: OrderChannel,
 ): number {
-  if (channel === "หน้าร้าน")
-    return product.channelPrices?.[channel] ?? product.price;
-  if (channel === "Openchat")
-    return (
-      product.channelPrices?.Openchat ??
-      product.channelPrices?.["หน้าร้าน"] ??
-      product.price
-    );
-  if (channel === "Grab")
-    return (
-      product.channelPrices?.Grab ??
-      product.channelPrices?.Lineman ??
-      product.price
-    );
-  return product.channelPrices?.Lineman ?? product.price;
+  return getEffectiveBasePrice(product, channel);
 }
 
 export function getChannelRules(
@@ -299,6 +293,158 @@ export function getChannelRules(
   };
 }
 
+export interface DiscountedPriceBreakdownResult {
+  breakdown: PriceBreakdown;
+  originalBreakdown: PriceBreakdown;
+  baseDiscountAmount: number;
+  toppingDiscountAmount: number;
+  discountAmount: number;
+  appliedPromotion: AppliedPromotionSnapshot;
+}
+
+export function calculateDiscountedPriceBreakdown(
+  product: Product,
+  selectedIds: string[],
+  available: Topping[],
+  channel: OrderChannel,
+  optionGroups?: OptionGroup[],
+  choiceSurchargeChannel: ChoiceSurchargeChannel = channel,
+  promotions?: PromotionsSettings,
+  now: Date | string | number = new Date(),
+): DiscountedPriceBreakdownResult {
+  const baseResolution = resolveProductPromotion(
+    product,
+    channel,
+    promotions,
+    now,
+  );
+  const originalBasePrice = baseResolution.originalPrice;
+  const discountedBasePrice = baseResolution.finalPrice;
+  const baseDiscountAmount = baseResolution.discountAmount;
+  let originalPremiumIncludedSurcharge = 0;
+  let discountedPremiumIncludedSurcharge = 0;
+  let originalExtraToppingCharges = 0;
+  let discountedExtraToppingCharges = 0;
+  let firstChoicePromotion: AppliedPromotionSnapshot | undefined;
+
+  const trackChoiceDiscount = (
+    choiceId: string,
+    charge: number,
+  ): number => {
+    if (charge <= 0) return 0;
+    const resolved = resolveChoicePromotion(
+      choiceId,
+      charge,
+      channel,
+      promotions,
+      now,
+    );
+    if (
+      !firstChoicePromotion &&
+      resolved.appliedPromotion.source !== "none"
+    ) {
+      firstChoicePromotion = resolved.appliedPromotion;
+    }
+    return resolved.finalPrice;
+  };
+
+  if (optionGroups) {
+    const rules = getChannelRules(product, channel);
+    selectedChoicesByEffectiveGroup(product, selectedIds, optionGroups).forEach(
+      ({ group, choices }) => {
+        if (group.pricingMode === "choice-surcharge") {
+          choices.forEach((choice) => {
+            const charge = getChoiceSurcharge(choice, choiceSurchargeChannel);
+            originalExtraToppingCharges += charge;
+            discountedExtraToppingCharges += trackChoiceDiscount(
+              choice.id,
+              charge,
+            );
+          });
+          return;
+        }
+        choices.forEach((choice, index) => {
+          const premium = choice.classification === "premium";
+          if (index < group.minSelections) {
+            const charge = premium ? rules.premiumIncludedSurcharge : 0;
+            originalPremiumIncludedSurcharge += charge;
+            discountedPremiumIncludedSurcharge += trackChoiceDiscount(
+              choice.id,
+              charge,
+            );
+          } else if (rules.allowedExtraToppingIds.includes(choice.id)) {
+            const charge = premium
+              ? rules.extraPremiumPrice
+              : rules.extraNormalPrice;
+            originalExtraToppingCharges += charge;
+            discountedExtraToppingCharges += trackChoiceDiscount(
+              choice.id,
+              charge,
+            );
+          }
+        });
+      },
+    );
+  } else if (product.optionMode === "toppings") {
+    const rules = getChannelRules(product, channel);
+    selectedIds.forEach((id, index) => {
+      const topping = available.find((entry) => entry.id === id);
+      if (!topping) return;
+      const premium = product.premiumToppingIds
+        ? product.premiumToppingIds.includes(id)
+        : topping.premium;
+      if (index < product.includedToppings) {
+        const charge = premium ? rules.premiumIncludedSurcharge : 0;
+        originalPremiumIncludedSurcharge += charge;
+        discountedPremiumIncludedSurcharge += trackChoiceDiscount(id, charge);
+      } else if (rules.allowedExtraToppingIds.includes(id)) {
+        const charge = premium
+          ? rules.extraPremiumPrice
+          : rules.extraNormalPrice;
+        originalExtraToppingCharges += charge;
+        discountedExtraToppingCharges += trackChoiceDiscount(id, charge);
+      }
+    });
+  }
+
+  const originalBreakdown: PriceBreakdown = {
+    basePrice: originalBasePrice,
+    premiumIncludedSurcharge: originalPremiumIncludedSurcharge,
+    extraToppingCharges: originalExtraToppingCharges,
+    unitPrice:
+      originalBasePrice +
+      originalPremiumIncludedSurcharge +
+      originalExtraToppingCharges,
+  };
+  const breakdown: PriceBreakdown = {
+    basePrice: discountedBasePrice,
+    premiumIncludedSurcharge: discountedPremiumIncludedSurcharge,
+    extraToppingCharges: discountedExtraToppingCharges,
+    unitPrice:
+      discountedBasePrice +
+      discountedPremiumIncludedSurcharge +
+      discountedExtraToppingCharges,
+  };
+  const toppingDiscountAmount =
+    originalPremiumIncludedSurcharge -
+    discountedPremiumIncludedSurcharge +
+    (originalExtraToppingCharges - discountedExtraToppingCharges);
+  const discountAmount = originalBreakdown.unitPrice - breakdown.unitPrice;
+  const appliedPromotion =
+    baseResolution.appliedPromotion.source !== "none"
+      ? baseResolution.appliedPromotion
+      : (firstChoicePromotion ?? baseResolution.appliedPromotion);
+
+  return {
+    breakdown,
+    originalBreakdown,
+    baseDiscountAmount,
+    toppingDiscountAmount,
+    discountAmount,
+    appliedPromotion,
+  };
+}
+
 export function calculatePriceBreakdown(
   product: Product,
   selectedIds: string[],
@@ -306,71 +452,19 @@ export function calculatePriceBreakdown(
   channel: OrderChannel,
   optionGroups?: OptionGroup[],
   choiceSurchargeChannel: ChoiceSurchargeChannel = channel,
+  promotions?: PromotionsSettings,
+  now?: Date | string | number,
 ): PriceBreakdown {
-  const basePrice = getProductPrice(product, channel);
-  if (optionGroups) {
-    const rules = getChannelRules(product, channel);
-    let premiumIncludedSurcharge = 0;
-    let extraToppingCharges = 0;
-    selectedChoicesByEffectiveGroup(product, selectedIds, optionGroups).forEach(
-      ({ group, choices }) => {
-        if (group.pricingMode === "choice-surcharge") {
-          extraToppingCharges += choices.reduce(
-            (sum, choice) =>
-              sum + getChoiceSurcharge(choice, choiceSurchargeChannel),
-            0,
-          );
-          return;
-        }
-        choices.forEach((choice, index) => {
-          const premium = choice.classification === "premium";
-          if (index < group.minSelections)
-            premiumIncludedSurcharge += premium
-              ? rules.premiumIncludedSurcharge
-              : 0;
-          else if (rules.allowedExtraToppingIds.includes(choice.id))
-            extraToppingCharges += premium
-              ? rules.extraPremiumPrice
-              : rules.extraNormalPrice;
-        });
-      },
-    );
-    return {
-      basePrice,
-      premiumIncludedSurcharge,
-      extraToppingCharges,
-      unitPrice: basePrice + premiumIncludedSurcharge + extraToppingCharges,
-    };
-  }
-  if (product.optionMode !== "toppings")
-    return {
-      basePrice,
-      premiumIncludedSurcharge: 0,
-      extraToppingCharges: 0,
-      unitPrice: basePrice,
-    };
-  const rules = getChannelRules(product, channel);
-  let premiumIncludedSurcharge = 0;
-  let extraToppingCharges = 0;
-  selectedIds.forEach((id, index) => {
-    const topping = available.find((entry) => entry.id === id);
-    if (!topping) return;
-    const premium = product.premiumToppingIds
-      ? product.premiumToppingIds.includes(id)
-      : topping.premium;
-    if (index < product.includedToppings)
-      premiumIncludedSurcharge += premium ? rules.premiumIncludedSurcharge : 0;
-    else if (rules.allowedExtraToppingIds.includes(id))
-      extraToppingCharges += premium
-        ? rules.extraPremiumPrice
-        : rules.extraNormalPrice;
-  });
-  return {
-    basePrice,
-    premiumIncludedSurcharge,
-    extraToppingCharges,
-    unitPrice: basePrice + premiumIncludedSurcharge + extraToppingCharges,
-  };
+  return calculateDiscountedPriceBreakdown(
+    product,
+    selectedIds,
+    available,
+    channel,
+    optionGroups,
+    choiceSurchargeChannel,
+    promotions,
+    now,
+  ).breakdown;
 }
 
 export function calculateUnitPrice(
@@ -380,6 +474,8 @@ export function calculateUnitPrice(
   channel: OrderChannel = "หน้าร้าน",
   optionGroups?: OptionGroup[],
   choiceSurchargeChannel: ChoiceSurchargeChannel = channel,
+  promotions?: PromotionsSettings,
+  now?: Date | string | number,
 ): number {
   return calculatePriceBreakdown(
     product,
@@ -388,6 +484,8 @@ export function calculateUnitPrice(
     channel,
     optionGroups,
     choiceSurchargeChannel,
+    promotions,
+    now,
   ).unitPrice;
 }
 
@@ -456,19 +554,23 @@ export function priceCartItem(
   availability: ToppingAvailability = {},
   optionGroups?: OptionGroup[],
   choiceSurchargeChannel: ChoiceSurchargeChannel = channel,
+  promotions?: PromotionsSettings,
+  now?: Date | string | number,
 ): CartItem {
   const packaging = normalizeToppingPackaging(item.toppingPackaging);
   const packagingSurcharge = packagingSurchargePerUnit(channel, packaging);
-  let priceBreakdown: PriceBreakdown;
+  let discounted: DiscountedPriceBreakdownResult;
   let validationError: string | null;
   try {
-    priceBreakdown = calculatePriceBreakdown(
+    discounted = calculateDiscountedPriceBreakdown(
       product,
       item.selectedOptionIds,
       available,
       channel,
       optionGroups,
       choiceSurchargeChannel,
+      promotions,
+      now,
     );
     const packagingValueError = isValidToppingPackaging(item.toppingPackaging)
       ? null
@@ -517,20 +619,38 @@ export function priceCartItem(
       validationError: cataloguePricingUnavailableError,
     };
   }
-  const unitPrice = priceBreakdown.unitPrice + packagingSurcharge;
+  const priceBreakdown = discounted.breakdown;
+  const originalUnitPrice =
+    discounted.originalBreakdown.unitPrice + packagingSurcharge;
+  const finalUnitPrice = priceBreakdown.unitPrice + packagingSurcharge;
+  const discountAmount = originalUnitPrice - finalUnitPrice;
   const priced: CartItem = {
     ...item,
     productName: product.name,
     basePrice: priceBreakdown.basePrice,
     selectedChannel: channel,
     priceBreakdown,
-    unitPrice,
+    unitPrice: finalUnitPrice,
     toppingPackaging: packaging,
     toppingPackagingLabel: toppingPackagingLabels[packaging],
     packagingSurchargePerUnit: packagingSurcharge,
     packagingSurchargeTotal: packagingSurcharge * item.quantity,
-    lineTotal: unitPrice * item.quantity,
+    lineTotal: finalUnitPrice * item.quantity,
   };
+  if (discountAmount > 0) {
+    priced.originalUnitPrice = originalUnitPrice;
+    priced.discountAmount = discountAmount;
+    priced.finalUnitPrice = finalUnitPrice;
+    priced.appliedPromotion = discounted.appliedPromotion;
+  } else {
+    delete priced.originalUnitPrice;
+    delete priced.discountAmount;
+    delete priced.finalUnitPrice;
+    delete priced.appliedPromotion;
+  }
+  delete priced.baseOriginalPrice;
+  delete priced.baseDiscountAmount;
+  delete priced.toppingDiscountAmount;
   if (validationError) priced.validationError = validationError;
   else delete priced.validationError;
   return priced;
@@ -566,6 +686,8 @@ export function repriceCartItems(
   availability: ToppingAvailability = {},
   optionGroups?: OptionGroup[],
   choiceSurchargeChannel: ChoiceSurchargeChannel = channel,
+  promotions?: PromotionsSettings,
+  now?: Date | string | number,
 ): CartItem[] {
   return items.map((item) => {
     const product = products.find((entry) => entry.id === item.productId);
@@ -578,6 +700,8 @@ export function repriceCartItems(
           availability,
           optionGroups,
           choiceSurchargeChannel,
+          promotions,
+          now,
         )
       : {
           ...item,
@@ -595,6 +719,8 @@ export function prepareOrderItems(
   availability: ToppingAvailability = {},
   optionGroups?: OptionGroup[],
   choiceSurchargeChannel: ChoiceSurchargeChannel = channel,
+  promotions?: PromotionsSettings,
+  now?: Date | string | number,
 ): CartItem[] {
   const priced = repriceCartItems(
     items,
@@ -604,6 +730,8 @@ export function prepareOrderItems(
     availability,
     optionGroups,
     choiceSurchargeChannel,
+    promotions,
+    now,
   );
   const invalid = priced.find((item) => item.validationError);
   if (invalid)
@@ -662,7 +790,24 @@ export function createOrder(
     const packagingSurcharge =
       item.packagingSurchargePerUnit ??
       packagingSurchargePerUnit(draft.channel, packaging);
-    const snapshot = {
+    const finalUnitPrice = item.unitPrice;
+    const matchesPromoSnapshot =
+      item.finalUnitPrice === item.unitPrice &&
+      item.originalUnitPrice !== undefined &&
+      item.appliedPromotion !== undefined;
+    const originalUnitPrice = matchesPromoSnapshot
+      ? (item.originalUnitPrice as number)
+      : finalUnitPrice;
+    const discountAmount = originalUnitPrice - finalUnitPrice;
+    const appliedPromotion: AppliedPromotionSnapshot = matchesPromoSnapshot
+      ? (item.appliedPromotion as AppliedPromotionSnapshot)
+      : {
+          source: "none",
+          type: null,
+          value: 0,
+          channel: toPromotionChannel(item.selectedChannel ?? draft.channel),
+        };
+    const snapshot: CartItem = {
       ...item,
       selectedChannel: item.selectedChannel ?? draft.channel,
       toppingPackaging: packaging,
@@ -670,13 +815,25 @@ export function createOrder(
         item.toppingPackagingLabel ?? toppingPackagingLabels[packaging],
       packagingSurchargePerUnit: packagingSurcharge,
       packagingSurchargeTotal: packagingSurcharge * item.quantity,
-      lineTotal: item.unitPrice * item.quantity,
+      lineTotal: finalUnitPrice * item.quantity,
+      originalUnitPrice,
+      discountAmount,
+      finalUnitPrice,
+      appliedPromotion,
     };
     delete snapshot.validationError;
     if (snapshot.priceBreakdown === undefined) delete snapshot.priceBreakdown;
     return snapshot;
   });
   const totals = orderTotals(items, draft.discount);
+  const originalSubtotal = items.reduce(
+    (sum, item) => sum + (item.originalUnitPrice ?? item.unitPrice) * item.quantity,
+    0,
+  );
+  const promoDiscountTotal = items.reduce(
+    (sum, item) => sum + (item.discountAmount ?? 0) * item.quantity,
+    0,
+  );
   const order: ShopOrder = {
     id,
     queueNumber,
@@ -687,6 +844,8 @@ export function createOrder(
     status: "pending",
     items,
     ...totals,
+    originalSubtotal,
+    promoDiscountTotal,
     createdAt: now,
     updatedAt: now,
   };

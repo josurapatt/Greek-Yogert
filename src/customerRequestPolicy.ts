@@ -17,7 +17,7 @@ export const customerRequestLimits = {
   maxRequestTotal: 5_000,
 } as const;
 
-const itemKeys = [
+const requiredItemKeys = [
   "id",
   "productId",
   "productName",
@@ -34,6 +34,14 @@ const itemKeys = [
   "packagingSurchargePerUnit",
   "packagingSurchargeTotal",
 ] as const;
+const optionalPromoItemKeys = [
+  "originalUnitPrice",
+  "discountAmount",
+  "finalUnitPrice",
+  "appliedPromotion",
+] as const;
+const itemKeys = [...requiredItemKeys, ...optionalPromoItemKeys] as const;
+const appliedPromotionKeys = ["source", "type", "value", "channel"] as const;
 const priceBreakdownKeys = [
   "basePrice",
   "premiumIncludedSurcharge",
@@ -201,7 +209,7 @@ export function assertCustomerRequestPolicy(
   let subtotal = 0;
   request.items.forEach((item, index) => {
     if (!isRecord(item)) fail(`สินค้าแถวที่ ${index + 1} ไม่ถูกต้อง`);
-    if (!hasOnlyKeys(item, itemKeys) || !hasAllKeys(item, itemKeys))
+    if (!hasOnlyKeys(item, itemKeys) || !hasAllKeys(item, requiredItemKeys))
       fail(`สินค้าแถวที่ ${index + 1} มีข้อมูลที่ไม่รองรับหรือข้อมูลไม่ครบ`);
     assertString(item.id, "รหัสรายการ", 128);
     assertString(item.productId, "รหัสสินค้า", 128);
@@ -280,6 +288,51 @@ export function assertCustomerRequestPolicy(
       item.priceBreakdown.unitPrice + packagingSurchargePerUnit
     )
       fail("ราคาต่อหน่วยไม่ตรงกับรายละเอียดราคา");
+    const hasPromoSnapshot = optionalPromoItemKeys.some((key) =>
+      Object.hasOwn(item, key),
+    );
+    if (hasPromoSnapshot) {
+      if (!hasAllKeys(item, optionalPromoItemKeys))
+        fail("ข้อมูลส่วนลดโปรโมชั่นในรายการไม่ครบ");
+      assertMoney(item.originalUnitPrice, "ราคาปกติต่อหน่วย");
+      assertMoney(item.discountAmount, "ส่วนลดต่อหน่วย");
+      assertMoney(item.finalUnitPrice, "ราคาสุทธิต่อหน่วย");
+      if (item.finalUnitPrice !== item.unitPrice)
+        fail("ราคาสุทธิต่อหน่วยไม่ตรงกับราคาต่อหน่วย");
+      if (
+        (item.originalUnitPrice as number) - (item.discountAmount as number) !==
+        item.finalUnitPrice
+      )
+        fail("การคำนวณส่วนลดโปรโมชั่นไม่ถูกต้อง");
+      if (!isRecord(item.appliedPromotion))
+        fail("ข้อมูลโปรโมชั่นที่ใช้ไม่ถูกต้อง");
+      if (
+        !hasOnlyKeys(item.appliedPromotion, appliedPromotionKeys) ||
+        !hasAllKeys(item.appliedPromotion, appliedPromotionKeys)
+      )
+        fail("ข้อมูลโปรโมชั่นที่ใช้มีฟิลด์ไม่รองรับหรือไม่ครบ");
+      if (
+        item.appliedPromotion.source !== "store_default" &&
+        item.appliedPromotion.source !== "item_override" &&
+        item.appliedPromotion.source !== "none"
+      )
+        fail("แหล่งโปรโมชั่นไม่ถูกต้อง");
+      if (
+        item.appliedPromotion.type !== "fixed_baht" &&
+        item.appliedPromotion.type !== "percent" &&
+        item.appliedPromotion.type !== null
+      )
+        fail("ประเภทโปรโมชั่นไม่ถูกต้อง");
+      if (
+        typeof item.appliedPromotion.value !== "number" ||
+        !Number.isFinite(item.appliedPromotion.value) ||
+        item.appliedPromotion.value < 0 ||
+        item.appliedPromotion.value > customerRequestLimits.maxRequestTotal
+      )
+        fail("มูลค่าโปรโมชั่นไม่ถูกต้อง");
+      if (item.appliedPromotion.channel !== "walkInQr")
+        fail("ช่องทางโปรโมชั่นไม่ถูกต้อง");
+    }
     subtotal += item.lineTotal;
   });
   if (units > customerRequestLimits.maxTotalUnits)

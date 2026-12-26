@@ -1,4 +1,4 @@
-import { Copy, Plus, Save } from "lucide-react";
+import { Copy, Plus, Save, Tag } from "lucide-react";
 import { useState } from "react";
 import "../catalogue.css";
 import GlobalPackagingAvailabilityToggle from "../components/GlobalPackagingAvailabilityToggle";
@@ -6,6 +6,8 @@ import OptionGroupManager from "../components/OptionGroupManager";
 import ProductImage from "../components/ProductImage";
 import ProductImageUploadField from "../components/ProductImageUploadField";
 import ProductOptionAssignmentsField from "../components/ProductOptionAssignmentsField";
+import PromotionOverrideModal from "../components/PromotionOverrideModal";
+import StorePromotionModal from "../components/StorePromotionModal";
 import { catalogueAdminErrorMessage } from "../catalogueAdmin";
 import { normalizeProduct, toppings } from "../data";
 import { useShowLegacyFields } from "../devMode";
@@ -20,6 +22,16 @@ import {
   AVAILABILITY_WRITE_TIMEOUT_MS,
   withTimeout,
 } from "../utils/asyncQueue";
+import {
+  createDefaultCustomOverride,
+  DEFAULT_PROMOTIONS_SETTINGS,
+  formatChannelRuleSummary,
+  formatPromotionBadge,
+  formatScheduleSummary,
+  isScheduleActive,
+  resolveProductPromotion,
+  validateProductPromotion,
+} from "../utils/discountPricing";
 import type {
   ChannelGroup,
   ChannelToppingRules,
@@ -84,11 +96,14 @@ export default function ProductsPage() {
   const {
     products: storedProducts,
     optionGroups: storedOptionGroups,
+    promotions: storedPromotions,
     toppingAvailability,
     syncError = "",
     saveProduct,
+    savePromotions,
     setToppingAvailability,
   } = useData();
+  const promotions = storedPromotions ?? DEFAULT_PROMOTIONS_SETTINGS;
   const showLegacyFields = useShowLegacyFields();
   const products = [...storedProducts].sort((a, b) =>
     a.name.localeCompare(b.name),
@@ -128,6 +143,8 @@ export default function ProductsPage() {
     Record<string, boolean>
   >({});
   const [choiceError, setChoiceError] = useState("");
+  const [storePromoOpen, setStorePromoOpen] = useState(false);
+  const [itemPromoModalOpen, setItemPromoModalOpen] = useState(false);
 
   const change = <K extends keyof Product>(key: K, value: Product[K]) =>
     setEditing((product) => (product ? { ...product, [key]: value } : product));
@@ -165,6 +182,11 @@ export default function ProductsPage() {
 
   const save = async () => {
     if (!editing?.name.trim() || editing.price < 0) return;
+    const promoErrors = validateProductPromotion(editing.promotion, editing);
+    if (promoErrors.length > 0) {
+      setSaveError(promoErrors.join(" • "));
+      return;
+    }
     try {
       setSaving(true);
       setSaveError("");
@@ -172,6 +194,7 @@ export default function ProductsPage() {
       await saveProduct(editing);
       setSaved(editing.id);
       setEditing(null);
+      setItemPromoModalOpen(false);
       setTimeout(() => setSaved(""), 1800);
     } catch (cause) {
       setSaveError(
@@ -473,11 +496,76 @@ export default function ProductsPage() {
 
       {activeTab === "products" && (
         <section role="tabpanel">
+          {(() => {
+            const storePromo = promotions.storePromotion;
+            const storeScheduleActive = isScheduleActive(storePromo.schedule);
+            const isStoreLive = storePromo.enabled && storeScheduleActive;
+            return (
+              <article
+                className={`store-promo-banner ${isStoreLive ? "active" : ""}`}
+              >
+                <div className="store-promo-banner-info">
+                  <div className="store-promo-banner-title">
+                    <Tag />
+                    <h2>โปรโมชั่นเริ่มต้นทั้งร้าน</h2>
+                    <span
+                      className={`status ${isStoreLive ? "completed" : "cancelled"}`}
+                    >
+                      {isStoreLive
+                        ? "กำลังลดราคา"
+                        : storePromo.enabled
+                          ? "นอกช่วงวันที่"
+                          : "ปิดอยู่"}
+                    </span>
+                  </div>
+                  <p>
+                    {storePromo.enabled ? (
+                      <>
+                        หน้าร้าน/QR:{" "}
+                        {formatChannelRuleSummary(storePromo.channels.walkInQr)}{" "}
+                        • LINE MAN:{" "}
+                        {formatChannelRuleSummary(storePromo.channels.lineman)} •
+                        Grab:{" "}
+                        {formatChannelRuleSummary(storePromo.channels.grab)} •{" "}
+                        {formatScheduleSummary(storePromo.schedule)}
+                        {storePromo.applyToToppings
+                          ? " • รวมท็อปปิ้ง"
+                          : " • เฉพาะเมนูหลัก"}
+                      </>
+                    ) : (
+                      "ยังไม่ได้เปิดใช้โปรโมชั่นทั้งร้าน กดตั้งค่าเพื่อกำหนดส่วนลดรายช่องทางหรือช่วงวันที่"
+                    )}
+                  </p>
+                </div>
+                <button
+                  className="secondary"
+                  type="button"
+                  onClick={() => setStorePromoOpen(true)}
+                >
+                  ตั้งค่าโปรโมชั่นทั้งร้าน
+                </button>
+              </article>
+            );
+          })()}
           <div className="manage-grid">
             {products.map((product) => {
               const isActive =
                 optimisticProductActive[product.id] ?? product.active;
               const isPending = pendingProductIds.has(product.id);
+              const walkInPromo = resolveProductPromotion(
+                product,
+                "หน้าร้าน",
+                promotions,
+              );
+              const walkInBadge = formatPromotionBadge(
+                walkInPromo.appliedPromotion,
+              );
+              const optedOut =
+                product.promotion?.inheritStoreDiscount === false &&
+                product.promotion?.overrideMode !== "custom";
+              const hasCustomOverride =
+                product.promotion?.inheritStoreDiscount === false &&
+                product.promotion?.overrideMode === "custom";
               return (
                 <article
                   className={`manage-card ${!isActive ? "disabled" : ""}`}
@@ -495,9 +583,29 @@ export default function ProductsPage() {
                       LINE MAN {money(getProductPrice(product, "Lineman"))} •
                       Grab {money(getProductPrice(product, "Grab"))}
                     </p>
-                    <strong>
-                      {productOptionSummary(product, optionGroups)}
-                    </strong>
+                    <div className="manage-card-meta">
+                      <strong>
+                        {productOptionSummary(product, optionGroups)}
+                      </strong>
+                      {walkInBadge && (
+                        <span className="promo-pill">
+                          {walkInPromo.appliedPromotion.source ===
+                          "item_override"
+                            ? `เฉพาะเมนู ${walkInBadge}`
+                            : `ลด ${walkInBadge.replace("-", "")}`}
+                        </span>
+                      )}
+                      {optedOut && (
+                        <span className="promo-pill muted-pill">
+                          ไม่ร่วมโปร
+                        </span>
+                      )}
+                      {!walkInBadge && hasCustomOverride && (
+                        <span className="promo-pill muted-pill">
+                          ตั้งค่าโปรเฉพาะเมนู
+                        </span>
+                      )}
+                    </div>
                     {saved === product.id && (
                       <small className="saved">บันทึกแล้ว</small>
                     )}
@@ -745,6 +853,105 @@ export default function ProductsPage() {
                       }
                     />
                   </label>
+                  <fieldset className="wide promo-fieldset">
+                    <legend>ส่วนลด / โปรโมชั่น</legend>
+                    <label className="inline-check">
+                      <input
+                        type="checkbox"
+                        aria-label="ใช้โปรโมชั่นเริ่มต้นของร้าน"
+                        checked={
+                          editing.promotion?.inheritStoreDiscount !== false
+                        }
+                        onChange={(event) =>
+                          change(
+                            "promotion",
+                            event.target.checked
+                              ? { inheritStoreDiscount: true }
+                              : {
+                                  inheritStoreDiscount: false,
+                                  overrideMode: "none",
+                                },
+                          )
+                        }
+                      />
+                      <span>ใช้โปรโมชั่นเริ่มต้นของร้าน</span>
+                    </label>
+                    {editing.promotion?.inheritStoreDiscount === false ? (
+                      <div className="promo-override-options">
+                        <div className="segmented promo-schedule-toggle">
+                          <label>
+                            <input
+                              type="radio"
+                              name="product-promo-override"
+                              checked={
+                                editing.promotion.overrideMode !== "custom"
+                              }
+                              onChange={() =>
+                                change("promotion", {
+                                  inheritStoreDiscount: false,
+                                  overrideMode: "none",
+                                })
+                              }
+                            />
+                            <span>ไม่ลดราคา (ไม่ร่วมโปร)</span>
+                          </label>
+                          <label>
+                            <input
+                              type="radio"
+                              name="product-promo-override"
+                              checked={
+                                editing.promotion.overrideMode === "custom"
+                              }
+                              onChange={() =>
+                                change(
+                                  "promotion",
+                                  editing.promotion?.overrideMode === "custom"
+                                    ? editing.promotion
+                                    : createDefaultCustomOverride(),
+                                )
+                              }
+                            />
+                            <span>กำหนดส่วนลดเฉพาะเมนู</span>
+                          </label>
+                        </div>
+                        {editing.promotion.overrideMode === "custom" && (
+                          <div className="promo-override-summary">
+                            <small>
+                              หน้าร้าน/QR:{" "}
+                              {formatChannelRuleSummary(
+                                editing.promotion.channels?.walkInQr,
+                              )}{" "}
+                              • LINE MAN:{" "}
+                              {formatChannelRuleSummary(
+                                editing.promotion.channels?.lineman,
+                              )}{" "}
+                              • Grab:{" "}
+                              {formatChannelRuleSummary(
+                                editing.promotion.channels?.grab,
+                              )}{" "}
+                              •{" "}
+                              {formatScheduleSummary(
+                                editing.promotion.schedule,
+                              )}
+                            </small>
+                            <button
+                              type="button"
+                              className="secondary"
+                              onClick={() => setItemPromoModalOpen(true)}
+                            >
+                              ตั้งค่าส่วนลดเฉพาะเมนู
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="hint">
+                        {promotions.storePromotion.enabled
+                          ? `กำลังใช้โปรทั้งร้าน: หน้าร้าน/QR ${formatChannelRuleSummary(promotions.storePromotion.channels.walkInQr)} • LINE MAN ${formatChannelRuleSummary(promotions.storePromotion.channels.lineman)} • Grab ${formatChannelRuleSummary(promotions.storePromotion.channels.grab)}`
+                          : "ขณะนี้ยังไม่ได้เปิดใช้โปรโมชั่นทั้งร้าน"}
+                      </p>
+                    )}
+                  </fieldset>
                 </div>
                 {showLegacyFields &&
                   editing.optionGroupAssignments === undefined &&
@@ -988,6 +1195,37 @@ export default function ProductsPage() {
             </div>
           );
         })()}
+      {storePromoOpen && (
+        <StorePromotionModal
+          initial={promotions.storePromotion}
+          products={products}
+          onClose={() => setStorePromoOpen(false)}
+          onSave={async (nextStorePromotion) => {
+            await savePromotions({
+              ...promotions,
+              storePromotion: nextStorePromotion,
+            });
+          }}
+        />
+      )}
+      {itemPromoModalOpen && editing && (
+        <PromotionOverrideModal
+          title={`ส่วนลดเฉพาะเมนู ${editing.name}`}
+          subtitle="กำหนดส่วนลดแยกตามช่องทาง และระยะเวลาเป็นเวลาไทย (UTC+7)"
+          initial={editing.promotion}
+          basePrices={{
+            walkInQr: getProductPrice(editing, "หน้าร้าน"),
+            lineman: getProductPrice(editing, "Lineman"),
+            grab: getProductPrice(editing, "Grab"),
+          }}
+          onClose={() => setItemPromoModalOpen(false)}
+          onSave={(nextConfig) => {
+            change("promotion", nextConfig);
+            setSaveError("");
+            setItemPromoModalOpen(false);
+          }}
+        />
+      )}
     </div>
   );
 }

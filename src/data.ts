@@ -217,6 +217,7 @@ export function normalizeProduct(product: Product): Product {
     channelPrices: prices,
     supportsSeparatedToppingPackaging:
       product.supportsSeparatedToppingPackaging !== false,
+    ...(product.promotion !== undefined ? { promotion: product.promotion } : {}),
     maxSelectedOptions:
       product.optionMode === "none"
         ? 0

@@ -2,6 +2,7 @@ import { toppings } from "./data";
 import {
   customerOptionLabels,
   customerStorefrontChannel,
+  toCustomerRequestItem,
 } from "./customerOrder";
 import { orderTotals, prepareOrderItems } from "./lib";
 import { assertCustomerRequestPolicy } from "./customerRequestPolicy";
@@ -11,6 +12,7 @@ import type {
   CustomerOrderRequest,
   OptionGroup,
   Product,
+  PromotionsSettings,
   ToppingAvailability,
 } from "./types";
 
@@ -72,6 +74,10 @@ function assertSnapshotMatches(submitted: CartItem, canonical: CartItem): void {
     "toppingPackagingLabel",
     "packagingSurchargePerUnit",
     "packagingSurchargeTotal",
+    "originalUnitPrice",
+    "discountAmount",
+    "finalUnitPrice",
+    "appliedPromotion",
   ];
   const different = exactFields.find(
     (field) => !sameValue(submitted[field], canonical[field]),
@@ -97,6 +103,8 @@ export function rebuildTrustedCustomerConfirmation(
   privateProducts: Product[],
   availability: ToppingAvailability,
   privateOptionGroups?: OptionGroup[],
+  promotions?: PromotionsSettings,
+  now?: Date | string | number,
 ): TrustedCustomerConfirmation {
   try {
     assertCustomerRequestPolicy(request, privateProducts, {
@@ -135,9 +143,9 @@ export function rebuildTrustedCustomerConfirmation(
       submitted.selectedOptionIds,
       privateOptionGroups,
     );
-    let canonical: CartItem;
+    let canonicalFull: CartItem;
     try {
-      [canonical] = prepareOrderItems(
+      [canonicalFull] = prepareOrderItems(
         [
           {
             id: submitted.id,
@@ -158,16 +166,19 @@ export function rebuildTrustedCustomerConfirmation(
         availability,
         privateOptionGroups,
         "customerQr",
+        promotions,
+        now,
       );
     } catch (cause) {
       mismatch(
         cause instanceof Error ? cause.message : "ตัวเลือกสินค้าไม่ถูกต้อง",
       );
     }
+    const canonical = toCustomerRequestItem(canonicalFull);
     if (canonical.packagingSurchargePerUnit !== 0)
       mismatch("คำขอลูกค้าต้องไม่มีค่าบริการแยกท็อปปิ้ง");
     assertSnapshotMatches(submitted, canonical);
-    return canonical;
+    return canonicalFull;
   });
 
   const totals = orderTotals(items);

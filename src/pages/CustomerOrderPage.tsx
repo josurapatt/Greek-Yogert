@@ -14,6 +14,10 @@ import { customerStorefrontChannel } from "../customerOrder";
 import { useCustomer } from "../customerFirebase";
 import { runtimeConfig } from "@runtime-config";
 import { customerRequestLimits } from "../customerRequestPolicy";
+import {
+  formatPromotionBadge,
+  resolveProductPromotion,
+} from "../utils/discountPricing";
 import type { CartItem, Product } from "../types";
 
 export default function CustomerOrderPage() {
@@ -21,6 +25,7 @@ export default function CustomerOrderPage() {
     products,
     optionGroups,
     availability,
+    promotions,
     loading,
     orderingControl = { status: "enabled", enabled: true, message: "" },
     pendingSubmission = null,
@@ -53,6 +58,7 @@ export default function CustomerOrderPage() {
       availability,
       optionGroups,
       "customerQr",
+      promotions,
     );
   } catch (cause) {
     console.error("Customer basket catalogue state is temporarily invalid", {
@@ -62,6 +68,10 @@ export default function CustomerOrderPage() {
   }
   const invalid = priced.find((item) => item.validationError);
   const totals = orderTotals(priced);
+  const promoSavings = priced.reduce(
+    (sum, item) => sum + (item.discountAmount ?? 0) * item.quantity,
+    0,
+  );
   const totalUnits = priced.reduce((sum, item) => sum + item.quantity, 0);
   const nameError =
     name.length > customerRequestLimits.maxCustomerNameLength
@@ -200,27 +210,51 @@ export default function CustomerOrderPage() {
       <section className="product-grid">
         {products
           .filter((p) => p.active)
-          .map((product, index) => (
-            <button
-              className={`product-card product-${index % 5}`}
-              key={product.id}
-              disabled={
-                !orderingControl.enabled ||
-                Boolean(pendingSubmission) ||
-                Boolean(activeRequestId)
-              }
-              onClick={() => setSelected(product)}
-            >
-              <span className="product-emoji">{product.emoji}</span>
-              <div>
-                <h2>{product.name}</h2>
-                <p>{product.description.slice(0, 2).join(" • ")}</p>
-                <strong>
-                  {money(product.channelPrices?.["หน้าร้าน"] ?? product.price)}
-                </strong>
-              </div>
-            </button>
-          ))}
+          .map((product, index) => {
+            const promo = resolveProductPromotion(
+              product,
+              customerStorefrontChannel,
+              promotions,
+            );
+            const badge = formatPromotionBadge(promo.appliedPromotion);
+            return (
+              <button
+                className={`product-card product-${index % 5}`}
+                key={product.id}
+                disabled={
+                  !orderingControl.enabled ||
+                  Boolean(pendingSubmission) ||
+                  Boolean(activeRequestId)
+                }
+                onClick={() => setSelected(product)}
+              >
+                <span className="product-emoji">{product.emoji}</span>
+                <div>
+                  <h2>{product.name}</h2>
+                  <p>{product.description.slice(0, 2).join(" • ")}</p>
+                  {promo.discountAmount > 0 ? (
+                    <div className="customer-price-group">
+                      <s className="customer-price-original">
+                        {money(promo.originalPrice)}
+                      </s>
+                      <strong className="customer-price-discounted">
+                        {money(promo.finalPrice)}
+                      </strong>
+                      {badge && (
+                        <span className="customer-promo-badge">{badge}</span>
+                      )}
+                    </div>
+                  ) : (
+                    <strong>
+                      {money(
+                        product.channelPrices?.["หน้าร้าน"] ?? product.price,
+                      )}
+                    </strong>
+                  )}
+                </div>
+              </button>
+            );
+          })}
       </section>
       <section className="customer-cart">
         <h2>
@@ -320,6 +354,11 @@ export default function CustomerOrderPage() {
           </p>
         )}
         <strong>{money(totals.total)}</strong>
+        {promoSavings > 0 && (
+          <small className="customer-promo-saving">
+            ประหยัดจากโปรโมชั่น {money(promoSavings)}
+          </small>
+        )}
         {capError && <p className="validation">{capError}</p>}
         {error && <p className="validation">{error}</p>}
         <button
@@ -344,6 +383,7 @@ export default function CustomerOrderPage() {
         <ProductModal
           product={selected}
           optionGroups={optionGroups}
+          promotions={promotions}
           channel={customerStorefrontChannel}
           initial={editingItem ?? undefined}
           availability={availability}

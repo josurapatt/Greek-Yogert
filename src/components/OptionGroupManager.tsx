@@ -5,10 +5,23 @@ import {
   resolveCatalogueDraftIds,
 } from "../catalogueAdmin";
 import { useShowLegacyFields } from "../devMode";
-import { getChoiceSurchargeHint, money } from "../lib";
+import { getChoiceSurcharge, getChoiceSurchargeHint, money } from "../lib";
 import { fallbackOptionGroups } from "../optionCatalogue";
 import { useData } from "../store";
-import type { ChoiceSurchargeChannel, OptionChoice, OptionGroup } from "../types";
+import PromotionOverrideModal from "./PromotionOverrideModal";
+import {
+  createDefaultCustomOverride,
+  DEFAULT_PROMOTIONS_SETTINGS,
+  formatChannelRuleSummary,
+  formatScheduleSummary,
+  validateChoicePromotion,
+} from "../utils/discountPricing";
+import type {
+  ChoicePromotionConfig,
+  ChoiceSurchargeChannel,
+  OptionChoice,
+  OptionGroup,
+} from "../types";
 
 interface Props {
   showLegacyFields?: boolean;
@@ -70,14 +83,20 @@ export default function OptionGroupManager({
   const showLegacyFields = showLegacyFieldsProp ?? sessionLegacyFields;
   const {
     optionGroups: storedOptionGroups,
+    promotions: storedPromotions,
     catalogueError,
     saveOptionGroup,
+    savePromotions,
   } = useData();
+  const promotions = storedPromotions ?? DEFAULT_PROMOTIONS_SETTINGS;
   const optionGroups = storedOptionGroups ?? fallbackOptionGroups;
   const [editor, setEditor] = useState<GroupEditor | null>(null);
   const [choiceEditor, setChoiceEditor] = useState<ChoiceEditorState | null>(
     null,
   );
+  const [choicePromoDraft, setChoicePromoDraft] =
+    useState<ChoicePromotionConfig | null>(null);
+  const [choicePromoModalOpen, setChoicePromoModalOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [saving, setSaving] = useState(false);
   const [choiceSaving, setChoiceSaving] = useState(false);
@@ -254,6 +273,18 @@ export default function OptionGroupManager({
       return;
     }
 
+    if (choiceEditor.source === "card" && choicePromoDraft) {
+      const promoErrors = validateChoicePromotion(
+        choicePromoDraft,
+        choiceEditor.choice,
+        getChoiceSurcharge,
+      );
+      if (promoErrors.length > 0) {
+        setChoiceError(promoErrors.join(" • "));
+        return;
+      }
+    }
+
     try {
       setChoiceSaving(true);
       setChoiceError("");
@@ -266,6 +297,17 @@ export default function OptionGroupManager({
         },
         choiceEditor.group,
       );
+      if (choicePromoDraft && savePromotions) {
+        await savePromotions({
+          ...promotions,
+          choicePromotions: {
+            ...promotions.choicePromotions,
+            [choiceEditor.choice.id]: choicePromoDraft,
+          },
+        });
+      }
+      setChoicePromoDraft(null);
+      setChoicePromoModalOpen(false);
       setChoiceEditor(null);
     } catch (cause) {
       setChoiceError(
@@ -381,6 +423,11 @@ export default function OptionGroupManager({
                       key={choice.id}
                       onClick={() => {
                         setChoiceError("");
+                        setChoicePromoDraft(
+                          promotions.choicePromotions[choice.id] ?? {
+                            inheritStoreDiscount: true,
+                          },
+                        );
                         setChoiceEditor({
                           source: "card",
                           group: structuredClone(group),
@@ -835,6 +882,95 @@ export default function OptionGroupManager({
                 </button>
               )}
             </div>
+            {choiceEditor.source === "card" && choicePromoDraft && (
+              <fieldset className="promo-fieldset">
+                <legend>ส่วนลด / โปรโมชั่นของตัวเลือกนี้</legend>
+                <label className="inline-check">
+                  <input
+                    type="checkbox"
+                    aria-label="ใช้โปรโมชั่นเริ่มต้นของร้านสำหรับตัวเลือกนี้"
+                    checked={choicePromoDraft.inheritStoreDiscount !== false}
+                    onChange={(event) =>
+                      setChoicePromoDraft(
+                        event.target.checked
+                          ? { inheritStoreDiscount: true }
+                          : {
+                              inheritStoreDiscount: false,
+                              overrideMode: "none",
+                            },
+                      )
+                    }
+                  />
+                  <span>ใช้ค่าเริ่มต้นของร้าน</span>
+                </label>
+                {choicePromoDraft.inheritStoreDiscount === false ? (
+                  <div className="promo-override-options">
+                    <div className="segmented promo-schedule-toggle">
+                      <label>
+                        <input
+                          type="radio"
+                          name="choice-promo-override"
+                          checked={choicePromoDraft.overrideMode !== "custom"}
+                          onChange={() =>
+                            setChoicePromoDraft({
+                              inheritStoreDiscount: false,
+                              overrideMode: "none",
+                            })
+                          }
+                        />
+                        <span>ไม่ลดราคา</span>
+                      </label>
+                      <label>
+                        <input
+                          type="radio"
+                          name="choice-promo-override"
+                          checked={choicePromoDraft.overrideMode === "custom"}
+                          onChange={() =>
+                            setChoicePromoDraft(
+                              choicePromoDraft.overrideMode === "custom"
+                                ? choicePromoDraft
+                                : createDefaultCustomOverride(),
+                            )
+                          }
+                        />
+                        <span>กำหนดส่วนลดเฉพาะตัวเลือก</span>
+                      </label>
+                    </div>
+                    {choicePromoDraft.overrideMode === "custom" && (
+                      <div className="promo-override-summary">
+                        <small>
+                          หน้าร้าน/QR:{" "}
+                          {formatChannelRuleSummary(
+                            choicePromoDraft.channels?.walkInQr,
+                          )}{" "}
+                          • LINE MAN:{" "}
+                          {formatChannelRuleSummary(
+                            choicePromoDraft.channels?.lineman,
+                          )}{" "}
+                          • Grab:{" "}
+                          {formatChannelRuleSummary(
+                            choicePromoDraft.channels?.grab,
+                          )}{" "}
+                          • {formatScheduleSummary(choicePromoDraft.schedule)}
+                        </small>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => setChoicePromoModalOpen(true)}
+                        >
+                          ตั้งค่าส่วนลดเฉพาะตัวเลือก
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="hint">
+                    ท็อปปิ้ง/ตัวเลือกจะไม่ถูกหักส่วนลด
+                    เว้นแต่เปิด “ใช้ส่วนลดทั้งร้านกับท็อปปิ้ง/ตัวเลือกด้วย”
+                  </p>
+                )}
+              </fieldset>
+            )}
             <p className="hint">
               เว้นว่างเพื่อใช้ค่าเริ่มต้น โดย OpenChat และ Customer QR
               จะใช้ราคาหน้าร้าน และ Grab จะใช้ราคา LINE MAN
@@ -846,7 +982,11 @@ export default function OptionGroupManager({
                 className="secondary"
                 type="button"
                 disabled={choiceSaving}
-                onClick={() => setChoiceEditor(null)}
+                onClick={() => {
+                  setChoicePromoDraft(null);
+                  setChoicePromoModalOpen(false);
+                  setChoiceEditor(null);
+                }}
               >
                 ยกเลิก
               </button>
@@ -866,6 +1006,25 @@ export default function OptionGroupManager({
             </div>
           </section>
         </div>
+      )}
+      {choicePromoModalOpen && choiceEditor && choicePromoDraft && (
+        <PromotionOverrideModal
+          title={`ส่วนลดเฉพาะตัวเลือก ${choiceEditor.choice.name}`}
+          subtitle="ใช้กับราคาเพิ่มของตัวเลือกนี้เท่านั้น (สามารถลดเหลือ 0 บาทได้)"
+          initial={choicePromoDraft}
+          allowZero
+          basePrices={{
+            walkInQr: getChoiceSurcharge(choiceEditor.choice, "หน้าร้าน"),
+            lineman: getChoiceSurcharge(choiceEditor.choice, "Lineman"),
+            grab: getChoiceSurcharge(choiceEditor.choice, "Grab"),
+          }}
+          onClose={() => setChoicePromoModalOpen(false)}
+          onSave={(nextConfig) => {
+            setChoicePromoDraft(nextConfig);
+            setChoiceError("");
+            setChoicePromoModalOpen(false);
+          }}
+        />
       )}
     </section>
   );

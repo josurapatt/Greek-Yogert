@@ -28,6 +28,7 @@ export default function OrderDetailPage() {
     orders,
     products,
     optionGroups,
+    promotions,
     toppingAvailability,
     setOrderStatus,
   } = useData();
@@ -171,6 +172,12 @@ export default function OrderDetailPage() {
                   </small>
                 )}
                 <small>{money(item.unitPrice)} / ชิ้น</small>
+                {(item.discountAmount ?? 0) > 0 && (
+                  <small className="promo-saving-text">
+                    ราคาปกติ {money(item.originalUnitPrice ?? item.unitPrice)} •
+                    ส่วนลดโปร -{money(item.discountAmount ?? 0)}/ชิ้น
+                  </small>
+                )}
                 {item.paymentMethod && (
                   <small>ชำระ {paymentMethodLabel(item.paymentMethod)}</small>
                 )}
@@ -186,6 +193,12 @@ export default function OrderDetailPage() {
             <span>ยอดสินค้า</span>
             <b>{money(order.subtotal)}</b>
           </p>
+          {(order.promoDiscountTotal ?? 0) > 0 && (
+            <p className="promo-saving-row">
+              <span>ส่วนลดโปรโมชั่น (บันทึกแล้ว)</span>
+              <b>-{money(order.promoDiscountTotal ?? 0)}</b>
+            </p>
+          )}
           {order.discount > 0 && (
             <p>
               <span>ส่วนลด</span>
@@ -204,7 +217,13 @@ export default function OrderDetailPage() {
             <button
               className="secondary"
               onClick={() => {
-                editOrder(order, products, toppingAvailability, optionGroups);
+                editOrder(
+                  order,
+                  products,
+                  toppingAvailability,
+                  optionGroups,
+                  promotions,
+                );
                 navigate("/cart");
               }}
             >

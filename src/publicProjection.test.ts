@@ -289,6 +289,7 @@ describe("public Customer projection", () => {
       menuIds: [],
       optionGroupIds: ["group-uat-2"],
       updatePolicyAndControl: true,
+      updatePromotions: false,
     });
   });
 
