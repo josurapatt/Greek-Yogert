@@ -12,7 +12,15 @@ Goals:
 - Keep Production, UAT, staff, and customer flows strictly separated.
 - Prefer focused implementation over redesign.
 
-Agents must read this file, the root-level `CURRENT_STATUS.md`, and the root-level `ROADMAP.md` before inspecting or modifying the repository.
+Agents must read this file, `CURRENT_STATUS.md`, recent entries in `WORK_LOG.md`, and `ROADMAP.md` before inspecting or modifying the repository (and `README.md` when setup or folder structure is relevant).
+
+### Core Documentation Roles (Docs-as-Code)
+
+- **`AGENTS.md`**: Standing rules, invariants, environment boundaries, validation policy, and agent execution protocol. Read first; modify only when rules or workflows change.
+- **`README.md`**: Project overview, folder structure, and setup/run instructions only. Read for onboarding/setup; update when project structure, scripts, or setup steps change.
+- **`CURRENT_STATUS.md`**: Current operational snapshot only (live environment state, recently completed items, pending items, and immediate next steps). Read before work; update before concluding any task or PR, moving older historical entries into `WORK_LOG.md`.
+- **`WORK_LOG.md`**: Chronological log of completed milestones and PRs (`What was done`, `Outcome`, `Lesson / Note`). Read recent entries for engineering context and lessons; append a concise entry before concluding any task or opening/updating a PR.
+- **`ROADMAP.md`**: Future plans, upcoming candidate workstreams, and open release gates only. Read for planned direction; edit only when priorities, planned scope, or open release gates change.
 
 ### Instruction hierarchy and required reading order
 
@@ -21,8 +29,9 @@ Use this authority order:
 1. Explicit user instruction in the current task.
 2. `AGENTS.md`.
 3. `CURRENT_STATUS.md`.
-4. `ROADMAP.md`.
-5. Existing code and project documentation.
+4. `WORK_LOG.md` (historical milestone record and lessons learned).
+5. `ROADMAP.md`.
+6. `README.md`, existing code, and other project documentation.
 
 If these sources or the actual repository and connected GitHub state conflict materially, stop and report the conflict instead of guessing. Do not perform implementation work until the conflict is resolved.
 
@@ -30,9 +39,10 @@ Before any analysis or implementation:
 
 1. Read `AGENTS.md` completely.
 2. Read the root-level `CURRENT_STATUS.md` completely.
-3. Read the root-level `ROADMAP.md` completely.
-4. Inspect only the files needed for the current task.
-5. Verify the repository, branch, HEAD, working tree, remote synchronization, and applicable PR state.
+3. Read recent entries in the root-level `WORK_LOG.md`.
+4. Read the root-level `ROADMAP.md` completely (and `README.md` if setup/structure is relevant).
+5. Inspect only the files needed for the current task.
+6. Verify the repository, branch, HEAD, working tree, remote synchronization, and applicable PR state.
 
 The current task prompt defines the work to perform now. `CURRENT_STATUS.md` records the latest verified operational snapshot. `ROADMAP.md` records project direction and high-level progress. Neither status nor roadmap content authorizes implementation by itself.
 
@@ -192,17 +202,20 @@ Rules:
 - For normal micro tasks, report the suggested roadmap impact in the completion report without editing `ROADMAP.md`.
 - The user remains the authority for prioritization, phase approval, and release approval.
 
+### Mandatory Documentation Update Rule
+
+> Before concluding any task or opening/updating a PR, log a concise summary (What was done, Outcome, Lesson/Note) in `WORK_LOG.md` and update `CURRENT_STATUS.md` to reflect the latest state.
+
 ### Current-status governance
 
-`CURRENT_STATUS.md` is the current operational snapshot, not a changelog. Git history remains the source for historical changes.
+`CURRENT_STATUS.md` is the current operational snapshot, not a changelog. Historical milestone summaries belong in `WORK_LOG.md` (with Git history as the authoritative source for code-level changes).
 
 - Verify repository and GitHub facts before relying on the snapshot. If it is stale, update it only with verified facts.
-- Update `CURRENT_STATUS.md` after work that materially changes branch HEAD, PR state, validation state, deployment state, UAT state, blockers, or the immediate next action.
-- Normal micro tasks update `CURRENT_STATUS.md` only when the operational snapshot materially changes.
+- Before concluding any task or opening/updating a PR, append a concise entry (`What was done`, `Outcome`, `Lesson / Note`) to `WORK_LOG.md` and update `CURRENT_STATUS.md` to reflect the latest verified state, moving older historical entries to `WORK_LOG.md`.
 - Do not mark Manual UAT passed without explicit verified evidence.
 - Do not mark PR approval, merge approval, Production approval, or release approval without explicit user authorization.
-- `ROADMAP.md` changes only when a phase, capability, priority, release gate, or high-level direction changes.
-- Completion reports must state whether `CURRENT_STATUS.md` and `ROADMAP.md` were updated or intentionally left unchanged.
+- `ROADMAP.md` changes only when future plans, candidate workstreams, priorities, or open release gates change.
+- Completion reports must state whether `WORK_LOG.md`, `CURRENT_STATUS.md`, and `ROADMAP.md` were updated or intentionally left unchanged.
 - Status documents must not contain secrets, credentials, private UIDs, passwords, or service-account JSON.
 - A status-only commit necessarily follows the HEAD it records. Record the verified implementation baseline and require agents to verify the actual current HEAD rather than trying to embed a commit hash that contains itself.
 
@@ -636,19 +649,20 @@ For every task:
 
 1. Read this file.
 2. Read the root-level `CURRENT_STATUS.md`.
-3. Read the root-level `ROADMAP.md`.
-4. Inspect only files relevant to the task.
-5. Verify repository state, branch, current head, working tree, remote synchronization, and applicable PR state.
-6. Confirm that the task prompt, `AGENTS.md`, `CURRENT_STATUS.md`, `ROADMAP.md`, and actual state do not conflict materially.
-7. Preserve existing architecture and invariants.
-8. Make the smallest safe change authorized by the current task.
-9. Run validation appropriate to the change.
-10. Review the diff for scope creep and secret exposure.
-11. Update current status or roadmap only under their governance rules.
-12. Commit only when repository files changed.
-13. Push only to the requested feature branch.
-14. Do not merge or deploy unless explicitly requested.
-15. Return a brief completion report stating whether `CURRENT_STATUS.md` and `ROADMAP.md` changed or were intentionally unchanged.
+3. Read recent entries in the root-level `WORK_LOG.md`.
+4. Read the root-level `ROADMAP.md` (and `README.md` if setup or structure is relevant).
+5. Inspect only files relevant to the task.
+6. Verify repository state, branch, current head, working tree, remote synchronization, and applicable PR state.
+7. Confirm that the task prompt, `AGENTS.md`, `CURRENT_STATUS.md`, `WORK_LOG.md`, `ROADMAP.md`, and actual state do not conflict materially.
+8. Preserve existing architecture and invariants.
+9. Make the smallest safe change authorized by the current task.
+10. Run validation appropriate to the change.
+11. Review the diff for scope creep and secret exposure.
+12. Before concluding the task or opening/updating a PR, append a concise entry (What was done, Outcome, Lesson/Note) to `WORK_LOG.md` and update `CURRENT_STATUS.md`; update `ROADMAP.md` only under its governance rules.
+13. Commit only when repository files changed.
+14. Push only to the requested feature branch.
+15. Do not merge or deploy unless explicitly requested.
+16. Return a brief completion report stating whether `WORK_LOG.md`, `CURRENT_STATUS.md`, and `ROADMAP.md` changed or were intentionally unchanged.
 
 Do not restate this entire file in task reports.
 
