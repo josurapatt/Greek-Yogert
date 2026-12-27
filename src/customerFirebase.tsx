@@ -34,6 +34,12 @@ import {
   waitingForShop,
 } from "./customerOrder";
 import {
+  DEFAULT_PACKAGING_PRICING,
+  DEFAULT_PUBLIC_PACKAGING_PRICING,
+  normalizePublicPackagingPricing,
+  publicPackagingPricingToSettings,
+} from "./lib";
+import {
   applyPublicProductOverrides,
   DEFAULT_PROMOTIONS_SETTINGS,
   DEFAULT_PUBLIC_PROMOTIONS,
@@ -48,6 +54,8 @@ import type {
   Product,
   PromotionsSettings,
   PublicPromotionsProjection,
+  PublicSeparatedPackagingPricing,
+  SeparatedPackagingPricing,
   ToppingAvailability,
 } from "./types";
 import {
@@ -80,6 +88,7 @@ interface CustomerValue {
   optionGroups: OptionGroup[];
   availability: ToppingAvailability;
   promotions: PromotionsSettings;
+  packagingPricing: SeparatedPackagingPricing;
   loading: boolean;
   orderingControl: CustomerOrderingControlState;
   pendingSubmission: CustomerSubmissionEnvelope | null;
@@ -118,6 +127,10 @@ export function CustomerProvider({
     useState<PublicPromotionsProjection>(() =>
       structuredClone(DEFAULT_PUBLIC_PROMOTIONS),
     );
+  const [publicPackagingPricing, setPublicPackagingPricing] =
+    useState<PublicSeparatedPackagingPricing>(() => ({
+      ...DEFAULT_PUBLIC_PACKAGING_PRICING,
+    }));
   const [loading, setLoading] = useState(Boolean(firebaseReady));
   const [orderingControl, setOrderingControl] =
     useState<CustomerOrderingControlState>(() =>
@@ -207,6 +220,17 @@ export function CustomerProvider({
         ),
       () => setPublicPromotions(structuredClone(DEFAULT_PUBLIC_PROMOTIONS)),
     );
+    const stopPackagingPricing = onSnapshot(
+      doc(firestore, "publicSettings", "packagingPricing"),
+      (snapshot) =>
+        setPublicPackagingPricing(
+          snapshot.exists()
+            ? normalizePublicPackagingPricing(snapshot.data())
+            : { ...DEFAULT_PUBLIC_PACKAGING_PRICING },
+        ),
+      () =>
+        setPublicPackagingPricing({ ...DEFAULT_PUBLIC_PACKAGING_PRICING }),
+    );
     const syncSubmissionState = () => {
       const envelope = loadCustomerSubmissionEnvelope(uid);
       setPendingSubmission(envelope?.state === "submitted" ? null : envelope);
@@ -246,6 +270,7 @@ export function CustomerProvider({
       stopOptionGroups();
       stopControl();
       stopPromotions();
+      stopPackagingPricing();
       window.removeEventListener("storage", handleStorage);
       window.removeEventListener(customerSubmissionStorageEvent, handleStorage);
     };
@@ -336,14 +361,23 @@ export function CustomerProvider({
       let latestAvailability = availability;
       let latestOptionGroups = optionGroups;
       let latestPromotionsProjection = publicPromotions;
+      let latestPackagingProjection = publicPackagingPricing;
       if (db) {
-        const [menuSnapshot, availabilitySnapshot, catalogue, promoResult] =
-          await Promise.all([
-            getDocs(query(collection(db, "publicMenu"), limit(100))),
-            getDoc(doc(db, "publicSettings", "toppingAvailability")),
-            readPublicOptionGroups(db),
-            getDoc(doc(db, "publicSettings", "promotions")).catch(() => null),
-          ]);
+        const [
+          menuSnapshot,
+          availabilitySnapshot,
+          catalogue,
+          promoResult,
+          packagingResult,
+        ] = await Promise.all([
+          getDocs(query(collection(db, "publicMenu"), limit(100))),
+          getDoc(doc(db, "publicSettings", "toppingAvailability")),
+          readPublicOptionGroups(db),
+          getDoc(doc(db, "publicSettings", "promotions")).catch(() => null),
+          getDoc(doc(db, "publicSettings", "packagingPricing")).catch(
+            () => null,
+          ),
+        ]);
         latestProducts = menuSnapshot.docs.map((row) =>
           customerPublicProductToProduct(row.data() as PublicCustomerProduct),
         );
@@ -355,10 +389,14 @@ export function CustomerProvider({
         latestPromotionsProjection = promoResult?.exists()
           ? normalizePublicPromotionsProjection(promoResult.data())
           : structuredClone(DEFAULT_PUBLIC_PROMOTIONS);
+        latestPackagingProjection = packagingResult?.exists()
+          ? normalizePublicPackagingPricing(packagingResult.data())
+          : { ...DEFAULT_PUBLIC_PACKAGING_PRICING };
         setProducts(latestProducts);
         setAvailability(latestAvailability);
         setOptionGroups(latestOptionGroups);
         setPublicPromotions(latestPromotionsProjection);
+        setPublicPackagingPricing(latestPackagingProjection);
       }
       const latestProductsWithPromo = applyPublicProductOverrides(
         latestProducts,
@@ -366,6 +404,9 @@ export function CustomerProvider({
       );
       const latestPromotionsSettings = publicPromotionsToSettings(
         latestPromotionsProjection,
+      );
+      const latestPackagingSettings = publicPackagingPricingToSettings(
+        latestPackagingProjection,
       );
       const request = createCustomerRequest(
         envelope.retryId,
@@ -377,6 +418,7 @@ export function CustomerProvider({
         undefined,
         latestOptionGroups,
         latestPromotionsSettings,
+        latestPackagingSettings,
       );
       if (db) {
         const firestore = db;
@@ -490,6 +532,9 @@ export function CustomerProvider({
   const resolvedPromotions = firebaseReady
     ? publicPromotionsToSettings(publicPromotions)
     : DEFAULT_PROMOTIONS_SETTINGS;
+  const resolvedPackagingPricing = firebaseReady
+    ? publicPackagingPricingToSettings(publicPackagingPricing)
+    : DEFAULT_PACKAGING_PRICING;
   return (
     <CustomerContext.Provider
       value={{
@@ -498,6 +543,7 @@ export function CustomerProvider({
         optionGroups,
         availability,
         promotions: resolvedPromotions,
+        packagingPricing: resolvedPackagingPricing,
         loading,
         orderingControl,
         pendingSubmission,

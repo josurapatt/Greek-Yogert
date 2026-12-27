@@ -26,6 +26,7 @@ interface Props {
   products: Product[];
   onClose(): void;
   onSave(next: StorePromotionConfig): Promise<void>;
+  onManageToppingPromos?(): void;
 }
 
 export default function StorePromotionModal({
@@ -33,6 +34,7 @@ export default function StorePromotionModal({
   products,
   onClose,
   onSave,
+  onManageToppingPromos,
 }: Props) {
   const [draft, setDraft] = useState<StorePromotionConfig>(() =>
     cloneStorePromotion(initial),
@@ -161,23 +163,56 @@ export default function StorePromotionModal({
           </label>
         </div>
 
-        <label className="inline-check promo-topping-check">
-          <input
-            type="checkbox"
-            checked={draft.applyToToppings}
-            onChange={(event) =>
-              setDraft((current) => ({
-                ...current,
-                applyToToppings: event.target.checked,
-              }))
-            }
-          />
-          <span>ใช้ส่วนลดทั้งร้านกับท็อปปิ้ง/ตัวเลือกด้วย</span>
-        </label>
-        <p className="hint">
-          ค่าเริ่มต้นจะปิดไว้ เพื่อให้ส่วนลด % หรือบาทลดเฉพาะราคาเมนูหลักเท่านั้น
-          (ไม่ลดค่าท็อปปิ้งเพิ่ม)
-        </p>
+        <section
+          className="promo-topping-card"
+          aria-labelledby="store-topping-promo-heading"
+        >
+          <div className="promo-topping-card-head">
+            <div>
+              <div className="promo-topping-card-title">
+                <strong id="store-topping-promo-heading">
+                  ส่วนลดท็อปปิ้ง / ตัวเลือก
+                </strong>
+                <span
+                  className={`status ${draft.applyToToppings ? "completed" : "cancelled"}`}
+                >
+                  {draft.applyToToppings ? "รวมท็อปปิ้ง" : "เฉพาะเมนูหลัก"}
+                </span>
+              </div>
+              <small>
+                ใช้ส่วนลดทั้งร้านกับท็อปปิ้ง/ตัวเลือกด้วย (ค่าเริ่มต้นปิดไว้เพื่อลดเฉพาะราคาเมนูหลัก)
+              </small>
+            </div>
+            <label className="switch">
+              <input
+                aria-label="ใช้ส่วนลดทั้งร้านกับท็อปปิ้ง/ตัวเลือกด้วย"
+                type="checkbox"
+                checked={draft.applyToToppings}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    applyToToppings: event.target.checked,
+                  }))
+                }
+              />
+              <span />
+            </label>
+          </div>
+          <div className="promo-topping-card-footer">
+            <small>
+              ต้องการลดเฉพาะบางท็อปปิ้ง (เช่น สตรอว์เบอร์รี่หรือบิสคอฟ)?
+            </small>
+            {onManageToppingPromos && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={onManageToppingPromos}
+              >
+                ตั้งค่าส่วนลดรายท็อปปิ้ง →
+              </button>
+            )}
+          </div>
+        </section>
 
         <fieldset className="promo-fieldset">
           <legend>ระยะเวลาโปรโมชั่น (เวลาไทย Asia/Bangkok, UTC+7)</legend>

@@ -29,6 +29,7 @@ export default function OrderDetailPage() {
     products,
     optionGroups,
     promotions,
+    packagingPricing,
     toppingAvailability,
     setOrderStatus,
   } = useData();
@@ -223,6 +224,7 @@ export default function OrderDetailPage() {
                   toppingAvailability,
                   optionGroups,
                   promotions,
+                  packagingPricing,
                 );
                 navigate("/cart");
               }}

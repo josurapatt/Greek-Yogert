@@ -33,6 +33,7 @@ import type {
   OrderChannel,
   Product,
   PromotionsSettings,
+  SeparatedPackagingPricing,
   ToppingAvailability,
   ToppingPackaging,
 } from "../types";
@@ -44,6 +45,7 @@ interface Props {
   availability?: ToppingAvailability;
   optionGroups?: OptionGroup[];
   promotions?: PromotionsSettings;
+  packagingPricing?: SeparatedPackagingPricing;
   customerLimits?: boolean;
   surchargeChannel?: ChoiceSurchargeChannel;
   onClose(): void;
@@ -57,6 +59,7 @@ export default function ProductModal({
   availability = {},
   optionGroups,
   promotions,
+  packagingPricing,
   customerLimits = false,
   surchargeChannel,
   onClose,
@@ -146,7 +149,16 @@ export default function ProductModal({
   }, [product, selected, channel, optionGroups, choiceChannel, promotions]);
   const breakdown = priceState.breakdown;
   const originalBreakdown = priceState.originalBreakdown;
-  const packagingSurcharge = packagingSurchargePerUnit(channel, packaging);
+  const packagingSurcharge = packagingSurchargePerUnit(
+    channel,
+    packaging,
+    packagingPricing,
+  );
+  const separatedOptionSurcharge = packagingSurchargePerUnit(
+    channel,
+    "separated",
+    packagingPricing,
+  );
   const originalUnitPrice = originalBreakdown.unitPrice + packagingSurcharge;
   const unitPrice = breakdown.unitPrice + packagingSurcharge;
   const promoBadge = formatPromotionBadge(priceState.appliedPromotion);
@@ -553,7 +565,8 @@ export default function ProductModal({
               {globalSeparatedAvailable && !productSupportsSeparated && (
                 <small className="sold-out-label"> ไม่รองรับ</small>
               )}
-              {packagingSurcharge > 0 && ` +${money(packagingSurcharge)}/ถ้วย`}
+              {separatedOptionSurcharge > 0 &&
+                ` +${money(separatedOptionSurcharge)}/ถ้วย`}
             </span>
           </label>
         </fieldset>

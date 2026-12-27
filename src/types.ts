@@ -4,6 +4,19 @@ export type ChoiceSurchargeChannel = OrderChannel | "customerQr";
 export type PaymentMethod = "สด" | "โอน" | "โครงการ" | "Platform";
 export type StaffPaymentMethod = Exclude<PaymentMethod, "Platform">;
 export type ToppingPackaging = "included" | "separated";
+export type ProductDisabledSource = "menu" | "availability";
+
+export interface SeparatedPackagingPricing {
+  walkInQr: number;
+  lineman: number;
+  grab: number;
+  updatedAt?: string;
+}
+
+export interface PublicSeparatedPackagingPricing {
+  schemaVersion: 1;
+  walkInQr: number;
+}
 export type OptionMode = "none" | "granola" | "toppings";
 export type ChannelGroup = "storefront" | "platform";
 
@@ -163,6 +176,7 @@ export interface Product {
   supportsSeparatedToppingPackaging?: boolean;
   optionGroupAssignments?: ProductOptionGroupAssignment[];
   promotion?: ProductPromotionConfig;
+  disabledSource?: ProductDisabledSource | null;
 }
 
 /** The only product fields that may be written to the Customer QR public menu. */

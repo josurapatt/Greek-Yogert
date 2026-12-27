@@ -910,10 +910,23 @@ service cloud.firestore {
         && validPublicAvailability(request.resource.data);
       allow delete: if false;
     }
+    function validPublicPackagingPricing(data) {
+      return data.keys().hasOnly(['schemaVersion', 'walkInQr'])
+        && data.keys().hasAll(['schemaVersion', 'walkInQr'])
+        && data.schemaVersion == 1
+        && validMoney(data.walkInQr);
+    }
+
     match /publicSettings/promotions {
       allow get: if isAnonymousCustomer() || isAuthorizedStaff();
       allow create, update: if isAuthorizedStaff()
         && validPublicPromotions(request.resource.data);
+      allow delete: if false;
+    }
+    match /publicSettings/packagingPricing {
+      allow get: if isAnonymousCustomer() || isAuthorizedStaff();
+      allow create, update: if isAuthorizedStaff()
+        && validPublicPackagingPricing(request.resource.data);
       allow delete: if false;
     }
     match /publicSettings/customerOrdering {

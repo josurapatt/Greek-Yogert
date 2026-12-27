@@ -45,6 +45,7 @@ export default function CartPage() {
     products,
     optionGroups,
     promotions,
+    packagingPricing,
     catalogueError,
     toppingAvailability,
     submitOrder,
@@ -77,12 +78,19 @@ export default function CartPage() {
   useEffect(() => {
     if (!channel) return;
     setPayment((current) => normalizePaymentMethod(channel, current));
-    revalidate(products, toppingAvailability, optionGroups, promotions);
+    revalidate(
+      products,
+      toppingAvailability,
+      optionGroups,
+      promotions,
+      packagingPricing,
+    );
   }, [
     channel,
     products,
     optionGroups,
     promotions,
+    packagingPricing,
     toppingAvailability,
     revalidate,
   ]);
@@ -104,6 +112,7 @@ export default function CartPage() {
       toppingAvailability,
       optionGroups,
       promotions,
+      packagingPricing,
     );
     setPayment((current) => normalizePaymentMethod(next, current));
   };
@@ -378,6 +387,7 @@ export default function CartPage() {
               product={product}
               optionGroups={optionGroups}
               promotions={promotions}
+              packagingPricing={packagingPricing}
               channel={channel}
               surchargeChannel={orderSurchargeChannel(editingOrder, channel)}
               availability={toppingAvailability}
@@ -393,6 +403,8 @@ export default function CartPage() {
                   optionGroups,
                   orderSurchargeChannel(editingOrder, channel),
                   promotions,
+                  undefined,
+                  packagingPricing,
                 );
                 update(item.id, {
                   ...repriced,

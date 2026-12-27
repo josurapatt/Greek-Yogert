@@ -26,6 +26,8 @@ import type {
   PriceBreakdown,
   Product,
   PromotionsSettings,
+  PublicSeparatedPackagingPricing,
+  SeparatedPackagingPricing,
   ShopOrder,
   Topping,
   ToppingAvailability,
@@ -150,13 +152,117 @@ export function separatedPackagingAvailabilityError(
   return null;
 }
 
+export const DEFAULT_PACKAGING_PRICING: SeparatedPackagingPricing = {
+  walkInQr: 0,
+  lineman: 5,
+  grab: 5,
+};
+
+export const DEFAULT_PUBLIC_PACKAGING_PRICING: PublicSeparatedPackagingPricing = {
+  schemaVersion: 1,
+  walkInQr: 0,
+};
+
+function isValidPackagingFee(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= 5000
+  );
+}
+
+export function normalizePackagingPricing(
+  raw: unknown,
+): SeparatedPackagingPricing {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ...DEFAULT_PACKAGING_PRICING };
+  }
+  const obj = raw as Record<string, unknown>;
+  const walkInQr = isValidPackagingFee(obj.walkInQr)
+    ? obj.walkInQr
+    : DEFAULT_PACKAGING_PRICING.walkInQr;
+  const lineman = isValidPackagingFee(obj.lineman)
+    ? obj.lineman
+    : DEFAULT_PACKAGING_PRICING.lineman;
+  const grab = isValidPackagingFee(obj.grab)
+    ? obj.grab
+    : DEFAULT_PACKAGING_PRICING.grab;
+  return {
+    walkInQr,
+    lineman,
+    grab,
+    ...(typeof obj.updatedAt === "string" && obj.updatedAt
+      ? { updatedAt: obj.updatedAt }
+      : {}),
+  };
+}
+
+export function validatePackagingPricing(
+  pricing: SeparatedPackagingPricing,
+): string[] {
+  const errors: string[] = [];
+  const entries: Array<[string, number]> = [
+    ["หน้าร้าน / QR / OpenChat", pricing.walkInQr],
+    ["LINE MAN", pricing.lineman],
+    ["Grab", pricing.grab],
+  ];
+  for (const [label, value] of entries) {
+    if (!isValidPackagingFee(value)) {
+      errors.push(`${label}: ราคาแยกท็อปปิ้งต้องเป็นจำนวนเต็มตั้งแต่ 0 ถึง 5,000 บาท`);
+    }
+  }
+  return errors;
+}
+
+export function toPublicPackagingPricing(
+  pricing?: SeparatedPackagingPricing,
+): PublicSeparatedPackagingPricing {
+  const normalized = normalizePackagingPricing(pricing);
+  return {
+    schemaVersion: 1,
+    walkInQr: normalized.walkInQr,
+  };
+}
+
+export function normalizePublicPackagingPricing(
+  raw: unknown,
+): PublicSeparatedPackagingPricing {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return { ...DEFAULT_PUBLIC_PACKAGING_PRICING };
+  }
+  const obj = raw as Record<string, unknown>;
+  if (obj.schemaVersion !== 1 || !isValidPackagingFee(obj.walkInQr)) {
+    return { ...DEFAULT_PUBLIC_PACKAGING_PRICING };
+  }
+  return {
+    schemaVersion: 1,
+    walkInQr: obj.walkInQr,
+  };
+}
+
+export function publicPackagingPricingToSettings(
+  raw: unknown,
+): SeparatedPackagingPricing {
+  const pub = normalizePublicPackagingPricing(raw);
+  return {
+    walkInQr: pub.walkInQr,
+    lineman: DEFAULT_PACKAGING_PRICING.lineman,
+    grab: DEFAULT_PACKAGING_PRICING.grab,
+  };
+}
+
 export function packagingSurchargePerUnit(
   channel: OrderChannel,
   packaging: ToppingPackaging,
+  packagingPricing?: SeparatedPackagingPricing,
 ): number {
-  return packaging === "separated" && getChannelGroup(channel) === "platform"
-    ? 5
-    : 0;
+  if (packaging !== "separated") return 0;
+  const pricing = normalizePackagingPricing(packagingPricing);
+  if (channel === "Lineman") return pricing.lineman;
+  if (channel === "Grab") return pricing.grab;
+  return pricing.walkInQr;
 }
 
 export function paymentMethodLabel(value?: string): string {
@@ -556,9 +662,14 @@ export function priceCartItem(
   choiceSurchargeChannel: ChoiceSurchargeChannel = channel,
   promotions?: PromotionsSettings,
   now?: Date | string | number,
+  packagingPricing?: SeparatedPackagingPricing,
 ): CartItem {
   const packaging = normalizeToppingPackaging(item.toppingPackaging);
-  const packagingSurcharge = packagingSurchargePerUnit(channel, packaging);
+  const packagingSurcharge = packagingSurchargePerUnit(
+    channel,
+    packaging,
+    packagingPricing,
+  );
   let discounted: DiscountedPriceBreakdownResult;
   let validationError: string | null;
   try {
@@ -688,6 +799,7 @@ export function repriceCartItems(
   choiceSurchargeChannel: ChoiceSurchargeChannel = channel,
   promotions?: PromotionsSettings,
   now?: Date | string | number,
+  packagingPricing?: SeparatedPackagingPricing,
 ): CartItem[] {
   return items.map((item) => {
     const product = products.find((entry) => entry.id === item.productId);
@@ -702,6 +814,7 @@ export function repriceCartItems(
           choiceSurchargeChannel,
           promotions,
           now,
+          packagingPricing,
         )
       : {
           ...item,
@@ -721,6 +834,7 @@ export function prepareOrderItems(
   choiceSurchargeChannel: ChoiceSurchargeChannel = channel,
   promotions?: PromotionsSettings,
   now?: Date | string | number,
+  packagingPricing?: SeparatedPackagingPricing,
 ): CartItem[] {
   const priced = repriceCartItems(
     items,
@@ -732,6 +846,7 @@ export function prepareOrderItems(
     choiceSurchargeChannel,
     promotions,
     now,
+    packagingPricing,
   );
   const invalid = priced.find((item) => item.validationError);
   if (invalid)

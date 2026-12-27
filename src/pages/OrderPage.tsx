@@ -41,6 +41,7 @@ export default function OrderPage() {
     products,
     optionGroups,
     promotions,
+    packagingPricing,
     catalogueError,
     toppingAvailability,
   } = useData();
@@ -65,6 +66,7 @@ export default function OrderPage() {
       toppingAvailability,
       optionGroups,
       promotions,
+      packagingPricing,
     );
   };
 
@@ -186,6 +188,7 @@ export default function OrderPage() {
           product={selected}
           optionGroups={optionGroups}
           promotions={promotions}
+          packagingPricing={packagingPricing}
           channel={channel}
           surchargeChannel={orderSurchargeChannel(editingOrder, channel)}
           availability={toppingAvailability}

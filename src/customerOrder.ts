@@ -22,6 +22,7 @@ import type {
   PublicCustomerProduct,
   Product,
   PromotionsSettings,
+  SeparatedPackagingPricing,
   ShopOrder,
   StaffPaymentMethod,
   ToppingAvailability,
@@ -203,6 +204,7 @@ export function createCustomerRequest(
   now = new Date().toISOString(),
   optionGroups?: OptionGroup[],
   promotions?: PromotionsSettings,
+  packagingPricing?: SeparatedPackagingPricing,
 ): CustomerOrderRequest {
   if (!ownerUid) throw new Error("ไม่พบตัวตนลูกค้า");
   const prepared = prepareOrderItems(
@@ -215,6 +217,7 @@ export function createCustomerRequest(
     "customerQr",
     promotions,
     now,
+    packagingPricing,
   ).map(toCustomerRequestItem);
   if (!prepared.length) throw new Error("ตะกร้าว่าง");
   const totals = orderTotals(prepared);

@@ -6,7 +6,7 @@ import {
   type Firestore,
 } from "firebase/firestore";
 import { normalizeProduct } from "./data";
-import { businessDate } from "./lib";
+import { businessDate, normalizePackagingPricing } from "./lib";
 import {
   confirmCustomerRequest,
   rejectCustomerRequest,
@@ -80,13 +80,24 @@ export async function confirmCustomerRequestTransaction(
       );
       const availabilityRef = doc(firestore, "settings", "toppingAvailability");
       const promotionsRef = doc(firestore, "settings", "promotions");
-      const [counter, availabilitySnapshot, promotionsSnapshot, ...productSnapshots] =
-        await Promise.all([
-          transaction.get(counterRef),
-          transaction.get(availabilityRef),
-          transaction.get(promotionsRef),
-          ...productRefs.map((ref) => transaction.get(ref)),
-        ]);
+      const packagingPricingRef = doc(
+        firestore,
+        "settings",
+        "packagingPricing",
+      );
+      const [
+        counter,
+        availabilitySnapshot,
+        promotionsSnapshot,
+        packagingPricingSnapshot,
+        ...productSnapshots
+      ] = await Promise.all([
+        transaction.get(counterRef),
+        transaction.get(availabilityRef),
+        transaction.get(promotionsRef),
+        transaction.get(packagingPricingRef),
+        ...productRefs.map((ref) => transaction.get(ref)),
+      ]);
       const privateProducts = productSnapshots.map((snapshot, index) => {
         if (!snapshot.exists())
           throw new Error(
@@ -104,6 +115,9 @@ export async function confirmCustomerRequestTransaction(
       const promotions = promotionsSnapshot.exists()
         ? normalizePromotionsSettings(promotionsSnapshot.data())
         : undefined;
+      const packagingPricing = packagingPricingSnapshot.exists()
+        ? normalizePackagingPricing(packagingPricingSnapshot.data())
+        : undefined;
       const privateOptionGroups = await readPrivateOptionGroupsInTransaction(
         firestore,
         transaction,
@@ -116,6 +130,8 @@ export async function confirmCustomerRequestTransaction(
         availability,
         privateOptionGroups,
         promotions,
+        undefined,
+        packagingPricing,
       );
       const result = confirmCustomerRequest(
         current,

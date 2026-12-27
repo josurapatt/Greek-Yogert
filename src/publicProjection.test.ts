@@ -290,6 +290,7 @@ describe("public Customer projection", () => {
       optionGroupIds: ["group-uat-2"],
       updatePolicyAndControl: true,
       updatePromotions: false,
+      updatePackagingPricing: false,
     });
   });
 

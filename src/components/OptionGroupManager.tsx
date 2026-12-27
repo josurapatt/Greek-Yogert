@@ -1,11 +1,18 @@
-import { Archive, Pencil, Plus, RotateCcw, Save } from "lucide-react";
-import { useState } from "react";
+import { Archive, Pencil, Plus, RotateCcw, Save, Tag } from "lucide-react";
+import { useEffect, useState } from "react";
 import {
   catalogueAdminErrorMessage,
   resolveCatalogueDraftIds,
 } from "../catalogueAdmin";
 import { useShowLegacyFields } from "../devMode";
-import { getChoiceSurcharge, getChoiceSurchargeHint, money } from "../lib";
+import {
+  DEFAULT_PACKAGING_PRICING,
+  getChoiceSurcharge,
+  getChoiceSurchargeHint,
+  money,
+  normalizePackagingPricing,
+  validatePackagingPricing,
+} from "../lib";
 import { fallbackOptionGroups } from "../optionCatalogue";
 import { useData } from "../store";
 import PromotionOverrideModal from "./PromotionOverrideModal";
@@ -21,10 +28,12 @@ import type {
   ChoiceSurchargeChannel,
   OptionChoice,
   OptionGroup,
+  SeparatedPackagingPricing,
 } from "../types";
 
 interface Props {
   showLegacyFields?: boolean;
+  onOpenStorePromo?(): void;
 }
 
 interface GroupEditor {
@@ -78,18 +87,66 @@ function formatChoiceBadge(choice: OptionChoice): string {
 
 export default function OptionGroupManager({
   showLegacyFields: showLegacyFieldsProp,
+  onOpenStorePromo,
 }: Props) {
   const sessionLegacyFields = useShowLegacyFields();
   const showLegacyFields = showLegacyFieldsProp ?? sessionLegacyFields;
   const {
     optionGroups: storedOptionGroups,
     promotions: storedPromotions,
+    packagingPricing: storedPackagingPricing,
     catalogueError,
     saveOptionGroup,
     savePromotions,
+    savePackagingPricing,
   } = useData();
   const promotions = storedPromotions ?? DEFAULT_PROMOTIONS_SETTINGS;
+  const currentPackagingPricing = normalizePackagingPricing(
+    storedPackagingPricing ?? DEFAULT_PACKAGING_PRICING,
+  );
   const optionGroups = storedOptionGroups ?? fallbackOptionGroups;
+  const [packagingDraft, setPackagingDraft] =
+    useState<SeparatedPackagingPricing>(() => ({ ...currentPackagingPricing }));
+  const [packagingSaving, setPackagingSaving] = useState(false);
+  const [packagingSaved, setPackagingSaved] = useState(false);
+  const [packagingError, setPackagingError] = useState("");
+  useEffect(() => {
+    setPackagingDraft({
+      walkInQr: currentPackagingPricing.walkInQr,
+      lineman: currentPackagingPricing.lineman,
+      grab: currentPackagingPricing.grab,
+    });
+  }, [
+    currentPackagingPricing.walkInQr,
+    currentPackagingPricing.lineman,
+    currentPackagingPricing.grab,
+  ]);
+  const handleSavePackagingPricing = async () => {
+    const errors = validatePackagingPricing(packagingDraft);
+    if (errors.length > 0) {
+      setPackagingError(errors.join(" • "));
+      return;
+    }
+    try {
+      setPackagingSaving(true);
+      setPackagingError("");
+      await savePackagingPricing?.(packagingDraft);
+      setPackagingSaved(true);
+      setTimeout(() => setPackagingSaved(false), 2000);
+    } catch (cause) {
+      setPackagingError(
+        catalogueAdminErrorMessage(
+          cause,
+          "ไม่สามารถบันทึกราคาแยกท็อปปิ้งได้ กรุณาลองใหม่",
+        ),
+      );
+    } finally {
+      setPackagingSaving(false);
+    }
+  };
+  const customChoicePromoCount = Object.values(
+    promotions.choicePromotions,
+  ).filter((entry) => entry.inheritStoreDiscount === false).length;
   const [editor, setEditor] = useState<GroupEditor | null>(null);
   const [choiceEditor, setChoiceEditor] = useState<ChoiceEditorState | null>(
     null,
@@ -323,6 +380,129 @@ export default function OptionGroupManager({
 
   return (
     <section className="catalogue-panel" aria-labelledby="catalogue-heading">
+      <article className="packaging-pricing-card">
+        <div>
+          <h3>ตั้งค่าราคา “แยกท็อปปิ้ง”</h3>
+          <p>
+            กำหนดค่าบรรจุภัณฑ์เพิ่มต่อถ้วยเมื่อลูกค้าเลือกแยกท็อปปิ้ง
+            (มีผลกับออเดอร์ใหม่ทั้งหน้าร้าน/POS และ Customer QR
+            โดยไม่กระทบประวัติออเดอร์เก่า)
+          </p>
+        </div>
+        <div className="packaging-pricing-grid">
+          <label>
+            หน้าร้าน / QR / OpenChat (บาท)
+            <input
+              type="number"
+              min="0"
+              max="5000"
+              step="1"
+              aria-label="ราคาแยกท็อปปิ้ง หน้าร้าน / QR / OpenChat"
+              value={packagingDraft.walkInQr}
+              onChange={(event) => {
+                setPackagingError("");
+                setPackagingDraft((current) => ({
+                  ...current,
+                  walkInQr: Number(event.target.value),
+                }));
+              }}
+            />
+          </label>
+          <label>
+            LINE MAN (บาท)
+            <input
+              type="number"
+              min="0"
+              max="5000"
+              step="1"
+              aria-label="ราคาแยกท็อปปิ้ง LINE MAN"
+              value={packagingDraft.lineman}
+              onChange={(event) => {
+                setPackagingError("");
+                setPackagingDraft((current) => ({
+                  ...current,
+                  lineman: Number(event.target.value),
+                }));
+              }}
+            />
+          </label>
+          <label>
+            Grab (บาท)
+            <input
+              type="number"
+              min="0"
+              max="5000"
+              step="1"
+              aria-label="ราคาแยกท็อปปิ้ง Grab"
+              value={packagingDraft.grab}
+              onChange={(event) => {
+                setPackagingError("");
+                setPackagingDraft((current) => ({
+                  ...current,
+                  grab: Number(event.target.value),
+                }));
+              }}
+            />
+          </label>
+        </div>
+        {packagingError && (
+          <p className="validation" role="alert">
+            {packagingError}
+          </p>
+        )}
+        <div className="packaging-pricing-footer">
+          <small className="hint">
+            ค่าเริ่มต้นเดิม: หน้าร้าน/QR ฿0 • LINE MAN ฿5 • Grab ฿5
+          </small>
+          <div>
+            {packagingSaved && <small className="saved">บันทึกแล้ว </small>}
+            <button
+              className="primary"
+              type="button"
+              disabled={packagingSaving}
+              onClick={() => void handleSavePackagingPricing()}
+            >
+              <Save />{" "}
+              {packagingSaving ? "กำลังบันทึก…" : "บันทึกราคาแยกท็อปปิ้ง"}
+            </button>
+          </div>
+        </div>
+      </article>
+
+      <article className="topping-promo-summary-card">
+        <div className="topping-promo-summary-head">
+          <div>
+            <div className="promo-topping-card-title">
+              <Tag />
+              <h3>ส่วนลดท็อปปิ้ง / ตัวเลือก</h3>
+              <span
+                className={`status ${promotions.storePromotion.enabled && promotions.storePromotion.applyToToppings ? "completed" : "cancelled"}`}
+              >
+                {promotions.storePromotion.enabled &&
+                promotions.storePromotion.applyToToppings
+                  ? "ลดตามโปรทั้งร้าน"
+                  : "ไม่ลดตามโปรทั้งร้าน"}
+              </span>
+            </div>
+            <p>
+              แตะที่ป้ายท็อปปิ้งหรือตัวเลือกด้านล่างเพื่อตั้งค่าส่วนลดเฉพาะตัวเลือก
+              {customChoicePromoCount > 0
+                ? ` • ตั้งค่าเฉพาะไว้ ${customChoicePromoCount} รายการ`
+                : ""}
+            </p>
+          </div>
+          {onOpenStorePromo && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={onOpenStorePromo}
+            >
+              ตั้งค่าโปรโมชั่นทั้งร้าน
+            </button>
+          )}
+        </div>
+      </article>
+
       <div className="section-heading catalogue-heading">
         <div>
           <h2 id="catalogue-heading">กลุ่มตัวเลือกและท็อปปิ้ง</h2>
@@ -416,32 +596,48 @@ export default function OptionGroupManager({
               </div>
               {visibleChoices.length > 0 && (
                 <div className="catalogue-choice-chip-list">
-                  {visibleChoices.map((choice) => (
-                    <button
-                      type="button"
-                      className={`catalogue-choice-chip ${choice.active ? "" : "archived"}`}
-                      key={choice.id}
-                      onClick={() => {
-                        setChoiceError("");
-                        setChoicePromoDraft(
-                          promotions.choicePromotions[choice.id] ?? {
-                            inheritStoreDiscount: true,
-                          },
-                        );
-                        setChoiceEditor({
-                          source: "card",
-                          group: structuredClone(group),
-                          choice: structuredClone(choice),
-                        });
-                      }}
-                    >
-                      <strong>{choice.name}</strong>
-                      <small>{formatChoiceBadge(choice)}</small>
-                      {!choice.active && (
-                        <span className="status cancelled">เก็บถาวร</span>
-                      )}
-                    </button>
-                  ))}
+                  {visibleChoices.map((choice) => {
+                    const choicePromo = promotions.choicePromotions[choice.id];
+                    const choicePromoLabel =
+                      choicePromo?.inheritStoreDiscount === false
+                        ? choicePromo.overrideMode === "custom"
+                          ? `เฉพาะ ${formatChannelRuleSummary(choicePromo.channels?.walkInQr)}`
+                          : "ไม่ร่วมโปรฯ"
+                        : "";
+                    return (
+                      <button
+                        type="button"
+                        className={`catalogue-choice-chip ${choice.active ? "" : "archived"}`}
+                        key={choice.id}
+                        onClick={() => {
+                          setChoiceError("");
+                          setChoicePromoDraft(
+                            promotions.choicePromotions[choice.id] ?? {
+                              inheritStoreDiscount: true,
+                            },
+                          );
+                          setChoiceEditor({
+                            source: "card",
+                            group: structuredClone(group),
+                            choice: structuredClone(choice),
+                          });
+                        }}
+                      >
+                        <strong>{choice.name}</strong>
+                        <small>{formatChoiceBadge(choice)}</small>
+                        {choicePromoLabel && (
+                          <span
+                            className={`choice-promo-pill ${choicePromo?.overrideMode === "custom" ? "" : "muted-pill"}`}
+                          >
+                            {choicePromoLabel}
+                          </span>
+                        )}
+                        {!choice.active && (
+                          <span className="status cancelled">เก็บถาวร</span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </article>

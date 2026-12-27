@@ -15,7 +15,10 @@ import { defaultProducts, toppings } from "./data";
 import {
   calculateDiscountedPriceBreakdown,
   createOrder,
+  packagingSurchargePerUnit,
   prepareOrderItems,
+  priceCartItem,
+  validatePackagingPricing,
 } from "./lib";
 import { buildPublicProjection } from "./publicProjection";
 import { buildOrderExportRows, completedSalesSummary } from "./reporting";
@@ -24,7 +27,7 @@ import {
   DEFAULT_PROMOTIONS_SETTINGS,
   toPublicPromotionsProjection,
 } from "./utils/discountPricing";
-import type { PromotionsSettings } from "./types";
+import type { PromotionsSettings, SeparatedPackagingPricing } from "./types";
 
 const mockCustomerState = vi.hoisted(() => ({
   products: [] as typeof defaultProducts,
@@ -344,5 +347,185 @@ describe("Staff & Customer promotional UI", () => {
     expect(screen.getAllByText("฿69").length).toBeGreaterThan(0);
     expect(screen.getAllByText("฿62").length).toBeGreaterThan(0);
     expect(screen.getByText(/ส่วนลดโปรโมชั่น/)).toBeTruthy();
+  });
+
+  it("exposes a high-visibility topping discount section and shortcut button inside StorePromotionModal", () => {
+    const onManageToppingPromos = vi.fn();
+    render(
+      <StorePromotionModal
+        initial={activeStorePromo.storePromotion}
+        products={defaultProducts}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+        onManageToppingPromos={onManageToppingPromos}
+      />,
+    );
+    expect(screen.getByText("ส่วนลดท็อปปิ้ง / ตัวเลือก")).toBeTruthy();
+    expect(
+      screen.getByLabelText("ใช้ส่วนลดทั้งร้านกับท็อปปิ้ง/ตัวเลือกด้วย"),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "ตั้งค่าส่วนลดรายท็อปปิ้ง →" }),
+    );
+    expect(onManageToppingPromos).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("configurable separated packaging ('แยกท็อปปิ้ง') pricing", () => {
+  const customPackaging: SeparatedPackagingPricing = {
+    walkInQr: 3,
+    lineman: 8,
+    grab: 10,
+  };
+
+  it("validates packaging pricing bounds strictly", () => {
+    expect(validatePackagingPricing(customPackaging)).toHaveLength(0);
+    expect(
+      validatePackagingPricing({ walkInQr: -1, lineman: 5, grab: 5 }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      validatePackagingPricing({ walkInQr: 2.5, lineman: 5, grab: 5 }).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("applies custom per-channel separated packaging fees in POS, Customer QR, trusted confirmation, and preserves old order snapshots", () => {
+    expect(
+      packagingSurchargePerUnit("หน้าร้าน", "separated", customPackaging),
+    ).toBe(3);
+    expect(
+      packagingSurchargePerUnit("Openchat", "separated", customPackaging),
+    ).toBe(3);
+    expect(
+      packagingSurchargePerUnit("Lineman", "separated", customPackaging),
+    ).toBe(8);
+    expect(
+      packagingSurchargePerUnit("Grab", "separated", customPackaging),
+    ).toBe(10);
+
+    const posItem = priceCartItem(
+      {
+        id: "pos-1",
+        productId: apple.id,
+        productName: apple.name,
+        basePrice: 69,
+        selectedOptions: ["กราโนล่ารสกล้วย"],
+        selectedOptionIds: ["กล้วย"],
+        quantity: 2,
+        unitPrice: 69,
+        toppingPackaging: "separated",
+      },
+      apple,
+      "Grab",
+      toppings,
+      {},
+      undefined,
+      "Grab",
+      undefined,
+      undefined,
+      customPackaging,
+    );
+    expect(posItem.packagingSurchargePerUnit).toBe(10);
+    expect(posItem.packagingSurchargeTotal).toBe(20);
+    expect(posItem.unitPrice).toBe(99); // 89 + 10
+
+    const historicalOrder = createOrder(
+      {
+        customerName: "เก่า",
+        channel: "Grab",
+        paymentMethod: "Platform",
+        items: [posItem],
+      },
+      "hist-1",
+      "Q001",
+    );
+    expect(historicalOrder.items[0].packagingSurchargePerUnit).toBe(10);
+    expect(historicalOrder.total).toBe(198);
+
+    // Changing packagingPricing later must NOT alter historical order snapshot
+    const changedPricing: SeparatedPackagingPricing = {
+      walkInQr: 7,
+      lineman: 15,
+      grab: 20,
+    };
+    expect(historicalOrder.items[0].packagingSurchargePerUnit).toBe(10);
+    expect(historicalOrder.total).toBe(198);
+
+    // Customer QR & trusted confirmation enforce the live configured walkInQr fee
+    const qrRequest = createCustomerRequest(
+      "qr-pack-1",
+      "anon-uid",
+      [
+        {
+          id: "qr-line-1",
+          productId: apple.id,
+          productName: apple.name,
+          basePrice: 69,
+          selectedOptions: ["กราโนล่ารสกล้วย"],
+          selectedOptionIds: ["กล้วย"],
+          quantity: 1,
+          unitPrice: 76,
+          toppingPackaging: "separated",
+        },
+      ],
+      defaultProducts,
+      {},
+      {},
+      "2026-12-27T05:00:00.000Z",
+      undefined,
+      undefined,
+      changedPricing,
+    );
+    expect(qrRequest.items[0].packagingSurchargePerUnit).toBe(7);
+    expect(qrRequest.total).toBe(76);
+
+    expect(
+      rebuildTrustedCustomerConfirmation(
+        qrRequest,
+        defaultProducts,
+        {},
+        undefined,
+        undefined,
+        undefined,
+        changedPricing,
+      ).total,
+    ).toBe(76);
+
+    // Mismatched fee must be rejected
+    expect(() =>
+      rebuildTrustedCustomerConfirmation(
+        qrRequest,
+        defaultProducts,
+        {},
+        undefined,
+        undefined,
+        undefined,
+        customPackaging,
+      ),
+    ).toThrow("คำขอไม่ตรงกับเมนูปัจจุบัน");
+
+    // Public projection projects ONLY walkInQr (no lineman / grab leak)
+    const proj = buildPublicProjection(
+      defaultProducts,
+      {},
+      undefined,
+      undefined,
+      customPackaging,
+    );
+    expect(proj.packagingPricing).toEqual({ schemaVersion: 1, walkInQr: 3 });
+    expect(JSON.stringify(proj.packagingPricing)).not.toContain("lineman");
+    expect(JSON.stringify(proj.packagingPricing)).not.toContain("grab");
+  });
+
+  it("displays custom separated packaging fee on ProductModal even before selecting it", () => {
+    render(
+      <ProductModal
+        product={apple}
+        channel="หน้าร้าน"
+        packagingPricing={customPackaging}
+        onClose={vi.fn()}
+        onSave={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/\+฿3\/ถ้วย/)).toBeTruthy();
   });
 });

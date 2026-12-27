@@ -24,11 +24,13 @@ import {
   serializePrivateOptionChoice,
   serializePrivateOptionGroup,
 } from "../src/optionCataloguePersistence";
+import { normalizePackagingPricing } from "../src/lib";
 import { normalizePromotionsSettings } from "../src/utils/discountPricing";
 import type {
   OptionGroup,
   Product,
   PromotionsSettings,
+  SeparatedPackagingPricing,
   ToppingAvailability,
 } from "../src/types";
 
@@ -43,6 +45,7 @@ const approvedWriteNamespaces = [
   "publicMenu/*",
   "publicSettings/toppingAvailability",
   "publicSettings/promotions",
+  "publicSettings/packagingPricing",
   "publicSettings/customerRequestPolicy",
   "publicProjectionControl/current",
 ] as const;
@@ -126,6 +129,7 @@ interface ExistingProjectionState {
   publicGroups: Record<string, unknown>;
   publicAvailability?: unknown;
   publicPromotions?: unknown;
+  publicPackagingPricing?: unknown;
   publicRequestPolicy?: unknown;
   control?: unknown;
 }
@@ -221,6 +225,7 @@ function buildResult(
   existing: ExistingProjectionState,
   expectedFingerprint?: string,
   promotions?: PromotionsSettings,
+  packagingPricing?: SeparatedPackagingPricing,
 ) {
   const catalogue = mergeOptionGroupsWithFallback(persistedGroups);
   if (mode === "dry-run") {
@@ -252,6 +257,7 @@ function buildResult(
     availability,
     catalogue,
     promotions,
+    packagingPricing,
   );
   const diff = diffPublicProjection(
     projection,
@@ -272,6 +278,10 @@ function buildResult(
     existing.publicPromotions,
     projection.promotions,
   );
+  const packagingPricingCurrent = exactCurrentValue(
+    existing.publicPackagingPricing,
+    projection.packagingPricing,
+  );
   const requestPolicyCurrent = exactCurrentValue(
     existing.publicRequestPolicy,
     projection.requestPolicy,
@@ -291,6 +301,7 @@ function buildResult(
     diff.groupsStale.length +
     (availabilityCurrent ? 0 : 1) +
     (promotionsCurrent ? 0 : 1) +
+    (packagingPricingCurrent ? 0 : 1) +
     (requestPolicyCurrent ? 0 : 1) +
     (controlCurrent ? 0 : 1);
   return {
@@ -299,6 +310,7 @@ function buildResult(
     privateGroupCreates,
     availabilityCurrent,
     promotionsCurrent,
+    packagingPricingCurrent,
     requestPolicyCurrent,
     controlCurrent,
     report: {
@@ -338,6 +350,7 @@ function buildResult(
         optionGroupsNeedingReplacement: diff.groupsUpdate,
         availability: availabilityCurrent ? "current" : "update",
         promotions: promotionsCurrent ? "current" : "update",
+        packagingPricing: packagingPricingCurrent ? "current" : "update",
         requestPolicy: requestPolicyCurrent ? "current" : "update",
         control: controlCurrent ? "current" : "update",
       },
@@ -352,6 +365,7 @@ function buildResult(
         publicOptionGroupRemovals: diff.groupsStale,
         availabilityUpdate: !availabilityCurrent,
         promotionsUpdate: !promotionsCurrent,
+        packagingPricingUpdate: !packagingPricingCurrent,
         requestPolicyUpdate: !requestPolicyCurrent,
         controlUpdate: !controlCurrent,
         approvedWriteNamespaces,
@@ -421,6 +435,7 @@ async function offlineDryRun(
         publicGroups: projection.optionGroups,
         publicAvailability: { availability: projection.availability },
         publicPromotions: projection.promotions,
+        publicPackagingPricing: projection.packagingPricing,
         publicRequestPolicy: projection.requestPolicy,
         control: projection.control,
       }
@@ -481,10 +496,12 @@ async function remoteRun(
     optionGroupsSnapshot,
     availabilitySnapshot,
     promotionsSnapshot,
+    packagingPricingSnapshot,
     publicMenuSnapshot,
     publicOptionGroupsSnapshot,
     publicAvailabilitySnapshot,
     publicPromotionsSnapshot,
+    publicPackagingPricingSnapshot,
     publicRequestPolicySnapshot,
     controlSnapshot,
   ] = await Promise.all([
@@ -495,6 +512,7 @@ async function remoteRun(
       .get(),
     firestore.doc("settings/toppingAvailability").get(),
     firestore.doc("settings/promotions").get(),
+    firestore.doc("settings/packagingPricing").get(),
     firestore.collection("publicMenu").get(),
     firestore
       .collection("publicOptionGroups")
@@ -502,6 +520,7 @@ async function remoteRun(
       .get(),
     firestore.doc("publicSettings/toppingAvailability").get(),
     firestore.doc("publicSettings/promotions").get(),
+    firestore.doc("publicSettings/packagingPricing").get(),
     firestore.doc("publicSettings/customerRequestPolicy").get(),
     firestore.doc("publicProjectionControl/current").get(),
   ]);
@@ -559,6 +578,9 @@ async function remoteRun(
     publicPromotions: publicPromotionsSnapshot.exists
       ? publicPromotionsSnapshot.data()
       : undefined,
+    publicPackagingPricing: publicPackagingPricingSnapshot.exists
+      ? publicPackagingPricingSnapshot.data()
+      : undefined,
     publicRequestPolicy: publicRequestPolicySnapshot.exists
       ? publicRequestPolicySnapshot.data()
       : undefined,
@@ -566,6 +588,9 @@ async function remoteRun(
   };
   const promotions = promotionsSnapshot.exists
     ? normalizePromotionsSettings(promotionsSnapshot.data())
+    : undefined;
+  const packagingPricing = packagingPricingSnapshot.exists
+    ? normalizePackagingPricing(packagingPricingSnapshot.data())
     : undefined;
   const result = buildResult(
     mode,
@@ -579,6 +604,7 @@ async function remoteRun(
     existing,
     expectedFingerprint,
     promotions,
+    packagingPricing,
   );
   if (
     expectedFingerprint &&
@@ -639,6 +665,11 @@ async function remoteRun(
     batch.set(
       firestore.doc("publicSettings/promotions"),
       result.projection.promotions,
+    );
+  if (!result.packagingPricingCurrent)
+    batch.set(
+      firestore.doc("publicSettings/packagingPricing"),
+      result.projection.packagingPricing,
     );
   if (!result.requestPolicyCurrent)
     batch.set(

@@ -26,6 +26,7 @@ export default function CustomerOrderPage() {
     optionGroups,
     availability,
     promotions,
+    packagingPricing,
     loading,
     orderingControl = { status: "enabled", enabled: true, message: "" },
     pendingSubmission = null,
@@ -59,6 +60,8 @@ export default function CustomerOrderPage() {
       optionGroups,
       "customerQr",
       promotions,
+      undefined,
+      packagingPricing,
     );
   } catch (cause) {
     console.error("Customer basket catalogue state is temporarily invalid", {
@@ -384,6 +387,7 @@ export default function CustomerOrderPage() {
           product={selected}
           optionGroups={optionGroups}
           promotions={promotions}
+          packagingPricing={packagingPricing}
           channel={customerStorefrontChannel}
           initial={editingItem ?? undefined}
           availability={availability}

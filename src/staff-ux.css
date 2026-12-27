@@ -584,11 +584,18 @@
 .switch input {
   position: absolute;
   inset: 0;
+  z-index: 2;
   width: 100%;
   height: 100%;
   margin: 0;
   opacity: 0;
   cursor: pointer;
+}
+
+.switch span {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
 }
 
 .switch input:disabled {
@@ -1319,5 +1326,182 @@
   .promo-override-summary {
     flex-direction: column;
     align-items: stretch;
+  }
+}
+
+.store-promo-banner-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+}
+
+.store-promo-banner-actions button {
+  min-height: 44px;
+}
+
+.manage-card-prices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.65rem;
+  margin: 0.25rem 0 0.35rem;
+  font-size: 0.84rem;
+  color: #5b5368;
+}
+
+.manage-card-prices > span {
+  white-space: nowrap;
+}
+
+.manage-card-prices s {
+  color: #9385a3;
+  margin-right: 0.2rem;
+}
+
+.manage-card-prices b {
+  color: #b42318;
+}
+
+.source-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.source-status-pill.from-menu {
+  background: #ece8f1;
+  color: #51475f;
+}
+
+.source-status-pill.from-availability {
+  background: #fff2dc;
+  color: #8a5600;
+}
+
+.promo-topping-card {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.9rem 1rem;
+  border-radius: 16px;
+  border: 1.5px solid #d7c7ec;
+  background: #f9f4ff;
+}
+
+.promo-topping-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+}
+
+.promo-topping-card-head > div {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.promo-topping-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.promo-topping-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.promo-topping-card-footer small {
+  color: #5e536e;
+  flex: 1 1 220px;
+}
+
+.packaging-pricing-card,
+.topping-promo-summary-card {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: #faf8fd;
+}
+
+.packaging-pricing-card h3,
+.topping-promo-summary-card h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.packaging-pricing-card p,
+.topping-promo-summary-card p {
+  margin: 0.15rem 0 0;
+  color: #675e75;
+  font-size: 0.88rem;
+}
+
+.packaging-pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.packaging-pricing-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+}
+
+.packaging-pricing-footer .primary,
+.topping-promo-summary-card button {
+  min-height: 44px;
+}
+
+.topping-promo-summary-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.choice-promo-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  background: #fde8e8;
+  color: #b42318;
+  font-size: 0.7rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.choice-promo-pill.muted-pill {
+  background: #ece8f1;
+  color: #5b5169;
+}
+
+@media (max-width: 680px) {
+  .packaging-pricing-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .store-promo-banner-actions {
+    width: 100%;
+  }
+
+  .store-promo-banner-actions button {
+    flex: 1 1 180px;
   }
 }

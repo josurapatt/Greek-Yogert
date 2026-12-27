@@ -12,6 +12,8 @@ describe("promotional discount CSS & UAT workflow guardrails", () => {
     expect(customerCss).toContain(".customer-price-discounted");
     expect(staffCss).toContain(".promo-modal");
     expect(catalogueCss).not.toMatch(/\.switch\s+input\s*\{\s*width:\s*auto/);
+    expect(staffCss).toMatch(/\.switch\s+input\s*\{[^}]*z-index:\s*2/);
+    expect(staffCss).toMatch(/\.switch\s+span\s*\{[^}]*pointer-events:\s*none/);
   });
 
   it("pins the UAT preview workflow strictly to greek-yogert-customer-uat-2026", () => {
@@ -33,5 +35,7 @@ describe("promotional discount CSS & UAT workflow guardrails", () => {
     expect(rules).toContain("validCustomerItemPromo");
     expect(rules).toContain("validAppliedPromotion");
     expect(rules).toContain("value.channel == 'walkInQr'");
+    expect(rules).toContain("match /publicSettings/packagingPricing");
+    expect(rules).toContain("validPublicPackagingPricing");
   });
 });

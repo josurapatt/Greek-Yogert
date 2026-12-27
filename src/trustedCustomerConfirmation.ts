@@ -4,7 +4,12 @@ import {
   customerStorefrontChannel,
   toCustomerRequestItem,
 } from "./customerOrder";
-import { orderTotals, prepareOrderItems } from "./lib";
+import {
+  normalizeToppingPackaging,
+  orderTotals,
+  packagingSurchargePerUnit,
+  prepareOrderItems,
+} from "./lib";
 import { assertCustomerRequestPolicy } from "./customerRequestPolicy";
 import { selectedOptionLabels } from "./optionCatalogue";
 import type {
@@ -13,6 +18,7 @@ import type {
   OptionGroup,
   Product,
   PromotionsSettings,
+  SeparatedPackagingPricing,
   ToppingAvailability,
 } from "./types";
 
@@ -105,6 +111,7 @@ export function rebuildTrustedCustomerConfirmation(
   privateOptionGroups?: OptionGroup[],
   promotions?: PromotionsSettings,
   now?: Date | string | number,
+  packagingPricing?: SeparatedPackagingPricing,
 ): TrustedCustomerConfirmation {
   try {
     assertCustomerRequestPolicy(request, privateProducts, {
@@ -168,6 +175,7 @@ export function rebuildTrustedCustomerConfirmation(
         "customerQr",
         promotions,
         now,
+        packagingPricing,
       );
     } catch (cause) {
       mismatch(
@@ -175,8 +183,13 @@ export function rebuildTrustedCustomerConfirmation(
       );
     }
     const canonical = toCustomerRequestItem(canonicalFull);
-    if (canonical.packagingSurchargePerUnit !== 0)
-      mismatch("คำขอลูกค้าต้องไม่มีค่าบริการแยกท็อปปิ้ง");
+    const expectedSurcharge = packagingSurchargePerUnit(
+      customerStorefrontChannel,
+      normalizeToppingPackaging(submitted.toppingPackaging),
+      packagingPricing,
+    );
+    if (canonical.packagingSurchargePerUnit !== expectedSurcharge)
+      mismatch("ค่าบริการแยกท็อปปิ้งไม่ตรงกับเมนูปัจจุบัน");
     assertSnapshotMatches(submitted, canonical);
     return canonicalFull;
   });

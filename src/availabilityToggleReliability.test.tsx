@@ -187,6 +187,96 @@ describe("availability toggle reliability", () => {
     );
   });
 
+  it("flips a Main Menu switch on the 1st click, sends disabledSource: 'menu', and does not snap back before snapshot arrives", async () => {
+    mocks.saveProduct.mockResolvedValueOnce(undefined);
+
+    render(<ProductsPage />);
+    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
+
+    const firstName = mocks.products[0].name;
+    const toggle = screen.getByLabelText(
+      `สถานะเปิดขาย ${firstName}`,
+    ) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+
+    fireEvent.click(toggle);
+    await waitFor(() => {
+      expect(mocks.saveProduct).toHaveBeenCalledTimes(1);
+      expect(toggle.disabled).toBe(false);
+    });
+    expect(mocks.saveProduct).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: mocks.products[0].id,
+        active: false,
+        disabledSource: "menu",
+      }),
+    );
+    // Must stay flipped even though mocks.products has not been updated yet!
+    expect(toggle.checked).toBe(false);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("sends disabledSource: 'availability' when toggled OFF from Stock Check and clears it when re-enabled", async () => {
+    mocks.saveProduct.mockResolvedValue(undefined);
+
+    render(<ProductsPage />);
+    const firstName = mocks.products[0].name;
+    const toggle = screen.getByLabelText(
+      `เปิดขาย ${firstName}`,
+    ) as HTMLInputElement;
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    expect(mocks.saveProduct).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        id: mocks.products[0].id,
+        active: false,
+        disabledSource: "availability",
+      }),
+    );
+    expect(toggle.checked).toBe(false);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // Turn back ON on the very next single click
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.disabled).toBe(false));
+    expect(mocks.saveProduct).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        id: mocks.products[0].id,
+        active: true,
+        disabledSource: undefined,
+      }),
+    );
+    expect(toggle.checked).toBe(true);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("handles rapid toggles across multiple products with zero false internet alerts", async () => {
+    mocks.saveProduct.mockResolvedValue(undefined);
+
+    render(<ProductsPage />);
+    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
+
+    const t1 = screen.getByLabelText(
+      `สถานะเปิดขาย ${mocks.products[0].name}`,
+    ) as HTMLInputElement;
+    const t2 = screen.getByLabelText(
+      `สถานะเปิดขาย ${mocks.products[1].name}`,
+    ) as HTMLInputElement;
+
+    fireEvent.click(t1);
+    fireEvent.click(t2);
+    await waitFor(() => {
+      expect(t1.disabled).toBe(false);
+      expect(t2.disabled).toBe(false);
+    });
+    expect(t1.checked).toBe(false);
+    expect(t2.checked).toBe(false);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("surfaces listener syncError visibly on ProductsPage", () => {
     mocks.syncError = "การเชื่อมต่อรายการสินค้าขาดหาย กรุณารีเฟรชหน้าเว็บ";
     render(<ProductsPage />);

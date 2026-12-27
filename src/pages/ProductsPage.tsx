@@ -1,5 +1,5 @@
 import { Copy, Plus, Save, Tag } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "../catalogue.css";
 import GlobalPackagingAvailabilityToggle from "../components/GlobalPackagingAvailabilityToggle";
 import OptionGroupManager from "../components/OptionGroupManager";
@@ -32,6 +32,10 @@ import {
   resolveProductPromotion,
   validateProductPromotion,
 } from "../utils/discountPricing";
+import {
+  sortProductsForManagement,
+  type OptimisticProductState,
+} from "../utils/productSorting";
 import type {
   ChannelGroup,
   ChannelToppingRules,
@@ -39,6 +43,7 @@ import type {
   OptionGroup,
   OrderChannel,
   Product,
+  ProductDisabledSource,
 } from "../types";
 
 type ProductsTab = "availability" | "products" | "groups";
@@ -105,9 +110,6 @@ export default function ProductsPage() {
   } = useData();
   const promotions = storedPromotions ?? DEFAULT_PROMOTIONS_SETTINGS;
   const showLegacyFields = useShowLegacyFields();
-  const products = [...storedProducts].sort((a, b) =>
-    a.name.localeCompare(b.name),
-  );
   const optionGroups = storedOptionGroups ?? fallbackOptionGroups;
   const catalogueToppings =
     optionGroups.find((group) => group.id === toppingsOptionGroupId)?.choices ??
@@ -132,9 +134,13 @@ export default function ProductsPage() {
   const [pendingProductIds, setPendingProductIds] = useState<Set<string>>(
     () => new Set(),
   );
-  const [optimisticProductActive, setOptimisticProductActive] = useState<
-    Record<string, boolean>
+  const [optimisticProductState, setOptimisticProductState] = useState<
+    Record<string, OptimisticProductState>
   >({});
+  const products = sortProductsForManagement(
+    storedProducts,
+    optimisticProductState,
+  );
   const [productStatusError, setProductStatusError] = useState("");
   const [pendingChoiceIds, setPendingChoiceIds] = useState<Set<string>>(
     () => new Set(),
@@ -145,6 +151,47 @@ export default function ProductsPage() {
   const [choiceError, setChoiceError] = useState("");
   const [storePromoOpen, setStorePromoOpen] = useState(false);
   const [itemPromoModalOpen, setItemPromoModalOpen] = useState(false);
+
+  // Clear optimistic overrides ONLY once stored state matches the committed value
+  // (prevents visual snap-back when Firestore long-polling snapshots lag behind commit).
+  useEffect(() => {
+    setOptimisticProductState((current) => {
+      const entries = Object.entries(current);
+      if (entries.length === 0) return current;
+      let changed = false;
+      const next = { ...current };
+      for (const [id, expected] of entries) {
+        const stored = storedProducts.find((entry) => entry.id === id);
+        if (!stored) continue;
+        const storedSource =
+          stored.active === false ? (stored.disabledSource ?? null) : null;
+        const expectedSource =
+          expected.active === false ? (expected.disabledSource ?? null) : null;
+        if (stored.active === expected.active && storedSource === expectedSource) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [storedProducts]);
+
+  useEffect(() => {
+    setOptimisticChoiceAvailable((current) => {
+      const entries = Object.entries(current);
+      if (entries.length === 0) return current;
+      let changed = false;
+      const next = { ...current };
+      for (const [id, expected] of entries) {
+        const stored = toppingAvailability[id] !== false;
+        if (stored === expected) {
+          delete next[id];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [toppingAvailability]);
 
   const change = <K extends keyof Product>(key: K, value: Product[K]) =>
     setEditing((product) => (product ? { ...product, [key]: value } : product));
@@ -191,7 +238,10 @@ export default function ProductsPage() {
       setSaving(true);
       setSaveError("");
       productSelectedOptionLimits(editing, optionGroups);
-      await saveProduct(editing);
+      const productToSave: Product = editing.active
+        ? { ...editing, disabledSource: undefined }
+        : editing;
+      await saveProduct(productToSave);
       setSaved(editing.id);
       setEditing(null);
       setItemPromoModalOpen(false);
@@ -213,25 +263,39 @@ export default function ProductsPage() {
     setEditing(normalizeProduct(product));
   };
 
-  const toggleProductActive = async (product: Product) => {
+  const toggleProductActive = async (
+    product: Product,
+    source: ProductDisabledSource,
+  ) => {
     if (pendingProductIds.has(product.id)) return;
-    const nextActive = !(optimisticProductActive[product.id] ?? product.active);
+    const currentState = optimisticProductState[product.id];
+    const currentActive = currentState ? currentState.active : product.active;
+    const nextActive = !currentActive;
+    const nextDisabledSource: ProductDisabledSource | null = nextActive
+      ? null
+      : source;
     setPendingProductIds((current) => {
       const next = new Set(current);
       next.add(product.id);
       return next;
     });
-    setOptimisticProductActive((current) => ({
+    setOptimisticProductState((current) => ({
       ...current,
-      [product.id]: nextActive,
+      [product.id]: { active: nextActive, disabledSource: nextDisabledSource },
     }));
     setProductStatusError("");
     try {
-      await withTimeout(
-        saveProduct({ ...product, active: nextActive }),
-        AVAILABILITY_WRITE_TIMEOUT_MS,
-      );
+      const payload: Product = nextActive
+        ? { ...product, active: true, disabledSource: undefined }
+        : { ...product, active: false, disabledSource: source };
+      await withTimeout(saveProduct(payload), AVAILABILITY_WRITE_TIMEOUT_MS);
     } catch (cause) {
+      // Roll back optimistic state strictly on failure or timeout.
+      setOptimisticProductState((current) => {
+        const next = { ...current };
+        delete next[product.id];
+        return next;
+      });
       setProductStatusError(
         catalogueAdminErrorMessage(
           cause,
@@ -242,11 +306,6 @@ export default function ProductsPage() {
       setPendingProductIds((current) => {
         const next = new Set(current);
         next.delete(product.id);
-        return next;
-      });
-      setOptimisticProductActive((current) => {
-        const next = { ...current };
-        delete next[product.id];
         return next;
       });
     }
@@ -273,6 +332,11 @@ export default function ProductsPage() {
         AVAILABILITY_WRITE_TIMEOUT_MS,
       );
     } catch (cause) {
+      setOptimisticChoiceAvailable((current) => {
+        const next = { ...current };
+        delete next[availabilityId];
+        return next;
+      });
       setChoiceError(
         catalogueAdminErrorMessage(
           cause,
@@ -283,11 +347,6 @@ export default function ProductsPage() {
       setPendingChoiceIds((current) => {
         const next = new Set(current);
         next.delete(availabilityId);
-        return next;
-      });
-      setOptimisticChoiceAvailable((current) => {
-        const next = { ...current };
-        delete next[availabilityId];
         return next;
       });
     }
@@ -396,8 +455,11 @@ export default function ProductsPage() {
           </div>
           <div className="availability-grid availability-products-grid">
             {products.map((product) => {
-              const isActive =
-                optimisticProductActive[product.id] ?? product.active;
+              const optState = optimisticProductState[product.id];
+              const isActive = optState ? optState.active : product.active;
+              const disabledSource = optState
+                ? optState.disabledSource
+                : product.disabledSource;
               const isPending = pendingProductIds.has(product.id);
               return (
                 <article
@@ -412,6 +474,16 @@ export default function ProductsPage() {
                     <div>
                       <strong>{product.name}</strong>
                       <small>{money(getProductPrice(product, "หน้าร้าน"))}</small>
+                      {!isActive && disabledSource === "menu" && (
+                        <span className="source-status-pill from-menu">
+                          ปิดจากเมนูหลัก
+                        </span>
+                      )}
+                      {!isActive && disabledSource === "availability" && (
+                        <span className="source-status-pill from-availability">
+                          ของหมดชั่วคราว
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="availability-product-action">
@@ -426,7 +498,9 @@ export default function ProductsPage() {
                         type="checkbox"
                         checked={isActive}
                         disabled={isPending}
-                        onChange={() => void toggleProductActive(product)}
+                        onChange={() =>
+                          void toggleProductActive(product, "availability")
+                        }
                       />
                       <span />
                     </label>
@@ -537,24 +611,46 @@ export default function ProductsPage() {
                     )}
                   </p>
                 </div>
-                <button
-                  className="secondary"
-                  type="button"
-                  onClick={() => setStorePromoOpen(true)}
-                >
-                  ตั้งค่าโปรโมชั่นทั้งร้าน
-                </button>
+                <div className="store-promo-banner-actions">
+                  <button
+                    className="secondary"
+                    type="button"
+                    onClick={() => setActiveTab("groups")}
+                  >
+                    ส่วนลดท็อปปิ้ง
+                  </button>
+                  <button
+                    className="primary"
+                    type="button"
+                    onClick={() => setStorePromoOpen(true)}
+                  >
+                    ตั้งค่าโปรโมชั่นทั้งร้าน
+                  </button>
+                </div>
               </article>
             );
           })()}
           <div className="manage-grid">
             {products.map((product) => {
-              const isActive =
-                optimisticProductActive[product.id] ?? product.active;
+              const optState = optimisticProductState[product.id];
+              const isActive = optState ? optState.active : product.active;
+              const disabledSource = optState
+                ? optState.disabledSource
+                : product.disabledSource;
               const isPending = pendingProductIds.has(product.id);
               const walkInPromo = resolveProductPromotion(
                 product,
                 "หน้าร้าน",
+                promotions,
+              );
+              const linemanPromo = resolveProductPromotion(
+                product,
+                "Lineman",
+                promotions,
+              );
+              const grabPromo = resolveProductPromotion(
+                product,
+                "Grab",
                 promotions,
               );
               const walkInBadge = formatPromotionBadge(
@@ -566,6 +662,20 @@ export default function ProductsPage() {
               const hasCustomOverride =
                 product.promotion?.inheritStoreDiscount === false &&
                 product.promotion?.overrideMode === "custom";
+              const renderPrice = (
+                label: string,
+                promo: ReturnType<typeof resolveProductPromotion>,
+              ) =>
+                promo.discountAmount > 0 ? (
+                  <span>
+                    {label} <s>{money(promo.originalPrice)}</s>{" "}
+                    <b>{money(promo.finalPrice)}</b>
+                  </span>
+                ) : (
+                  <span>
+                    {label} {money(promo.originalPrice)}
+                  </span>
+                );
               return (
                 <article
                   className={`manage-card ${!isActive ? "disabled" : ""}`}
@@ -577,12 +687,11 @@ export default function ProductsPage() {
                   />
                   <div>
                     <h2>{product.name}</h2>
-                    <p>
-                      หน้าร้าน {money(getProductPrice(product, "หน้าร้าน"))} •
-                      Openchat {money(getProductPrice(product, "Openchat"))} •
-                      LINE MAN {money(getProductPrice(product, "Lineman"))} •
-                      Grab {money(getProductPrice(product, "Grab"))}
-                    </p>
+                    <div className="manage-card-prices">
+                      {renderPrice("หน้าร้าน/QR", walkInPromo)}
+                      {renderPrice("LINE MAN", linemanPromo)}
+                      {renderPrice("Grab", grabPromo)}
+                    </div>
                     <div className="manage-card-meta">
                       <strong>
                         {productOptionSummary(product, optionGroups)}
@@ -591,18 +700,28 @@ export default function ProductsPage() {
                         <span className="promo-pill">
                           {walkInPromo.appliedPromotion.source ===
                           "item_override"
-                            ? `เฉพาะเมนู ${walkInBadge}`
-                            : `ลด ${walkInBadge.replace("-", "")}`}
+                            ? `ลดเฉพาะเมนู ${walkInBadge}`
+                            : `ลดทั้งร้าน ${walkInBadge}`}
                         </span>
                       )}
                       {optedOut && (
                         <span className="promo-pill muted-pill">
-                          ไม่ร่วมโปร
+                          ไม่ร่วมโปรฯ
                         </span>
                       )}
                       {!walkInBadge && hasCustomOverride && (
                         <span className="promo-pill muted-pill">
                           ตั้งค่าโปรเฉพาะเมนู
+                        </span>
+                      )}
+                      {!isActive && disabledSource === "menu" && (
+                        <span className="source-status-pill from-menu">
+                          ปิดจากเมนูหลัก
+                        </span>
+                      )}
+                      {!isActive && disabledSource === "availability" && (
+                        <span className="source-status-pill from-availability">
+                          ของหมดชั่วคราว
                         </span>
                       )}
                     </div>
@@ -616,7 +735,7 @@ export default function ProductsPage() {
                       type="checkbox"
                       checked={isActive}
                       disabled={isPending}
-                      onChange={() => void toggleProductActive(product)}
+                      onChange={() => void toggleProductActive(product, "menu")}
                     />
                     <span />
                   </label>
@@ -636,7 +755,10 @@ export default function ProductsPage() {
 
       {activeTab === "groups" && (
         <section role="tabpanel">
-          <OptionGroupManager showLegacyFields={showLegacyFields} />
+          <OptionGroupManager
+            showLegacyFields={showLegacyFields}
+            onOpenStorePromo={() => setStorePromoOpen(true)}
+          />
         </section>
       )}
 
@@ -1200,6 +1322,10 @@ export default function ProductsPage() {
           initial={promotions.storePromotion}
           products={products}
           onClose={() => setStorePromoOpen(false)}
+          onManageToppingPromos={() => {
+            setStorePromoOpen(false);
+            setActiveTab("groups");
+          }}
           onSave={async (nextStorePromotion) => {
             await savePromotions({
               ...promotions,
