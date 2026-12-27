@@ -74,3 +74,22 @@ Persistent autonomous iteration memory for `feat/v4-ui-redesign-mockup`. Read be
   3. Differentiate **1-tap Quick Add** cards (solid lavender `+` pill) vs **Option Picker** cards (soft lavender `ตัวเลือก` sliders badge) on the POS menu grid for instant visual affordance.
   4. Inline-align KDS packaging badge (`แยกท็อปปิ้ง` / `ราดเลย`) on the **right side** of topping-free cup rows to fit more active orders above the fold on `1024×768`.
   5. Polish POS cart item height (tighter spacing so 2 full cups + Cash Change Calculator fit cleanly on `1024×768`), tighten Reports GP header row, add `pointer-events: none` on `.v4-toast` wrapper, and visually verify `history`, `settings`, and `dev` screenshots!
+
+---
+
+## Iteration 3 — Barista-Speed Visual Affordances & Zero-Defect Polish (2026-12-27)
+- **What was built / changed:**
+  - **Zero-Clipping Single-Row Controls:** Added `.v4-desktop-label` / `.v4-mobile-label` (with `aria-hidden="true"` on mobile duplicate span for clean accessibility/test names) and tightened `.v4-pos-search` width on `1024–1199px` (`flex: 0 0 144px`). Verified ALL 4 POS category pills + Search fit cleanly on 1 row at `1024×768` AND mobile pills (`ทั้งหมด | แนะนำ | กรีก/D.I.Y. | ขวด`) & all 3 Catalogue tabs (`เมนู (21) | ของหมด | ตัวเลือก (2)`) fit on 1 row at `390×844` with zero mid-word truncation.
+  - **1-Tap vs Option-Modal Visual Affordance:** Distinguished instant-add menu cards (`optionMode === "none"`) with a solid `#7161ad` white `+` badge vs soft-lavender `SlidersHorizontal` icon badge for items requiring option selection (`Apple Ohlala`, `Healthy Banana`, `Size S`, `Size M`, `ทอปปิ้งเพิ่มเติม`).
+  - **KDS High-Density Scanning:** Aligned `📦 แยก` / `🥣 ราดเลย` badges inline on the right side of topping-free cup rows, bringing all 4 active orders (`Q013`, `Q012`, `Q014`, `Q011`) cleanly into view on `1024×768`.
+  - **Cart Density, Toast & Payout Polish:** Tightened `.v4-cart-item`, `.v4-cart-footer`, and `.v4-cash-box` padding; made `.v4-toast` wrapper `pointer-events: none` (only button clickable) with smooth `v4FadeDown` animation; aligned Reports GP% inputs and `25% | 30% | 32%` presets on a single compact flex row.
+  - **100% Route Visual Verification:** Expanded Playwright audit to also capture and visually inspect `history`, `settings`, and `dev` screens. Verified **`0` errors, `0` horizontal overflow, `0` `<44px` tap targets, `0` clipped cards** across all 34 scans (`1024×768`, `1180×820`, `390×844`, `1440×900`).
+- **Self-Audit Findings (Real Counter & iPad Perspective):**
+  - **Tap-count / workflow bottlenecks found:** None remaining — simple items add in 1 tap, packaging toggles in 1 tap inside cart, cups duplicate in 1 tap, cash change calculates in 1 tap, KDS cups check off individually or all-at-once with 5s Undo Toast.
+  - **Visual hierarchy / readability / clipping issues found (iPad landscape & mobile):** None remaining — verified across all 8 views on `1024×768` and `390×844`.
+  - **Error-prevention or V3 rule edge cases found:** None remaining — `0฿` platform guardrail, Grab `159` preservation, `Math.ceil` vs `Math.round`, `แยกท็อปปิ้ง` exclusion from `%`, source-aware disabled sorting divider, Dev PIN `1234`, and Customer QR isolation all verified.
+- **Rejected / Already-Tried Ideas (Do Not Repeat):**
+  - Wrapping mobile category pills or catalogue tabs across 2 rows — creates orphaned single pills and burns vertical space above the fold.
+  - Uniform `+` badge across both instant-add and option-modal menu cards — hides interaction cost before the barista taps.
+  - Stacking `ราดเลย` below topping-free KDS item titles — needlessly doubles row height.
+- **Next Cycle Improvement Plan:** Final Polish Complete

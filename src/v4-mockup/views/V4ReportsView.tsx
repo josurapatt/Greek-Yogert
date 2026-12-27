@@ -148,46 +148,44 @@ export default function V4ReportsView() {
               ประมาณการยอดรับจริงสุทธิหลังหัก GP
             </h2>
           </div>
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.4rem" }}>
-            <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
-              <label className="v4-field" style={{ width: 120 }}>
-                <span>GP LINE MAN (%)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={60}
-                  value={linemanGpPercent}
-                  onChange={(e) =>
-                    setLinemanGpPercent(Math.max(0, Math.min(60, Number(e.target.value) || 0)))
-                  }
-                />
-              </label>
-              <label className="v4-field" style={{ width: 110 }}>
-                <span>GP Grab (%)</span>
-                <input
-                  type="number"
-                  min={0}
-                  max={60}
-                  value={grabGpPercent}
-                  onChange={(e) =>
-                    setGrabGpPercent(Math.max(0, Math.min(60, Number(e.target.value) || 0)))
-                  }
-                />
-              </label>
-            </div>
+          <div style={{ display: "flex", alignItems: "flex-end", gap: "0.55rem", flexWrap: "wrap" }}>
+            <label className="v4-field" style={{ width: 112 }}>
+              <span>GP LINE MAN (%)</span>
+              <input
+                type="number"
+                min={0}
+                max={60}
+                value={linemanGpPercent}
+                onChange={(e) =>
+                  setLinemanGpPercent(Math.max(0, Math.min(60, Number(e.target.value) || 0)))
+                }
+              />
+            </label>
+            <label className="v4-field" style={{ width: 100 }}>
+              <span>GP Grab (%)</span>
+              <input
+                type="number"
+                min={0}
+                max={60}
+                value={grabGpPercent}
+                onChange={(e) =>
+                  setGrabGpPercent(Math.max(0, Math.min(60, Number(e.target.value) || 0)))
+                }
+              />
+            </label>
             <div style={{ display: "flex", gap: "0.3rem", flexWrap: "wrap" }}>
               {[25, 30, 32].map((gp) => (
                 <button
                   key={gp}
                   type="button"
                   className={`v4-pill-btn ${linemanGpPercent === gp && grabGpPercent === gp ? "active" : ""}`}
-                  style={{ minHeight: 44, padding: "0 0.7rem", fontSize: "0.78rem" }}
+                  style={{ minHeight: 44, padding: "0 0.65rem", fontSize: "0.78rem" }}
                   onClick={() => {
                     setLinemanGpPercent(gp);
                     setGrabGpPercent(gp);
                   }}
                 >
-                  ตั้งคู่ {gp}%
+                  {gp}%
                 </button>
               ))}
             </div>

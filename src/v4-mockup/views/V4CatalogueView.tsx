@@ -218,7 +218,8 @@ export default function V4CatalogueView() {
           className={`v4-tab ${tab === "menu" ? "active" : ""}`}
           onClick={() => setTab("menu")}
         >
-          เมนูหลัก ({products.length})
+          <span className="v4-desktop-label">เมนูหลัก ({products.length})</span>
+          <span className="v4-mobile-label" aria-hidden="true">เมนู ({products.length})</span>
         </button>
         <button
           type="button"
@@ -227,7 +228,8 @@ export default function V4CatalogueView() {
           className={`v4-tab ${tab === "availability" ? "active" : ""}`}
           onClick={() => setTab("availability")}
         >
-          เช็คของหมด
+          <span className="v4-desktop-label">เช็คของหมด</span>
+          <span className="v4-mobile-label" aria-hidden="true">ของหมด</span>
         </button>
         <button
           type="button"
@@ -236,7 +238,13 @@ export default function V4CatalogueView() {
           className={`v4-tab ${tab === "options" ? "active" : ""}`}
           onClick={() => setTab("options")}
         >
-          <SlidersHorizontal size={17} /> ตัวเลือก / ท็อปปิ้ง ({optionGroups.length})
+          <SlidersHorizontal size={16} />
+          <span className="v4-desktop-label">
+            ตัวเลือก / ท็อปปิ้ง ({optionGroups.length})
+          </span>
+          <span className="v4-mobile-label" aria-hidden="true">
+            ตัวเลือก ({optionGroups.length})
+          </span>
         </button>
       </div>
 

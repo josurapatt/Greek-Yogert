@@ -194,10 +194,22 @@ export default function V4QueueView() {
                             <span className="v4-kds-check" aria-hidden="true">
                               {checked && <Check size={17} strokeWidth={3} />}
                             </span>
-                            <span className="v4-kds-cup-body">
+                            <span
+                              className="v4-kds-cup-body"
+                              style={
+                                item.selectedOptions.length === 0
+                                  ? {
+                                      flexDirection: "row",
+                                      alignItems: "center",
+                                      justifyContent: "space-between",
+                                      gap: "0.45rem",
+                                    }
+                                  : undefined
+                              }
+                            >
                               <span className="v4-kds-cup-name">
                                 {item.productName}
-                                {item.quantity > 1 ? ` (แก้ว ${cupNumber}/${item.quantity})` : ""}
+                                {item.quantity > 1 ? ` (${cupNumber}/${item.quantity})` : ""}
                               </span>
                               {item.selectedOptions.length > 0 && (
                                 <span className="v4-kds-cup-opts">
@@ -205,7 +217,7 @@ export default function V4QueueView() {
                                 </span>
                               )}
                               <span className={`v4-pack-badge ${isSep ? "sep" : "inc"}`}>
-                                {isSep ? "📦 แยกท็อปปิ้ง" : "🥣 ราดเลย"}
+                                {isSep ? "📦 แยก" : "🥣 ราดเลย"}
                               </span>
                             </span>
                           </button>

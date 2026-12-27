@@ -5,6 +5,7 @@ import {
   Plus,
   Search,
   ShoppingBag,
+  SlidersHorizontal,
   Trash2,
   X,
 } from "lucide-react";
@@ -26,6 +27,13 @@ import {
 } from "../mockData";
 import V4OptionModal from "./V4OptionModal";
 import V4Thumb from "./V4Thumb";
+
+const V4_MOBILE_CATEGORY_LABELS: Record<V4ProductCategory, string> = {
+  all: "ทั้งหมด",
+  recommended: "แนะนำ",
+  "plain-diy": "กรีก/D.I.Y.",
+  bottled: "ขวด",
+};
 
 function cartItemIsZeroPlatform(
   products: Product[],
@@ -210,7 +218,12 @@ export default function V4PosView() {
                     className={`v4-pill-btn ${category === cat ? "active" : ""}`}
                     onClick={() => setCategory(cat)}
                   >
-                    {V4_CATEGORY_LABELS[cat]}
+                    <span className="v4-desktop-label">
+                      {V4_CATEGORY_LABELS[cat]}
+                    </span>
+                    <span className="v4-mobile-label" aria-hidden="true">
+                      {V4_MOBILE_CATEGORY_LABELS[cat]}
+                    </span>
                   </button>
                 ),
               )}
@@ -300,16 +313,28 @@ export default function V4PosView() {
                       width: 28,
                       height: 28,
                       borderRadius: 9,
-                      background: "#ebe6f6",
-                      color: "#57468f",
+                      background:
+                        product.optionMode === "none" ? "#7161ad" : "#ebe6f6",
+                      color:
+                        product.optionMode === "none" ? "#ffffff" : "#57468f",
                       display: "grid",
                       placeItems: "center",
                       fontWeight: 900,
                       fontSize: "1.1rem",
+                      flexShrink: 0,
                     }}
+                    title={
+                      product.optionMode === "none"
+                        ? "แตะ 1 ครั้งเพิ่มลงตะกร้าทันที"
+                        : "แตะเพื่อเลือกตัวเลือก"
+                    }
                     aria-hidden="true"
                   >
-                    +
+                    {product.optionMode === "none" ? (
+                      "+"
+                    ) : (
+                      <SlidersHorizontal size={14} strokeWidth={2.5} />
+                    )}
                   </span>
                 </div>
               </button>
