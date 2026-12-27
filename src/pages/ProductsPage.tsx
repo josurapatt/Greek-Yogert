@@ -1,5 +1,5 @@
 import { Copy, Plus, Save, Tag } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "../catalogue.css";
 import GlobalPackagingAvailabilityToggle from "../components/GlobalPackagingAvailabilityToggle";
 import OptionGroupManager from "../components/OptionGroupManager";
@@ -33,9 +33,10 @@ import {
   validateProductPromotion,
 } from "../utils/discountPricing";
 import {
-  sortProductsForManagement,
+  partitionProductsForManagement,
   type OptimisticProductState,
 } from "../utils/productSorting";
+import { createToggleCoalescer } from "../utils/toggleCoalescer";
 import type {
   ChannelGroup,
   ChannelToppingRules,
@@ -137,10 +138,15 @@ export default function ProductsPage() {
   const [optimisticProductState, setOptimisticProductState] = useState<
     Record<string, OptimisticProductState>
   >({});
-  const products = sortProductsForManagement(
-    storedProducts,
-    optimisticProductState,
+  const coalescerRef = useRef(
+    createToggleCoalescer<{
+      active: boolean;
+      disabledSource: ProductDisabledSource | null;
+      product: Product;
+    }>(),
   );
+  const { primary: primaryProducts, menuDisabled: menuDisabledProducts } =
+    partitionProductsForManagement(storedProducts, optimisticProductState);
   const [productStatusError, setProductStatusError] = useState("");
   const [pendingChoiceIds, setPendingChoiceIds] = useState<Set<string>>(
     () => new Set(),
@@ -152,8 +158,9 @@ export default function ProductsPage() {
   const [storePromoOpen, setStorePromoOpen] = useState(false);
   const [itemPromoModalOpen, setItemPromoModalOpen] = useState(false);
 
-  // Clear optimistic overrides ONLY once stored state matches the committed value
-  // (prevents visual snap-back when Firestore long-polling snapshots lag behind commit).
+  // Clear optimistic overrides ONLY when no write is in flight for that ID,
+  // the committed revision matches, and stored state equals expected state.
+  // This prevents delayed snapshots or earlier completions from bouncing toggles.
   useEffect(() => {
     setOptimisticProductState((current) => {
       const entries = Object.entries(current);
@@ -161,6 +168,7 @@ export default function ProductsPage() {
       let changed = false;
       const next = { ...current };
       for (const [id, expected] of entries) {
+        if (!coalescerRef.current.canReconcile(id, expected.rev ?? 0)) continue;
         const stored = storedProducts.find((entry) => entry.id === id);
         if (!stored) continue;
         const storedSource =
@@ -267,47 +275,90 @@ export default function ProductsPage() {
     product: Product,
     source: ProductDisabledSource,
   ) => {
-    if (pendingProductIds.has(product.id)) return;
     const currentState = optimisticProductState[product.id];
     const currentActive = currentState ? currentState.active : product.active;
     const nextActive = !currentActive;
     const nextDisabledSource: ProductDisabledSource | null = nextActive
       ? null
       : source;
+    const { rev, shouldStartFlush } = coalescerRef.current.schedule(
+      product.id,
+      {
+        active: nextActive,
+        disabledSource: nextDisabledSource,
+        product,
+      },
+    );
+
+    setOptimisticProductState((current) => ({
+      ...current,
+      [product.id]: {
+        active: nextActive,
+        disabledSource: nextDisabledSource,
+        rev,
+      },
+    }));
     setPendingProductIds((current) => {
       const next = new Set(current);
       next.add(product.id);
       return next;
     });
-    setOptimisticProductState((current) => ({
-      ...current,
-      [product.id]: { active: nextActive, disabledSource: nextDisabledSource },
-    }));
     setProductStatusError("");
-    try {
-      const payload: Product = nextActive
-        ? { ...product, active: true, disabledSource: undefined }
-        : { ...product, active: false, disabledSource: source };
-      await withTimeout(saveProduct(payload), AVAILABILITY_WRITE_TIMEOUT_MS);
-    } catch (cause) {
-      // Roll back optimistic state strictly on failure or timeout.
-      setOptimisticProductState((current) => {
-        const next = { ...current };
-        delete next[product.id];
-        return next;
-      });
-      setProductStatusError(
-        catalogueAdminErrorMessage(
-          cause,
-          "ไม่สามารถเปลี่ยนสถานะเมนูได้ กรุณาลองใหม่",
-        ),
-      );
-    } finally {
-      setPendingProductIds((current) => {
-        const next = new Set(current);
-        next.delete(product.id);
-        return next;
-      });
+
+    // If a flush loop is already active for this product, it will pick up the
+    // latest coalesced intent right after the current write completes.
+    if (!shouldStartFlush) return;
+
+    while (true) {
+      const intent = coalescerRef.current.getLatest(product.id);
+      if (!intent) break;
+      try {
+        const payload: Product = intent.value.active
+          ? {
+              ...intent.value.product,
+              active: true,
+              disabledSource: undefined,
+            }
+          : {
+              ...intent.value.product,
+              active: false,
+              disabledSource: intent.value.disabledSource ?? source,
+            };
+        await withTimeout(saveProduct(payload), AVAILABILITY_WRITE_TIMEOUT_MS);
+        const done = coalescerRef.current.markCommitted(product.id, intent.rev);
+        if (done) {
+          setPendingProductIds((current) => {
+            const next = new Set(current);
+            next.delete(product.id);
+            return next;
+          });
+          break;
+        }
+      } catch (cause) {
+        const { isLatest } = coalescerRef.current.markFailed(
+          product.id,
+          intent.rev,
+        );
+        if (isLatest) {
+          setOptimisticProductState((current) => {
+            const next = { ...current };
+            delete next[product.id];
+            return next;
+          });
+          setPendingProductIds((current) => {
+            const next = new Set(current);
+            next.delete(product.id);
+            return next;
+          });
+          setProductStatusError(
+            catalogueAdminErrorMessage(
+              cause,
+              "ไม่สามารถเปลี่ยนสถานะเมนูได้ กรุณาลองใหม่",
+            ),
+          );
+          break;
+        }
+      }
     }
   };
 
@@ -445,128 +496,149 @@ export default function ProductsPage() {
         </div>
       )}
 
-      {activeTab === "availability" && (
-        <section className="availability-panel" role="tabpanel">
-          <GlobalPackagingAvailabilityToggle className="global-packaging-summary" />
-
-          <div className="section-heading">
-            <h2>สถานะเมนูหลัก</h2>
-            <p>เปิดหรือปิดขายเมนูหลักได้อย่างรวดเร็ว มีผลทั้งหน้าร้านและ QR</p>
-          </div>
-          <div className="availability-grid availability-products-grid">
-            {products.map((product) => {
-              const optState = optimisticProductState[product.id];
-              const isActive = optState ? optState.active : product.active;
-              const disabledSource = optState
-                ? optState.disabledSource
-                : product.disabledSource;
-              const isPending = pendingProductIds.has(product.id);
-              return (
-                <article
-                  className={`availability-card availability-product-card ${isActive ? "available" : "sold-out"}`}
-                  key={product.id}
-                >
-                  <div className="availability-product-info">
-                    <ProductImage
-                      product={product}
-                      emojiClassName="availability-emoji"
-                    />
-                    <div>
-                      <strong>{product.name}</strong>
-                      <small>{money(getProductPrice(product, "หน้าร้าน"))}</small>
-                      {!isActive && disabledSource === "menu" && (
-                        <span className="source-status-pill from-menu">
-                          ปิดจากเมนูหลัก
-                        </span>
-                      )}
-                      {!isActive && disabledSource === "availability" && (
-                        <span className="source-status-pill from-availability">
-                          ของหมดชั่วคราว
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <div className="availability-product-action">
-                    <span
-                      className={`status ${isActive ? "completed" : "cancelled"}`}
-                    >
-                      {isActive ? "เปิดขาย" : "ปิดขาย"}
+      {activeTab === "availability" && (() => {
+        const renderAvailabilityCard = (product: Product) => {
+          const optState = optimisticProductState[product.id];
+          const isActive = optState ? optState.active : product.active;
+          const disabledSource = optState
+            ? optState.disabledSource
+            : product.disabledSource;
+          const isPending = pendingProductIds.has(product.id);
+          return (
+            <article
+              className={`availability-card availability-product-card ${isActive ? "available" : "sold-out"}`}
+              key={product.id}
+            >
+              <div className="availability-product-info">
+                <ProductImage
+                  product={product}
+                  emojiClassName="availability-emoji"
+                />
+                <div>
+                  <strong>{product.name}</strong>
+                  <small>{money(getProductPrice(product, "หน้าร้าน"))}</small>
+                  {!isActive && disabledSource === "menu" && (
+                    <span className="source-status-pill from-menu">
+                      ปิดจากเมนูหลัก
                     </span>
-                    <label className="switch">
-                      <input
-                        aria-label={`เปิดขาย ${product.name}`}
-                        type="checkbox"
-                        checked={isActive}
-                        disabled={isPending}
-                        onChange={() =>
-                          void toggleProductActive(product, "availability")
-                        }
-                      />
-                      <span />
-                    </label>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-
-          <div className="section-heading">
-            <h2>สถานะตัวเลือก ท็อปปิ้ง และรสชาติ</h2>
-            <p>
-              ใช้ร่วมกันทุกช่องทาง หากต้องการแก้ประเภทหรือราคาเพิ่มไปที่แท็บ
-              “กลุ่มตัวเลือก &amp; ท็อปปิ้ง”
-            </p>
-          </div>
-          <div className="availability-grid">
-            {activeChoices.map(({ group, choice }) => {
-              const availabilityId = choice.availabilityId ?? choice.id;
-              const available =
-                optimisticChoiceAvailable[availabilityId] ??
-                toppingAvailability[availabilityId] !== false;
-              const isPending = pendingChoiceIds.has(availabilityId);
-              return (
-                <article
-                  className={`availability-card ${available ? "available" : "sold-out"}`}
-                  key={`${group.id}/${choice.id}`}
+                  )}
+                  {!isActive && disabledSource === "availability" && (
+                    <span className="source-status-pill from-availability">
+                      ของหมดชั่วคราว
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="availability-product-action">
+                <span
+                  className={`status ${isActive ? "completed" : "cancelled"}`}
                 >
-                  <div className="availability-choice-info">
-                    <strong>{choice.name}</strong>
-                    <small>
-                      {group.displayName} ·{" "}
-                      {choice.classification === "premium" ? "พรีเมียม" : "ปกติ"}
-                      {choice.surcharge > 0
-                        ? ` · +${choice.surcharge} บาท`
-                        : ""}
-                    </small>
-                  </div>
-                  <div className="availability-product-action">
-                    <b className={available ? "state-available" : "state-out"}>
-                      {available ? "เปิดขาย" : "หมด"}
-                    </b>
-                    <button
-                      type="button"
-                      className="secondary availability-card-toggle"
-                      disabled={isPending}
-                      onClick={() =>
-                        void changeChoiceAvailability(
-                          availabilityId,
-                          !available,
-                        )
-                      }
-                    >
-                      {isPending
-                        ? "กำลังบันทึก…"
-                        : available
-                          ? "ปิดขาย"
-                          : "เปิดขาย"}
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </section>
-      )}
+                  {isActive ? "เปิดขาย" : "ปิดขาย"}
+                </span>
+                <label className="switch" data-pending={isPending || undefined}>
+                  <input
+                    aria-label={`เปิดขาย ${product.name}`}
+                    aria-busy={isPending || undefined}
+                    type="checkbox"
+                    checked={isActive}
+                    onChange={() =>
+                      void toggleProductActive(product, "availability")
+                    }
+                  />
+                  <span />
+                </label>
+              </div>
+            </article>
+          );
+        };
+        return (
+          <section className="availability-panel" role="tabpanel">
+            <GlobalPackagingAvailabilityToggle className="global-packaging-summary" />
+
+            <div className="section-heading">
+              <h2>สถานะเมนูหลัก</h2>
+              <p>เปิดหรือปิดขายเมนูหลักได้อย่างรวดเร็ว มีผลทั้งหน้าร้านและ QR</p>
+            </div>
+            <div className="availability-grid availability-products-grid">
+              {primaryProducts.map(renderAvailabilityCard)}
+            </div>
+            {menuDisabledProducts.length > 0 && (
+              <>
+                <div
+                  className="disabled-section-divider"
+                  role="separator"
+                  aria-label={`ปิดการขายจากเมนูหลัก (${menuDisabledProducts.length} รายการ)`}
+                >
+                  <span>
+                    ปิดการขายจากเมนูหลัก ({menuDisabledProducts.length} รายการ)
+                  </span>
+                </div>
+                <div className="availability-grid availability-products-grid">
+                  {menuDisabledProducts.map(renderAvailabilityCard)}
+                </div>
+              </>
+            )}
+
+            <div className="section-heading">
+              <h2>สถานะตัวเลือก ท็อปปิ้ง และรสชาติ</h2>
+              <p>
+                ใช้ร่วมกันทุกช่องทาง หากต้องการแก้ประเภทหรือราคาเพิ่มไปที่แท็บ
+                “กลุ่มตัวเลือก &amp; ท็อปปิ้ง”
+              </p>
+            </div>
+            <div className="availability-grid">
+              {activeChoices.map(({ group, choice }) => {
+                const availabilityId = choice.availabilityId ?? choice.id;
+                const available =
+                  optimisticChoiceAvailable[availabilityId] ??
+                  toppingAvailability[availabilityId] !== false;
+                const isPending = pendingChoiceIds.has(availabilityId);
+                return (
+                  <article
+                    className={`availability-card ${available ? "available" : "sold-out"}`}
+                    key={`${group.id}/${choice.id}`}
+                  >
+                    <div className="availability-choice-info">
+                      <strong>{choice.name}</strong>
+                      <small>
+                        {group.displayName} ·{" "}
+                        {choice.classification === "premium"
+                          ? "พรีเมียม"
+                          : "ปกติ"}
+                        {choice.surcharge > 0
+                          ? ` · +${choice.surcharge} บาท`
+                          : ""}
+                      </small>
+                    </div>
+                    <div className="availability-product-action">
+                      <b className={available ? "state-available" : "state-out"}>
+                        {available ? "เปิดขาย" : "หมด"}
+                      </b>
+                      <button
+                        type="button"
+                        className="secondary availability-card-toggle"
+                        disabled={isPending}
+                        onClick={() =>
+                          void changeChoiceAvailability(
+                            availabilityId,
+                            !available,
+                          )
+                        }
+                      >
+                        {isPending
+                          ? "กำลังบันทึก…"
+                          : available
+                            ? "ปิดขาย"
+                            : "เปิดขาย"}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })()}
 
       {activeTab === "products" && (
         <section role="tabpanel">
@@ -630,8 +702,8 @@ export default function ProductsPage() {
               </article>
             );
           })()}
-          <div className="manage-grid">
-            {products.map((product) => {
+          {(() => {
+            const renderManageCard = (product: Product) => {
               const optState = optimisticProductState[product.id];
               const isActive = optState ? optState.active : product.active;
               const disabledSource = optState
@@ -729,12 +801,12 @@ export default function ProductsPage() {
                       <small className="saved">บันทึกแล้ว</small>
                     )}
                   </div>
-                  <label className="switch">
+                  <label className="switch" data-pending={isPending || undefined}>
                     <input
                       aria-label={`สถานะเปิดขาย ${product.name}`}
+                      aria-busy={isPending || undefined}
                       type="checkbox"
                       checked={isActive}
-                      disabled={isPending}
                       onChange={() => void toggleProductActive(product, "menu")}
                     />
                     <span />
@@ -748,8 +820,32 @@ export default function ProductsPage() {
                   </button>
                 </article>
               );
-            })}
-          </div>
+            };
+            return (
+              <>
+                <div className="manage-grid">
+                  {primaryProducts.map(renderManageCard)}
+                </div>
+                {menuDisabledProducts.length > 0 && (
+                  <>
+                    <div
+                      className="disabled-section-divider"
+                      role="separator"
+                      aria-label={`ปิดการขายจากเมนูหลัก (${menuDisabledProducts.length} รายการ)`}
+                    >
+                      <span>
+                        ปิดการขายจากเมนูหลัก ({menuDisabledProducts.length}{" "}
+                        รายการ)
+                      </span>
+                    </div>
+                    <div className="manage-grid">
+                      {menuDisabledProducts.map(renderManageCard)}
+                    </div>
+                  </>
+                )}
+              </>
+            );
+          })()}
         </section>
       )}
 
@@ -1320,7 +1416,7 @@ export default function ProductsPage() {
       {storePromoOpen && (
         <StorePromotionModal
           initial={promotions.storePromotion}
-          products={products}
+          products={[...primaryProducts, ...menuDisabledProducts]}
           onClose={() => setStorePromoOpen(false)}
           onManageToppingPromos={() => {
             setStorePromoOpen(false);

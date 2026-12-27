@@ -72,4 +72,5 @@
 /src/utils/discountPricing.ts text eol=lf
 /src/utils/productSorting.test.ts text eol=lf
 /src/utils/productSorting.ts text eol=lf
+/src/utils/toggleCoalescer.ts text eol=lf
 /WORK_LOG.md text eol=lf

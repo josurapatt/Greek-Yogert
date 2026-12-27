@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { defaultProducts, normalizeProduct } from "../data";
-import { sortProductsForManagement } from "./productSorting";
+import {
+  partitionProductsForManagement,
+  sortProductsForManagement,
+} from "./productSorting";
 import type { Product } from "../types";
 
 const makeProduct = (
@@ -37,6 +40,10 @@ describe("sortProductsForManagement (source-aware card sorting)", () => {
 
     const sorted = sortProductsForManagement(products);
     expect(sorted.map((p) => p.id)).toEqual(["b", "c", "d", "a", "e"]);
+
+    const { primary, menuDisabled } = partitionProductsForManagement(products);
+    expect(primary.map((p) => p.id)).toEqual(["b", "c", "d"]);
+    expect(menuDisabled.map((p) => p.id)).toEqual(["a", "e"]);
   });
 
   it("moves a product to the bottom immediately when optimistically turned OFF from Main Menu and clears it on re-enable", () => {

@@ -607,6 +607,36 @@
   cursor: wait;
 }
 
+.switch[data-pending="true"] span {
+  opacity: 0.72;
+}
+
+.disabled-section-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.35rem 0 0.95rem;
+  color: #6b617a;
+  font-size: 0.84rem;
+  font-weight: 800;
+}
+
+.disabled-section-divider::before,
+.disabled-section-divider::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--border);
+}
+
+.disabled-section-divider span {
+  padding: 0.22rem 0.75rem;
+  border-radius: 999px;
+  background: #f1edf6;
+  border: 1px solid #dfd7eb;
+  white-space: nowrap;
+}
+
 .availability-error-toast {
   position: sticky;
   top: 76px;

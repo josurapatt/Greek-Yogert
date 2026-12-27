@@ -106,4 +106,45 @@ describe("Firebase initialization ordering", () => {
     expect(initialization.getFirestore).toHaveBeenCalledTimes(1);
     expect(mod.db).toEqual({ name: "firestore-fallback" });
   });
+
+  it("forces long polling on iPadOS Safari (both classic iPad UA and iPadOS 13+ desktop UA)", async () => {
+    const originalUa = navigator.userAgent;
+    const originalTouch = navigator.maxTouchPoints;
+    try {
+      Object.defineProperty(navigator, "userAgent", {
+        value: "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+        configurable: true,
+      });
+      await import("./firebase");
+      expect(initialization.initializeFirestore).toHaveBeenLastCalledWith(
+        expect.anything(),
+        { experimentalForceLongPolling: true },
+      );
+
+      vi.resetModules();
+      vi.clearAllMocks();
+      Object.defineProperty(navigator, "userAgent", {
+        value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15",
+        configurable: true,
+      });
+      Object.defineProperty(navigator, "maxTouchPoints", {
+        value: 5,
+        configurable: true,
+      });
+      await import("./firebase");
+      expect(initialization.initializeFirestore).toHaveBeenLastCalledWith(
+        expect.anything(),
+        { experimentalForceLongPolling: true },
+      );
+    } finally {
+      Object.defineProperty(navigator, "userAgent", {
+        value: originalUa,
+        configurable: true,
+      });
+      Object.defineProperty(navigator, "maxTouchPoints", {
+        value: originalTouch,
+        configurable: true,
+      });
+    }
+  });
 });

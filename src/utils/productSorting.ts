@@ -3,21 +3,27 @@ import type { Product, ProductDisabledSource } from "../types";
 export interface OptimisticProductState {
   active: boolean;
   disabledSource?: ProductDisabledSource | null;
+  rev?: number;
+}
+
+export interface PartitionedProducts {
+  primary: Product[];
+  menuDisabled: Product[];
 }
 
 /**
- * Sorts products consistently across both Main Menu (`เมนูหลัก`) and Stock Check (`เช็คของหมด`):
- * - Rule A: Products turned OFF from Main Menu (`disabledSource === "menu"`) move to the bottom.
- * - Rule B: Products turned OFF from Stock Check (`disabledSource === "availability"`) stay in place.
- * - Rule C: Active products (or legacy disabled products with no `disabledSource`) stay in place.
+ * Partitions products into:
+ * - `primary`: active items, items turned OFF from Stock Check (`availability`),
+ *   and legacy disabled items with no `disabledSource`.
+ * - `menuDisabled`: strictly items turned OFF from Main Menu (`menu`).
  * Relative order within each group is alphabetical by Thai/English name.
  */
-export function sortProductsForManagement(
+export function partitionProductsForManagement(
   products: Product[],
   optimistic?: Record<string, OptimisticProductState>,
-): Product[] {
-  const top: Product[] = [];
-  const bottom: Product[] = [];
+): PartitionedProducts {
+  const primary: Product[] = [];
+  const menuDisabled: Product[] = [];
 
   for (const product of products) {
     const override = optimistic?.[product.id];
@@ -26,11 +32,28 @@ export function sortProductsForManagement(
       ? override.disabledSource
       : product.disabledSource;
     const moveToBottom = !effectiveActive && effectiveSource === "menu";
-    if (moveToBottom) bottom.push(product);
-    else top.push(product);
+    if (moveToBottom) menuDisabled.push(product);
+    else primary.push(product);
   }
 
   const byName = (left: Product, right: Product) =>
     left.name.localeCompare(right.name);
-  return [...top.sort(byName), ...bottom.sort(byName)];
+  return {
+    primary: primary.sort(byName),
+    menuDisabled: menuDisabled.sort(byName),
+  };
+}
+
+/**
+ * Sorts products consistently across both Main Menu (`เมนูหลัก`) and Stock Check (`เช็คของหมด`).
+ */
+export function sortProductsForManagement(
+  products: Product[],
+  optimistic?: Record<string, OptimisticProductState>,
+): Product[] {
+  const { primary, menuDisabled } = partitionProductsForManagement(
+    products,
+    optimistic,
+  );
+  return [...primary, ...menuDisabled];
 }

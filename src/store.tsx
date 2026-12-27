@@ -73,7 +73,7 @@ import {
 } from "./staffFirestore";
 import { subscribeProductImages } from "./productImages";
 import {
-  AVAILABILITY_WRITE_TIMEOUT_MS,
+  CATALOGUE_WRITE_TIMEOUT_MS,
   createSerialQueue,
   withTimeout,
 } from "./utils/asyncQueue";
@@ -299,6 +299,55 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [catalogueError, setCatalogueError] = useState("");
   const [syncError, setSyncError] = useState("");
   const catalogueWriteQueueRef = useRef(createSerialQueue());
+  const productsRef = useRef<Product[]>(products);
+  const optionGroupsRef = useRef<OptionGroup[]>(optionGroups);
+  useEffect(() => {
+    productsRef.current = products;
+  }, [products]);
+  useEffect(() => {
+    optionGroupsRef.current = optionGroups;
+  }, [optionGroups]);
+
+  const loadProductsAndCatalogue = async (
+    firestore: Firestore,
+  ): Promise<{ products: Product[]; catalogue: OptionGroup[] }> => {
+    if (productsRef.current.length > 0 && optionGroupsRef.current.length > 0) {
+      return {
+        products: productsRef.current.map(normalizeProduct),
+        catalogue: optionGroupsRef.current,
+      };
+    }
+    const [current, catalogue] = await Promise.all([
+      getDocs(query(collection(firestore, "products"), limit(100))),
+      readPrivateOptionGroups(firestore),
+    ]);
+    return {
+      products: current.docs.map((entry) =>
+        normalizeProduct(entry.data() as Product),
+      ),
+      catalogue,
+    };
+  };
+
+  const runWithContentionRetry = async <T,>(
+    task: () => Promise<T>,
+  ): Promise<T> => {
+    try {
+      return await task();
+    } catch (cause) {
+      const code =
+        cause &&
+        typeof cause === "object" &&
+        "code" in cause &&
+        typeof cause.code === "string"
+          ? cause.code.toLowerCase()
+          : "";
+      if (code.includes("aborted")) {
+        return task();
+      }
+      throw cause;
+    }
+  };
   const [orders, setOrders] = useState<ShopOrder[]>(() =>
     firebaseReady ? [] : readLocal(ORDERS_KEY, []),
   );
@@ -606,25 +655,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const firestore = db;
       return catalogueWriteQueueRef.current.enqueue(() =>
         withTimeout(
-          (async () => {
+          runWithContentionRetry(async () => {
+            const { products: currentProducts, catalogue } =
+              await loadProductsAndCatalogue(firestore);
             const controlRef = doc(
               firestore,
               "publicProjectionControl",
               publicProjectionControlId,
             );
-            const [baselineControl, current, catalogue] = await Promise.all([
-              getDoc(controlRef),
-              getDocs(query(collection(firestore, "products"), limit(100))),
-              readPrivateOptionGroups(firestore),
-            ]);
-            const baselineControlVersion = catalogueControlVersion(
-              baselineControl.exists(),
-              baselineControl.data(),
-            );
-            const currentProducts = current.docs.map((entry) =>
-              normalizeProduct(entry.data() as Product),
-            );
-            let committedProducts: Product[] = currentProducts;
             let committedCatalogue: OptionGroup[] = catalogue;
             await runTransaction(firestore, async (transaction) => {
               const availabilityRef = doc(
@@ -638,17 +676,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 "settings",
                 "packagingPricing",
               );
-              const [
-                control,
-                availability,
-                promotionsSnapshot,
-                packagingSnapshot,
-              ] = await Promise.all([
-                transaction.get(controlRef),
-                transaction.get(availabilityRef),
-                transaction.get(promotionsRef),
-                transaction.get(packagingPricingRef),
-              ]);
+              const [, availability, promotionsSnapshot, packagingSnapshot] =
+                await Promise.all([
+                  transaction.get(controlRef),
+                  transaction.get(availabilityRef),
+                  transaction.get(promotionsRef),
+                  transaction.get(packagingPricingRef),
+                ]);
               const canonicalAvailability =
                 (availability.data()?.availability as
                   | ToppingAvailability
@@ -659,11 +693,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
               const canonicalPackagingPricing = packagingSnapshot.exists()
                 ? normalizePackagingPricing(packagingSnapshot.data())
                 : undefined;
-              assertCatalogueControlUnchanged(
-                baselineControlVersion,
-                control.exists(),
-                control.data(),
-              );
               const currentProjection = buildPublicProjection(
                 currentProducts,
                 canonicalAvailability,
@@ -676,7 +705,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 products: currentProducts,
                 catalogue,
               });
-              committedProducts = prepared.products;
               committedCatalogue = prepared.catalogue;
               const projection = buildPublicProjection(
                 prepared.products,
@@ -708,10 +736,23 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 projection,
               );
             });
-            setProducts(mergeProducts(committedProducts));
+            // Targeted reconciliation: update ONLY the committed product so
+            // saving A never overwrites B's newer state during rapid toggles.
+            const nextProducts = [
+              ...productsRef.current.filter(
+                (entry) => entry.id !== normalized.id,
+              ),
+              normalized,
+            ];
+            productsRef.current = nextProducts;
+            optionGroupsRef.current = committedCatalogue;
+            setProducts((prev) => [
+              ...prev.filter((entry) => entry.id !== normalized.id),
+              normalized,
+            ]);
             setOptionGroups(committedCatalogue);
-          })(),
-          AVAILABILITY_WRITE_TIMEOUT_MS,
+          }),
+          CATALOGUE_WRITE_TIMEOUT_MS,
         ),
       );
     } else {
@@ -854,7 +895,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const firestore = db;
       return catalogueWriteQueueRef.current.enqueue(() =>
         withTimeout(
-          (async () => {
+          runWithContentionRetry(async () => {
+            const { products: currentProducts, catalogue } =
+              await loadProductsAndCatalogue(firestore);
             const controlRef = doc(
               firestore,
               "publicProjectionControl",
@@ -871,22 +914,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
               "settings",
               "packagingPricing",
             );
-            const [baselineControl, currentProductsSnapshot, catalogue] =
-              await Promise.all([
-                getDoc(controlRef),
-                getDocs(query(collection(firestore, "products"), limit(100))),
-                readPrivateOptionGroups(firestore),
-              ]);
-            const baselineControlVersion = catalogueControlVersion(
-              baselineControl.exists(),
-              baselineControl.data(),
-            );
-            const currentProducts = currentProductsSnapshot.docs.map((entry) =>
-              normalizeProduct(entry.data() as Product),
-            );
             await runTransaction(firestore, async (transaction) => {
               const [
-                control,
+                ,
                 availability,
                 currentPromotionsSnapshot,
                 packagingSnapshot,
@@ -896,11 +926,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 transaction.get(promotionsRef),
                 transaction.get(packagingPricingRef),
               ]);
-              assertCatalogueControlUnchanged(
-                baselineControlVersion,
-                control.exists(),
-                control.data(),
-              );
               const canonicalAvailability =
                 (availability.data()?.availability as
                   | ToppingAvailability
@@ -934,8 +959,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
               );
             });
             setPromotions(normalized);
-          })(),
-          AVAILABILITY_WRITE_TIMEOUT_MS,
+          }),
+          CATALOGUE_WRITE_TIMEOUT_MS,
         ),
       );
     } else {
@@ -952,7 +977,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const firestore = db;
       return catalogueWriteQueueRef.current.enqueue(() =>
         withTimeout(
-          (async () => {
+          runWithContentionRetry(async () => {
+            const { products: currentProducts, catalogue } =
+              await loadProductsAndCatalogue(firestore);
             const controlRef = doc(
               firestore,
               "publicProjectionControl",
@@ -969,22 +996,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
               "settings",
               "packagingPricing",
             );
-            const [baselineControl, currentProductsSnapshot, catalogue] =
-              await Promise.all([
-                getDoc(controlRef),
-                getDocs(query(collection(firestore, "products"), limit(100))),
-                readPrivateOptionGroups(firestore),
-              ]);
-            const baselineControlVersion = catalogueControlVersion(
-              baselineControl.exists(),
-              baselineControl.data(),
-            );
-            const currentProducts = currentProductsSnapshot.docs.map((entry) =>
-              normalizeProduct(entry.data() as Product),
-            );
             await runTransaction(firestore, async (transaction) => {
               const [
-                control,
+                ,
                 availability,
                 currentPromotionsSnapshot,
                 currentPackagingSnapshot,
@@ -994,11 +1008,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 transaction.get(promotionsRef),
                 transaction.get(packagingPricingRef),
               ]);
-              assertCatalogueControlUnchanged(
-                baselineControlVersion,
-                control.exists(),
-                control.data(),
-              );
               const canonicalAvailability =
                 (availability.data()?.availability as
                   | ToppingAvailability
@@ -1032,8 +1041,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
               );
             });
             setPackagingPricing(normalized);
-          })(),
-          AVAILABILITY_WRITE_TIMEOUT_MS,
+          }),
+          CATALOGUE_WRITE_TIMEOUT_MS,
         ),
       );
     } else {
@@ -1046,7 +1055,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const firestore = db;
       return catalogueWriteQueueRef.current.enqueue(() =>
         withTimeout(
-          (async () => {
+          runWithContentionRetry(async () => {
+            const { products: currentProducts, catalogue } =
+              await loadProductsAndCatalogue(firestore);
             const controlRef = doc(
               firestore,
               "publicProjectionControl",
@@ -1063,33 +1074,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
               "settings",
               "packagingPricing",
             );
-            const [baselineControl, currentProductsSnapshot, catalogue] =
-              await Promise.all([
-                getDoc(controlRef),
-                getDocs(query(collection(firestore, "products"), limit(100))),
-                readPrivateOptionGroups(firestore),
-              ]);
-            const baselineControlVersion = catalogueControlVersion(
-              baselineControl.exists(),
-              baselineControl.data(),
-            );
-            const currentProducts = currentProductsSnapshot.docs.map((entry) =>
-              normalizeProduct(entry.data() as Product),
-            );
             let committedAvailability: ToppingAvailability = {};
             await runTransaction(firestore, async (transaction) => {
-              const [control, current, promotionsSnapshot, packagingSnapshot] =
+              const [, current, promotionsSnapshot, packagingSnapshot] =
                 await Promise.all([
                   transaction.get(controlRef),
                   transaction.get(privateRef),
                   transaction.get(promotionsRef),
                   transaction.get(packagingPricingRef),
                 ]);
-              assertCatalogueControlUnchanged(
-                baselineControlVersion,
-                control.exists(),
-                control.data(),
-              );
               const currentAvailability =
                 (current.data()?.availability as
                   | ToppingAvailability
@@ -1135,8 +1128,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
               );
             });
             setAvailability(committedAvailability);
-          })(),
-          AVAILABILITY_WRITE_TIMEOUT_MS,
+          }),
+          CATALOGUE_WRITE_TIMEOUT_MS,
         ),
       );
     } else setAvailability((current) => ({ ...current, [id]: available }));

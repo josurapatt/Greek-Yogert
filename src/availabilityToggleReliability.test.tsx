@@ -109,7 +109,7 @@ describe("asyncQueue helpers", () => {
 });
 
 describe("availability toggle reliability", () => {
-  it("tracks pending product toggles independently with optimistic UI and unlocks after failure", async () => {
+  it("tracks pending product toggles independently with optimistic UI, coalescing, and rollback on failure", async () => {
     const p1 = createDeferred<undefined>();
     const p2 = createDeferred<undefined>();
     mocks.saveProduct
@@ -131,13 +131,13 @@ describe("availability toggle reliability", () => {
 
     fireEvent.click(firstToggle);
     expect(firstToggle.checked).toBe(false);
-    expect(firstToggle.disabled).toBe(true);
-    expect(secondToggle.disabled).toBe(false);
+    expect(firstToggle.getAttribute("aria-busy")).toBe("true");
+    expect(secondToggle.getAttribute("aria-busy")).toBeNull();
 
     fireEvent.click(secondToggle);
     expect(secondToggle.checked).toBe(false);
-    expect(firstToggle.disabled).toBe(true);
-    expect(secondToggle.disabled).toBe(true);
+    expect(firstToggle.getAttribute("aria-busy")).toBe("true");
+    expect(secondToggle.getAttribute("aria-busy")).toBe("true");
 
     await act(async () => {
       p1.reject(new Error("network failed"));
@@ -145,9 +145,9 @@ describe("availability toggle reliability", () => {
     });
 
     await waitFor(() => {
-      expect(firstToggle.disabled).toBe(false);
+      expect(firstToggle.getAttribute("aria-busy")).toBeNull();
       expect(firstToggle.checked).toBe(true);
-      expect(secondToggle.disabled).toBe(true);
+      expect(secondToggle.getAttribute("aria-busy")).toBe("true");
       expect(screen.getByRole("alert").textContent).toContain(
         "ไม่สามารถเปลี่ยนสถานะเมนูได้",
       );
@@ -159,32 +159,189 @@ describe("availability toggle reliability", () => {
     });
 
     await waitFor(() => {
-      expect(secondToggle.disabled).toBe(false);
+      expect(secondToggle.getAttribute("aria-busy")).toBeNull();
     });
   });
 
-  it("unlocks a hung product toggle on timeout and shows a retry alert", async () => {
+  it("unlocks a hung product toggle on timeout without falsely claiming offline when navigator.onLine is true", async () => {
     vi.useFakeTimers();
-    mocks.saveProduct.mockImplementation(() => new Promise(() => undefined));
+    const originalOnLine = navigator.onLine;
+    Object.defineProperty(navigator, "onLine", {
+      value: true,
+      configurable: true,
+    });
+    try {
+      mocks.saveProduct.mockImplementation(() => new Promise(() => undefined));
+
+      render(<ProductsPage />);
+      const toggle = screen.getByLabelText(
+        `เปิดขาย ${mocks.products[0].name}`,
+      ) as HTMLInputElement;
+
+      fireEvent.click(toggle);
+      expect(toggle.getAttribute("aria-busy")).toBe("true");
+      expect(toggle.checked).toBe(false);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(AVAILABILITY_WRITE_TIMEOUT_MS);
+      });
+
+      expect(toggle.getAttribute("aria-busy")).toBeNull();
+      expect(toggle.checked).toBe(true);
+      const alertText = screen.getByRole("alert").textContent ?? "";
+      expect(alertText).toContain("การบันทึกใช้เวลานานกว่าปกติ");
+      expect(alertText).not.toContain("ตรวจสอบอินเทอร์เน็ต");
+    } finally {
+      Object.defineProperty(navigator, "onLine", {
+        value: originalOnLine,
+        configurable: true,
+      });
+    }
+  });
+
+  it("shows a genuine offline message when navigator.onLine is false", async () => {
+    const originalOnLine = navigator.onLine;
+    Object.defineProperty(navigator, "onLine", {
+      value: false,
+      configurable: true,
+    });
+    try {
+      mocks.saveProduct.mockRejectedValueOnce(
+        Object.assign(new Error("offline timeout"), {
+          code: "deadline-exceeded",
+        }),
+      );
+      render(<ProductsPage />);
+      fireEvent.click(screen.getByLabelText(`เปิดขาย ${mocks.products[0].name}`));
+      await waitFor(() => {
+        expect(screen.getByRole("alert").textContent).toContain(
+          "อุปกรณ์ไม่ได้เชื่อมต่ออินเทอร์เน็ต",
+        );
+      });
+    } finally {
+      Object.defineProperty(navigator, "onLine", {
+        value: originalOnLine,
+        configurable: true,
+      });
+    }
+  });
+
+  it("coalesces rapid 3-tap toggles on the same switch (OFF -> ON -> OFF) without intermediate bounce", async () => {
+    const firstWrite = createDeferred<undefined>();
+    const finalWrite = createDeferred<undefined>();
+    mocks.saveProduct
+      .mockImplementationOnce(() => firstWrite.promise)
+      .mockImplementationOnce(() => finalWrite.promise);
+
+    const view = render(<ProductsPage />);
+    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
+    const label = `สถานะเปิดขาย ${mocks.products[0].name}`;
+    const getToggle = () => screen.getByLabelText(label) as HTMLInputElement;
+
+    // 3 rapid taps while first write is still in flight: true -> false -> true -> false
+    fireEvent.click(getToggle());
+    expect(getToggle().checked).toBe(false);
+    fireEvent.click(getToggle());
+    expect(getToggle().checked).toBe(true);
+    fireEvent.click(getToggle());
+    expect(getToggle().checked).toBe(false);
+
+    // Resolve first write while newer intent (rev 3) is waiting
+    await act(async () => {
+      firstWrite.resolve(undefined);
+      await Promise.resolve();
+    });
+    // Wait until the coalesced second write (rev 3) actually starts
+    await waitFor(() => {
+      expect(mocks.saveProduct).toHaveBeenCalledTimes(2);
+    });
+    // Simulate stale snapshot arriving with active: true — MUST NOT bounce switch back!
+    mocks.products = [
+      { ...mocks.products[0], active: true },
+      mocks.products[1],
+    ];
+    view.rerender(<ProductsPage />);
+    expect(getToggle().checked).toBe(false);
+
+    // Finish coalesced final write
+    await act(async () => {
+      finalWrite.resolve(undefined);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(getToggle().getAttribute("aria-busy")).toBeNull();
+    });
+    expect(getToggle().checked).toBe(false);
+    expect(mocks.saveProduct).toHaveBeenCalledTimes(2);
+    expect(mocks.saveProduct).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        id: mocks.products[0].id,
+        active: false,
+        disabledSource: "menu",
+      }),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("handles rapid consecutive toggles across 4 different products with zero bounce or offline alert", async () => {
+    mocks.products = structuredClone(defaultProducts).slice(0, 4);
+    mocks.saveProduct.mockResolvedValue(undefined);
 
     render(<ProductsPage />);
-    const toggle = screen.getByLabelText(
-      `เปิดขาย ${mocks.products[0].name}`,
-    ) as HTMLInputElement;
+    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
 
-    fireEvent.click(toggle);
-    expect(toggle.disabled).toBe(true);
-    expect(toggle.checked).toBe(false);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(AVAILABILITY_WRITE_TIMEOUT_MS);
-    });
-
-    expect(toggle.disabled).toBe(false);
-    expect(toggle.checked).toBe(true);
-    expect(screen.getByRole("alert").textContent).toContain(
-      "ไม่สามารถเชื่อมต่อเพื่อบันทึกแคตตาล็อกได้",
+    const toggles = mocks.products.map(
+      (product) =>
+        screen.getByLabelText(`สถานะเปิดขาย ${product.name}`) as HTMLInputElement,
     );
+    for (const toggle of toggles) {
+      fireEvent.click(toggle);
+    }
+    await waitFor(() => {
+      for (const toggle of toggles) {
+        expect(toggle.getAttribute("aria-busy")).toBeNull();
+        expect(toggle.checked).toBe(false);
+      }
+    });
+    expect(mocks.saveProduct).toHaveBeenCalledTimes(4);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows visual divider in BOTH tabs only when items have disabledSource === 'menu'", () => {
+    mocks.products = [
+      { ...defaultProducts[0], active: true },
+      {
+        ...defaultProducts[1],
+        active: false,
+        disabledSource: "availability",
+      },
+    ];
+    const view = render(<ProductsPage />);
+    expect(screen.queryByRole("separator")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
+    expect(screen.queryByRole("separator")).toBeNull();
+
+    mocks.products = [
+      { ...defaultProducts[0], active: true },
+      {
+        ...defaultProducts[1],
+        active: false,
+        disabledSource: "availability",
+      },
+      { ...defaultProducts[2], active: false, disabledSource: "menu" },
+    ];
+    view.rerender(<ProductsPage />);
+    const menuDivider = screen.getByRole("separator", {
+      name: "ปิดการขายจากเมนูหลัก (1 รายการ)",
+    });
+    expect(menuDivider).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("tab", { name: "เช็กของหมด" }));
+    const availabilityDivider = screen.getByRole("separator", {
+      name: "ปิดการขายจากเมนูหลัก (1 รายการ)",
+    });
+    expect(availabilityDivider).toBeTruthy();
   });
 
   it("flips a Main Menu switch on the 1st click, sends disabledSource: 'menu', and does not snap back before snapshot arrives", async () => {
@@ -202,7 +359,7 @@ describe("availability toggle reliability", () => {
     fireEvent.click(toggle);
     await waitFor(() => {
       expect(mocks.saveProduct).toHaveBeenCalledTimes(1);
-      expect(toggle.disabled).toBe(false);
+      expect(toggle.getAttribute("aria-busy")).toBeNull();
     });
     expect(mocks.saveProduct).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -211,7 +368,6 @@ describe("availability toggle reliability", () => {
         disabledSource: "menu",
       }),
     );
-    // Must stay flipped even though mocks.products has not been updated yet!
     expect(toggle.checked).toBe(false);
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -226,7 +382,7 @@ describe("availability toggle reliability", () => {
     ) as HTMLInputElement;
 
     fireEvent.click(toggle);
-    await waitFor(() => expect(toggle.disabled).toBe(false));
+    await waitFor(() => expect(toggle.getAttribute("aria-busy")).toBeNull());
     expect(mocks.saveProduct).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
@@ -240,7 +396,7 @@ describe("availability toggle reliability", () => {
 
     // Turn back ON on the very next single click
     fireEvent.click(toggle);
-    await waitFor(() => expect(toggle.disabled).toBe(false));
+    await waitFor(() => expect(toggle.getAttribute("aria-busy")).toBeNull());
     expect(mocks.saveProduct).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
@@ -269,8 +425,8 @@ describe("availability toggle reliability", () => {
     fireEvent.click(t1);
     fireEvent.click(t2);
     await waitFor(() => {
-      expect(t1.disabled).toBe(false);
-      expect(t2.disabled).toBe(false);
+      expect(t1.getAttribute("aria-busy")).toBeNull();
+      expect(t2.getAttribute("aria-busy")).toBeNull();
     });
     expect(t1.checked).toBe(false);
     expect(t2.checked).toBe(false);

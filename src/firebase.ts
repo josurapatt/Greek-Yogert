@@ -44,11 +44,23 @@ initializeAppCheckBeforeFirebaseServices(app, {
     .VITE_FIREBASE_APP_CHECK_SITE_KEY,
 });
 
+/**
+ * Detects iPadOS / iOS Safari (including iPadOS 13+ desktop-mode UA where
+ * navigator.userAgent reports "Macintosh" alongside maxTouchPoints > 1).
+ */
+export function isAppleTouchSafari(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (/iPad|iPhone|iPod/i.test(ua)) return true;
+  return /Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1;
+}
+
 function createFirestore(firebaseApp: FirebaseApp): Firestore {
+  const settings = isAppleTouchSafari()
+    ? { experimentalForceLongPolling: true }
+    : { experimentalAutoDetectLongPolling: true };
   try {
-    return initializeFirestore(firebaseApp, {
-      experimentalAutoDetectLongPolling: true,
-    });
+    return initializeFirestore(firebaseApp, settings);
   } catch {
     return getFirestore(firebaseApp);
   }
