@@ -115,22 +115,8 @@
   align-items: end;
 }
 
-.assignment-limits input[type="checkbox"],
-.inline-check input {
+.assignment-limits input[type="checkbox"] {
   width: auto;
-}
-
-.availability-card {
-  width: 100%;
-  background: white;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
-
-.availability-card:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgb(94 63 121 / 10%);
 }
 
 .availability-card-editor {
