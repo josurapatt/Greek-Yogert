@@ -1,0 +1,74 @@
+/*
+ * Greek & More POS — Central Design Tokens (Phase V4-0 Foundation)
+ * Single source of truth for :root CSS variables, imported FIRST in src/main.tsx.
+ *
+ * Target Responsive Tiers (for progressive adoption in V4-1 -> V4-3):
+ *   - Mobile:       <= 767px
+ *   - iPad/Tablet:  768px - 1199px
+ *   - Desktop:      >= 1200px
+ *
+ * Note: Existing V3 media breakpoints (1050px / 780px / 500px) remain intact
+ * in Phase V4-0 to guarantee zero visual regression.
+ */
+
+:root {
+  /* Typography & base canvas (preserved from V3) */
+  font-family: "Leelawadee UI", "Noto Sans Thai", Tahoma, sans-serif;
+  color: #29263b;
+  background: #f7f5fb;
+  font-synthesis: none;
+
+  /* Legacy V3 brand palette & surface tokens (preserved for full compatibility) */
+  --purple: #7161ad;
+  --purple-dark: #57468f;
+  --lavender: #e7e2f3;
+  --pink: #f4d9df;
+  --yellow: #fff5c8;
+  --green: #ddefdf;
+  --border: #e7e3ed;
+  --shadow: 0 14px 40px rgba(79, 61, 112, 0.1);
+
+  /* Previously undefined variables referenced by src/catalogue.css */
+  --muted: #6b617a;
+  --accent: var(--purple);
+
+  /* V4 semantic surface, text, and status tokens */
+  --bg-page: #f7f5fb;
+  --bg-surface: #ffffff;
+  --bg-surface-soft: #faf9fc;
+  --text-primary: #29263b;
+  --text-secondary: #6b617a;
+  --danger: #b42318;
+  --danger-bg: #fde8e8;
+  --success: #2f7d44;
+  --success-bg: var(--green);
+  --warning: #b45309;
+  --warning-bg: #fef3c7;
+
+  /* Sales channel accent tokens */
+  --ch-walkin: #57468f;
+  --ch-openchat: #226085;
+  --ch-lineman: #1a6e39;
+  --ch-grab: #156e4d;
+
+  /* Spacing scale */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+
+  /* Border-radius scale */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 26px;
+  --radius-pill: 999px;
+
+  /* Z-index scale */
+  --z-base: 1;
+  --z-sticky: 10;
+  --z-modal: 100;
+  --z-toast: 200;
+}

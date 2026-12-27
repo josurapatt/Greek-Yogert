@@ -7,10 +7,6 @@
   white-space: normal;
 }
 
-.queue-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .queue-card.detailed {
   display: block;
   min-width: 0;
@@ -135,11 +131,21 @@
   gap: 0.75rem;
   align-items: center;
   justify-content: space-between;
+  width: 100%;
   min-width: 0;
   padding: 0.75rem 0.85rem;
   border: 1px solid var(--border);
   border-radius: 14px;
+  background: white;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   overflow: hidden;
+}
+
+.availability-card:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgb(94 63 121 / 10%);
 }
 
 .availability-card > span {
@@ -252,12 +258,6 @@
   margin-bottom: 1rem;
 }
 
-.customer-request-filters .search svg {
-  top: 50%;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
 .customer-request-pagination {
   display: flex;
   justify-content: center;
@@ -337,7 +337,6 @@
 }
 
 .operations-action-form .inline-check input {
-  width: auto;
   margin-top: 0.2rem;
 }
 
@@ -389,7 +388,6 @@
 }
 
 @media (max-width: 780px) {
-  .queue-grid,
   .availability-grid {
     grid-template-columns: 1fr;
   }
@@ -595,7 +593,32 @@
 .switch span {
   position: relative;
   z-index: 1;
+  display: block;
+  width: 46px;
+  height: 27px;
+  border-radius: 99px;
+  background: #d1ccd7;
   pointer-events: none;
+}
+
+.switch span::after {
+  content: "";
+  position: absolute;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: white;
+  top: 3px;
+  left: 3px;
+  transition: 0.2s;
+}
+
+.switch input:checked + span {
+  background: var(--purple);
+}
+
+.switch input:checked + span::after {
+  left: 22px;
 }
 
 .switch input:disabled {

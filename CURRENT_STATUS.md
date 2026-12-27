@@ -7,6 +7,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 - Last verified: 2026-12-27 (Asia/Bangkok)
 - Repository: `josurapatt/Greek-Yogert`
 - Integrated branch: `main` (`ee2f3f42` — PR #35 & PR #37 promoted and live; PR #38 `feat/promotional-discount-system` rules promoted and ready for Production release)
+- Active Draft PR (Phase V4-0 CSS Foundation): `refactor/v4-0-css-foundation` — structural CSS refactor only (`src/tokens.css`, unminified `src/styles.css`, deterministic import order in `src/main.tsx`, resolved collisions, `scripts/cssFoundationGuardrails.test.ts`, Hosting-only UAT preview on `greek-yogert-customer-uat-2026`, zero visual regression & zero Production impact); Draft PR #39 (`feat/v4-ui-redesign-mockup`) remains open strictly as V4 blueprint.
 - Closed Draft PR #14: `feature/light-purple-ui-refresh` (`b36f8a8`) — **Closed** (superseded by PR #31)
 - Configurable Catalogue workstream: **Closed** (WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 complete / signed off; **WP-CC-04 dropped — won't do** per owner decision)
 

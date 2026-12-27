@@ -1,6 +1,5 @@
 import { Copy, Plus, Save, Tag } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import "../catalogue.css";
 import GlobalPackagingAvailabilityToggle from "../components/GlobalPackagingAvailabilityToggle";
 import OptionGroupManager from "../components/OptionGroupManager";
 import ProductImage from "../components/ProductImage";
