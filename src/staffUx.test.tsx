@@ -281,7 +281,7 @@ describe("global topping availability", () => {
         onSave={vi.fn()}
       />,
     );
-    const row = screen.getByText("กล้วย").closest(".topping-row")!;
+    const row = screen.getAllByText("กล้วย")[0].closest(".v4-topping-row")!;
     expect(row.textContent).toContain("หมด");
     const buttons = row.querySelectorAll("button");
     expect((buttons[1] as HTMLButtonElement).disabled).toBe(true);
@@ -297,7 +297,7 @@ describe("global topping availability", () => {
         onSave={vi.fn()}
       />,
     );
-    const row = screen.getByText("ส้ม").closest(".topping-row")!;
+    const row = screen.getAllByText("ส้ม")[0].closest(".v4-topping-row")!;
     const buttons = row.querySelectorAll("button");
     expect((buttons[1] as HTMLButtonElement).disabled).toBe(false);
   });

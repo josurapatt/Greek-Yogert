@@ -114,30 +114,33 @@ export default function StorePromotionModal({
 
   return (
     <div
-      className="modal-backdrop"
+      className="v4-backdrop"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
     >
       <section
-        className="modal-card promo-modal"
+        className="v4-modal v4-modal-lg promo-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="store-promo-title"
       >
-        <button
-          className="icon-button modal-close"
-          type="button"
-          onClick={onClose}
-          aria-label="ปิด"
-        >
-          <X />
-        </button>
-        <div className="promo-modal-heading">
-          <Tag />
-          <div>
-            <p className="eyebrow">Global Default Promotion</p>
-            <h2 id="store-promo-title">โปรโมชั่นเริ่มต้นทั้งร้าน</h2>
+        <div className="v4-modal-head">
+          <div className="promo-modal-heading">
+            <Tag />
+            <div>
+              <p className="v4-eyebrow">Global Default Promotion</p>
+              <h2 id="store-promo-title">โปรโมชั่นเริ่มต้นทั้งร้าน</h2>
+            </div>
           </div>
+          <button
+            className="v4-btn v4-btn-ghost v4-btn-icon"
+            type="button"
+            onClick={onClose}
+            aria-label="ปิด"
+          >
+            <X />
+          </button>
         </div>
+        <div className="v4-modal-body">
 
         <div className="promo-toggle-row">
           <div>
@@ -403,9 +406,10 @@ export default function StorePromotionModal({
           </p>
         )}
 
-        <div className="modal-footer">
+        </div>
+        <div className="v4-modal-foot">
           <button
-            className="secondary"
+            className="secondary v4-btn v4-btn-secondary"
             type="button"
             disabled={saving}
             onClick={onClose}
@@ -413,7 +417,7 @@ export default function StorePromotionModal({
             ยกเลิก
           </button>
           <button
-            className="primary"
+            className="primary v4-btn v4-btn-primary"
             type="button"
             disabled={saving}
             onClick={() => void handleSave()}

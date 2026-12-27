@@ -220,7 +220,7 @@ describe("Phase V4-1 interactive Staff POS views (demo mode)", () => {
 
     // 1-tap packaging toggle
     fireEvent.click(screen.getByRole("button", { name: /ราดเลย/ }));
-    expect(screen.getByRole("button", { name: /แยกท็อปปิ้ง/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /📦 แยกท็อปปิ้ง/ })).toBeTruthy();
 
     // 1-tap duplicate cup
     fireEvent.click(screen.getByRole("button", { name: "ทำสำเนา Plain Greek" }));
@@ -322,7 +322,7 @@ describe("Phase V4-1 interactive Staff POS views (demo mode)", () => {
     );
 
     // Open OrderDetailModal from History
-    fireEvent.click(screen.getByRole("link", { name: /Q021/ }));
+    fireEvent.click(screen.getByRole("button", { name: /เปิดรายละเอียดออเดอร์ Q021/ }));
     expect(screen.getByRole("dialog", { name: /รายละเอียดออเดอร์ Q021/ })).toBeTruthy();
 
     // Edit order loads into POS edit mode
@@ -412,9 +412,76 @@ describe("Phase V4-1 interactive Staff POS views (demo mode)", () => {
     expect(screen.getByText(/หักค่า GP \+ VAT 7% รวม/)).toBeTruthy();
     expect(screen.getByText(/รวมก่อนหัก GP ก่อนหัก VAT/)).toBeTruthy();
 
-    // Exclusion filter recalculates cups & shows reset pill
+    // Exclusion filter recalculates cups & shows reset pill, and persists across remount
     fireEvent.click(screen.getByRole("button", { name: /กรองรายการ/ }));
     fireEvent.click(screen.getByRole("button", { name: "ท็อปปิ้ง / อื่นๆ" }));
     expect(screen.getByText(/ไม่นับรวม 1 ตัวกรอง/)).toBeTruthy();
+    expect(localStorage.getItem("gym-pos-report-exclusions-v1")).toContain(
+      "ท็อปปิ้ง / อื่นๆ",
+    );
+  });
+
+  it("splits quantity > 1 items into independent per-cup checkboxes with green .v4-btn-success button", () => {
+    const today = businessDate();
+    localStorage.setItem(
+      "gym-orders-v1",
+      JSON.stringify([
+        makeOrder({
+          id: "multi-cup",
+          queueNumber: "Q099",
+          businessDate: today,
+          items: [
+            {
+              id: "item-multi",
+              productId: "plain-greek",
+              productName: "Plain Greek",
+              basePrice: 79,
+              selectedOptions: [],
+              selectedOptionIds: [],
+              quantity: 2,
+              unitPrice: 79,
+              lineTotal: 158,
+            },
+          ],
+          total: 158,
+        }),
+      ]),
+    );
+    const { container } = renderWithProviders(<QueuePage />, ["/queue"]);
+    const cup1 = screen.getByRole("button", {
+      name: "ติ๊กเสร็จ Plain Greek ถ้วยที่ 1",
+    });
+    const cup2 = screen.getByRole("button", {
+      name: "ติ๊กเสร็จ Plain Greek ถ้วยที่ 2",
+    });
+    fireEvent.click(cup1);
+    expect(cup1.getAttribute("aria-pressed")).toBe("true");
+    expect(cup2.getAttribute("aria-pressed")).toBe("false");
+    expect(container.querySelector(".v4-btn-success")).toBeTruthy();
+  });
+
+  it("renders PR #39 1:1 History cards without legacy history-row class", () => {
+    const today = businessDate();
+    localStorage.setItem(
+      "gym-orders-v1",
+      JSON.stringify([
+        makeOrder({
+          id: "hist-v4",
+          queueNumber: "Q042",
+          customerName: "คุณพลอย",
+          channel: "Lineman",
+          paymentMethod: "Platform",
+          status: "completed",
+          promoDiscountTotal: 15,
+          businessDate: today,
+          total: 94,
+        }),
+      ]),
+    );
+    const { container } = renderWithProviders(<HistoryPage />, ["/history"]);
+    const card = container.querySelector(".v4-history-card");
+    expect(card).toBeTruthy();
+    expect(card?.classList.contains("history-row")).toBe(false);
+    expect(screen.getByText("ลดโปร -฿15")).toBeTruthy();
   });
 });

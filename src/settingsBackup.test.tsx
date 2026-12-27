@@ -115,12 +115,13 @@ describe("DevToolsPage backup and restore with optionGroups", () => {
   });
 
   it("forwards optionGroups from an uploaded backup file to importBackup", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const confirmSpy = vi.spyOn(window, "confirm");
     openBackupTab();
     const fileInput = document.querySelector(
       'input[type="file"]',
     ) as HTMLInputElement;
     const backupFile = {
+      name: "greek-more-backup.json",
       text: async () =>
         JSON.stringify({
           version: 2,
@@ -131,6 +132,10 @@ describe("DevToolsPage backup and restore with optionGroups", () => {
     } as unknown as File;
 
     fireEvent.change(fileInput, { target: { files: [backupFile] } });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "ยืนยันนำเข้า" }),
+    );
+    expect(confirmSpy).not.toHaveBeenCalled();
 
     await waitFor(() => expect(mocks.importBackup).toHaveBeenCalledOnce());
     const [payload] = mocks.importBackup.mock.calls[0] as unknown as [

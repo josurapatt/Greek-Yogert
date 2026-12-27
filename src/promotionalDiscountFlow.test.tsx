@@ -526,6 +526,6 @@ describe("configurable separated packaging ('แยกท็อปปิ้ง')
         onSave={vi.fn()}
       />,
     );
-    expect(screen.getByText(/\+฿3\/ถ้วย/)).toBeTruthy();
+    expect(screen.getByText(/\+฿3 \(ไม่หัก %\)/)).toBeTruthy();
   });
 });

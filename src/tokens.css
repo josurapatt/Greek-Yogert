@@ -12,11 +12,17 @@
  */
 
 :root {
-  /* Typography & base canvas (preserved from V3) */
-  font-family: "Leelawadee UI", "Noto Sans Thai", Tahoma, sans-serif;
+  /* Typography & base canvas (unified Thai + English webfont) */
+  --font-sans: "IBM Plex Sans Thai", -apple-system, BlinkMacSystemFont, "Noto Sans Thai", sans-serif;
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  letter-spacing: 0;
   color: #29263b;
   background: #f7f5fb;
   font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 
   /* Legacy V3 brand palette & surface tokens (preserved for full compatibility) */
   --purple: #7161ad;

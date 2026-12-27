@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultProducts, normalizeProduct } from "./data";
@@ -398,9 +399,14 @@ describe("Staff catalogue controls", () => {
   });
 
   it("opens and closes a Choice directly from the Quick Availability tab", async () => {
-    render(<ProductsPage />);
+    const { container } = render(<ProductsPage />);
+    const choiceGrid = container.querySelectorAll(".availability-grid")[1]!;
 
-    fireEvent.click(screen.getAllByRole("button", { name: "ปิดขาย" })[0]);
+    fireEvent.click(
+      within(choiceGrid as HTMLElement).getAllByRole("checkbox", {
+        name: /^เปิดขาย /,
+      })[0],
+    );
     await waitFor(() =>
       expect(mocks.setToppingAvailability).toHaveBeenCalledWith(
         expect.any(String),
@@ -416,9 +422,14 @@ describe("Staff catalogue controls", () => {
         code: "permission-denied",
       }),
     );
-    render(<ProductsPage />);
+    const { container } = render(<ProductsPage />);
+    const choiceGrid = container.querySelectorAll(".availability-grid")[1]!;
 
-    fireEvent.click(screen.getAllByRole("button", { name: "ปิดขาย" })[0]);
+    fireEvent.click(
+      within(choiceGrid as HTMLElement).getAllByRole("checkbox", {
+        name: /^เปิดขาย /,
+      })[0],
+    );
 
     expect((await screen.findByRole("alert")).textContent).toBe(
       "บัญชีนี้ไม่มีสิทธิ์บันทึกแคตตาล็อก กรุณาตรวจสอบสิทธิ์พนักงาน",

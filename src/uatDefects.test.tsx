@@ -210,7 +210,7 @@ describe("manual UAT defect regressions", () => {
     fireEvent.click(
       screen.getByRole("button", { name: new RegExp(product.name) }),
     );
-    fireEvent.click(container.querySelector(".modal-card .primary")!);
+    fireEvent.click(container.querySelector(".v4-option-modal .v4-option-submit")!);
     expect(submit).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: /เพิ่มจำนวน/ }));
@@ -222,11 +222,8 @@ describe("manual UAT defect regressions", () => {
       container.querySelector(".customer-cart-quantity b")?.textContent,
     ).toBe("1");
     fireEvent.click(screen.getByRole("button", { name: /แก้ไข/ }));
-    const packaging = container.querySelectorAll(
-      ".packaging-choice input[type='radio']",
-    );
-    fireEvent.click(packaging[1]);
-    fireEvent.click(container.querySelector(".modal-card .primary")!);
+    fireEvent.click(screen.getByRole("button", { name: /แยกท็อปปิ้ง/ }));
+    fireEvent.click(container.querySelector(".v4-option-modal .v4-option-submit")!);
 
     expect(container.querySelectorAll(".customer-cart-line")).toHaveLength(1);
     expect(container.querySelector(".packaging-detail")?.textContent).toContain(
@@ -261,14 +258,14 @@ describe("manual UAT defect regressions", () => {
     const initialFlavor = configurableProduct.granolaOptions[0];
     const replacementFlavor = configurableProduct.granolaOptions[1];
     fireEvent.click(screen.getByRole("button", { name: initialFlavor }));
-    fireEvent.click(container.querySelector(".modal-card .primary")!);
+    fireEvent.click(container.querySelector(".v4-option-modal .v4-option-submit")!);
     expect(
       container.querySelector(".customer-cart-options")?.textContent,
     ).toContain(initialFlavor);
 
     fireEvent.click(screen.getByRole("button", { name: /แก้ไข/ }));
     fireEvent.click(screen.getByRole("button", { name: replacementFlavor }));
-    fireEvent.click(container.querySelector(".modal-card .primary")!);
+    fireEvent.click(container.querySelector(".v4-option-modal .v4-option-submit")!);
 
     expect(container.querySelectorAll(".customer-cart-line")).toHaveLength(1);
     expect(
@@ -298,7 +295,7 @@ describe("manual UAT defect regressions", () => {
     fireEvent.click(
       screen.getByRole("button", { name: new RegExp(customProduct.name) }),
     );
-    const addChoice = screen.getByRole("button", { name: "เพิ่ม ทดสอบ" });
+    const choiceCard = screen.getByRole("button", { name: /ทดสอบ/ });
     expect(
       (
         screen.getByRole("button", {
@@ -306,8 +303,8 @@ describe("manual UAT defect regressions", () => {
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
-    fireEvent.click(addChoice);
-    expect((addChoice as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(choiceCard);
+    expect(choiceCard.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: /เพิ่มลงตะกร้า/ }));
 
     expect(container.querySelectorAll(".customer-cart-line")).toHaveLength(1);

@@ -10,7 +10,20 @@ const PRODUCT_CATEGORY_OVERRIDES_KEY = "gym-pos-product-categories-v1";
 const FLOATING_CHOICES_KEY = "gym-pos-floating-choices-v1";
 const CHOICE_POOL_ORDER_KEY = "gym-pos-choice-pool-order-v1";
 const OPTION_GROUP_ORDER_KEY = "gym-pos-group-order-v1";
+const REPORT_EXCLUSIONS_KEY = "gym-pos-report-exclusions-v1";
 const MAX_CASH_SETTLEMENTS = 200;
+
+export const POS_PREFS_CHANGED_EVENT = "gym-pos-prefs-changed";
+
+function notifyPrefsChanged(): void {
+  try {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event(POS_PREFS_CHANGED_EVENT));
+    }
+  } catch {
+    // Ignore in non-DOM test environments
+  }
+}
 
 export interface ManagedCategory {
   id: string;
@@ -103,6 +116,7 @@ export function loadProductOrder(): string[] {
 
 export function saveProductOrder(ids: string[]): void {
   safeWriteJson(PRODUCT_ORDER_KEY, ids);
+  notifyPrefsChanged();
 }
 
 export function applyProductOrder(
@@ -197,6 +211,7 @@ export function saveAutoResetChannel(enabled: boolean): void {
   } catch {
     // Ignore storage errors
   }
+  notifyPrefsChanged();
 }
 
 export function loadSoundEnabled(): boolean {
@@ -213,6 +228,7 @@ export function saveSoundEnabled(enabled: boolean): void {
   } catch {
     // Ignore storage errors
   }
+  notifyPrefsChanged();
 }
 
 export function playNotificationBeep(): boolean {
@@ -301,6 +317,7 @@ export function loadManagedCategories(): ManagedCategory[] {
 
 export function saveManagedCategories(categories: ManagedCategory[]): void {
   safeWriteJson(CATEGORIES_KEY, categories);
+  notifyPrefsChanged();
 }
 
 export function loadProductCategoryOverrides(): Record<string, string> {
@@ -319,6 +336,7 @@ export function saveProductCategoryOverrides(
   overrides: Record<string, string>,
 ): void {
   safeWriteJson(PRODUCT_CATEGORY_OVERRIDES_KEY, overrides);
+  notifyPrefsChanged();
 }
 
 export function getProductCategoryName(
@@ -349,6 +367,34 @@ export function loadFloatingChoices(): OptionChoice[] {
 
 export function saveFloatingChoices(choices: OptionChoice[]): void {
   safeWriteJson(FLOATING_CHOICES_KEY, choices);
+  notifyPrefsChanged();
+}
+
+export interface ReportExclusions {
+  categories: string[];
+  products: string[];
+}
+
+export function loadReportExclusions(): ReportExclusions {
+  const parsed = safeReadJson<Partial<ReportExclusions>>(
+    REPORT_EXCLUSIONS_KEY,
+    {},
+  );
+  return {
+    categories: Array.isArray(parsed?.categories)
+      ? parsed.categories.filter((c): c is string => typeof c === "string")
+      : [],
+    products: Array.isArray(parsed?.products)
+      ? parsed.products.filter((p): p is string => typeof p === "string")
+      : [],
+  };
+}
+
+export function saveReportExclusions(
+  categories: string[],
+  products: string[],
+): void {
+  safeWriteJson(REPORT_EXCLUSIONS_KEY, { categories, products });
 }
 
 export function loadChoicePoolOrder(): string[] {

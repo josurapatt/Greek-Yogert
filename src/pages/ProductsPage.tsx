@@ -37,7 +37,6 @@ import {
   withTimeout,
 } from "../utils/asyncQueue";
 import {
-  createDefaultCustomOverride,
   DEFAULT_PROMOTIONS_SETTINGS,
   formatChannelRuleSummary,
   formatPromotionBadge,
@@ -50,6 +49,7 @@ import {
 import {
   applyProductOrder,
   getProductCategoryName,
+  loadFloatingChoices,
   loadManagedCategories,
   loadProductCategoryOverrides,
   loadProductOrder,
@@ -229,6 +229,15 @@ export default function ProductsPage() {
     useState<OptionChoice | null>(null);
   const [promoError, setPromoError] = useState("");
   const toppingPromoSectionRef = useRef<HTMLDivElement | null>(null);
+  const [floatingChoices, setFloatingChoices] = useState<OptionChoice[]>(() =>
+    loadFloatingChoices(),
+  );
+
+  useEffect(() => {
+    if (activeTab === "promotions") {
+      setFloatingChoices(loadFloatingChoices());
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     setOptimisticProductState((current) => {
@@ -623,7 +632,7 @@ export default function ProductsPage() {
     });
   };
 
-  // Deduplicate active choices by availabilityId so shared choices (like กล้วย) toggle once across all groups
+  // Deduplicate active choices by availabilityId (plus floating pool choices for Tab 4 promotions)
   const deduplicatedActiveChoices = useMemo(() => {
     const map = new Map<
       string,
@@ -650,6 +659,32 @@ export default function ProductsPage() {
       .sort(([, a], [, b]) => a.minOrder - b.minOrder)
       .map(([availabilityId, data]) => ({ availabilityId, ...data }));
   }, [optionGroups]);
+
+  const promoPoolChoices = useMemo(() => {
+    const map = new Map<
+      string,
+      { availabilityId: string; choice: OptionChoice; groupNames: string[] }
+    >();
+    for (const entry of deduplicatedActiveChoices) {
+      map.set(entry.availabilityId, {
+        availabilityId: entry.availabilityId,
+        choice: entry.choice,
+        groupNames: entry.groupNames,
+      });
+    }
+    for (const floating of floatingChoices) {
+      if (!floating.active) continue;
+      const key = floating.availabilityId ?? floating.id;
+      if (!map.has(key)) {
+        map.set(key, {
+          availabilityId: key,
+          choice: floating,
+          groupNames: [],
+        });
+      }
+    }
+    return [...map.values()];
+  }, [deduplicatedActiveChoices, floatingChoices]);
 
   const saveQuickProductPromo = async (
     product: Product,
@@ -712,9 +747,7 @@ export default function ProductsPage() {
     <div className="page v4-catalogue-page">
       <div className="page-heading v4-page-heading">
         <div>
-          <p className="eyebrow">เมนู ราคา ตัวเลือก และโปรโมชั่น</p>
           <h1>จัดการสินค้า</h1>
-          <p>เช็กของหมด จัดการเมนูหลัก คลังตัวเลือก และโปรโมชั่นใน 4 แท็บแยกชัด</p>
         </div>
         {activeTab === "products" && (
           <div className="v4-section-actions">
@@ -965,23 +998,24 @@ export default function ProductsPage() {
                       <b className={available ? "state-available" : "state-out"}>
                         {available ? "เปิดขาย" : "หมด"}
                       </b>
-                      <button
-                        type="button"
-                        className="secondary availability-card-toggle v4-btn v4-btn-secondary"
-                        disabled={isPending}
-                        onClick={() =>
-                          void changeChoiceAvailability(
-                            availabilityId,
-                            !available,
-                          )
-                        }
+                      <label
+                        className="switch"
+                        data-pending={isPending || undefined}
                       >
-                        {isPending
-                          ? "กำลังบันทึก…"
-                          : available
-                            ? "ปิดขาย"
-                            : "เปิดขาย"}
-                      </button>
+                        <input
+                          aria-label={`เปิดขาย ${choice.name}`}
+                          aria-busy={isPending || undefined}
+                          type="checkbox"
+                          checked={available}
+                          onChange={() =>
+                            void changeChoiceAvailability(
+                              availabilityId,
+                              !available,
+                            )
+                          }
+                        />
+                        <span />
+                      </label>
                     </div>
                   </article>
                 );
@@ -1333,7 +1367,7 @@ export default function ProductsPage() {
                 </div>
               </div>
               <div className="v4-promo-list-grid">
-                {deduplicatedActiveChoices.map(({ availabilityId, choice, groupNames }) => {
+                {promoPoolChoices.map(({ availabilityId, choice, groupNames }) => {
                   const cfg = promotions.choicePromotions[choice.id];
                   const optedOut =
                     cfg?.inheritStoreDiscount === false &&
@@ -1345,7 +1379,11 @@ export default function ProductsPage() {
                     <article className="v4-promo-row-card" key={availabilityId}>
                       <div className="v4-promo-row-info">
                         <strong>{choice.name}</strong>
-                        <small>{groupNames.join(", ")}</small>
+                        <small>
+                          {groupNames.length > 0
+                            ? groupNames.join(", ")
+                            : "ยังไม่ผูกกลุ่ม"}
+                        </small>
                         <div className="v4-membership-tags">
                           {optedOut ? (
                             <span className="promo-pill muted-pill">
@@ -1390,11 +1428,33 @@ export default function ProductsPage() {
           const isDiscontinued =
             !editing.active && editing.disabledSource === "menu";
           return (
-            <div className="modal-backdrop">
-              <section className="modal-card product-editor">
-                <h2>
-                  {isEditingExisting ? `แก้ไข ${editing.name}` : "เพิ่มสินค้า"}
-                </h2>
+            <div
+              className="v4-backdrop"
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => {
+                if (!saving && e.target === e.currentTarget) setEditing(null);
+              }}
+            >
+              <section className="v4-modal v4-modal-lg product-editor">
+                <div className="v4-modal-head">
+                  <div>
+                    <p className="v4-eyebrow">จัดการสินค้า</p>
+                    <h2>
+                      {isEditingExisting ? `แก้ไข ${editing.name}` : "เพิ่มสินค้า"}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="v4-btn v4-btn-ghost v4-btn-icon"
+                    aria-label="ปิดหน้าต่าง"
+                    disabled={saving}
+                    onClick={() => setEditing(null)}
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className="v4-modal-body">
                 <div className="form-grid">
                   <ProductImageUploadField
                     product={editing}
@@ -1594,105 +1654,6 @@ export default function ProductsPage() {
                       }
                     />
                   </label>
-                  <fieldset className="wide promo-fieldset">
-                    <legend>ส่วนลด / โปรโมชั่น</legend>
-                    <label className="inline-check">
-                      <input
-                        type="checkbox"
-                        aria-label="ใช้โปรโมชั่นเริ่มต้นของร้าน"
-                        checked={
-                          editing.promotion?.inheritStoreDiscount !== false
-                        }
-                        onChange={(event) =>
-                          change(
-                            "promotion",
-                            event.target.checked
-                              ? { inheritStoreDiscount: true }
-                              : {
-                                  inheritStoreDiscount: false,
-                                  overrideMode: "none",
-                                },
-                          )
-                        }
-                      />
-                      <span>ใช้โปรโมชั่นเริ่มต้นของร้าน</span>
-                    </label>
-                    {editing.promotion?.inheritStoreDiscount === false ? (
-                      <div className="promo-override-options">
-                        <div className="segmented promo-schedule-toggle">
-                          <label>
-                            <input
-                              type="radio"
-                              name="product-promo-override"
-                              checked={
-                                editing.promotion.overrideMode !== "custom"
-                              }
-                              onChange={() =>
-                                change("promotion", {
-                                  inheritStoreDiscount: false,
-                                  overrideMode: "none",
-                                })
-                              }
-                            />
-                            <span>ไม่ลดราคา (ไม่ร่วมโปร)</span>
-                          </label>
-                          <label>
-                            <input
-                              type="radio"
-                              name="product-promo-override"
-                              checked={
-                                editing.promotion.overrideMode === "custom"
-                              }
-                              onChange={() =>
-                                change(
-                                  "promotion",
-                                  editing.promotion?.overrideMode === "custom"
-                                    ? editing.promotion
-                                    : createDefaultCustomOverride(),
-                                )
-                              }
-                            />
-                            <span>กำหนดส่วนลดเฉพาะเมนู</span>
-                          </label>
-                        </div>
-                        {editing.promotion.overrideMode === "custom" && (
-                          <div className="promo-override-summary">
-                            <small>
-                              หน้าร้าน/QR:{" "}
-                              {formatChannelRuleSummary(
-                                editing.promotion.channels?.walkInQr,
-                              )}{" "}
-                              • LINE MAN:{" "}
-                              {formatChannelRuleSummary(
-                                editing.promotion.channels?.lineman,
-                              )}{" "}
-                              • Grab:{" "}
-                              {formatChannelRuleSummary(
-                                editing.promotion.channels?.grab,
-                              )}{" "}
-                              •{" "}
-                              {formatScheduleSummary(
-                                editing.promotion.schedule,
-                              )}
-                            </small>
-                            <button
-                              type="button"
-                              className="secondary"
-                              onClick={() => setItemPromoModalOpen(true)}
-                            >
-                              ตั้งค่าส่วนลดเฉพาะเมนู
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <p className="hint">
-                        {promotions.storePromotion.enabled
-                          ? `กำลังใช้โปรทั้งร้าน: หน้าร้าน/QR ${formatChannelRuleSummary(promotions.storePromotion.channels.walkInQr)} • LINE MAN ${formatChannelRuleSummary(promotions.storePromotion.channels.lineman)} • Grab ${formatChannelRuleSummary(promotions.storePromotion.channels.grab)}`
-                          : "ขณะนี้ยังไม่ได้เปิดใช้โปรโมชั่นทั้งร้าน"}
-                      </p>
-                    )}
-                  </fieldset>
                   <label className="inline-check wide v4-sep-packaging-row">
                     <input
                       type="checkbox"
@@ -1869,7 +1830,8 @@ export default function ProductsPage() {
                   )}
 
                 {saveError && <p className="validation">{saveError}</p>}
-                <div className="modal-footer">
+                </div>
+                <div className="v4-modal-foot">
                   <button
                     className="secondary v4-btn v4-btn-secondary"
                     type="button"

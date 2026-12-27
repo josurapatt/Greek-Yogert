@@ -193,7 +193,7 @@ export default function OrderDetailPage() {
               {order.status === "pending"
                 ? "รอจัดเตรียม"
                 : order.status === "completed"
-                  ? "พร้อมส่ง"
+                  ? "เสร็จสิ้น"
                   : "ยกเลิก"}
             </span>
           </div>
@@ -323,11 +323,11 @@ export default function OrderDetailPage() {
               <Ban /> ยกเลิกออเดอร์
             </button>
             <button
-              className="primary"
+              className="v4-btn v4-btn-success"
               disabled={busy}
               onClick={handleReadyClick}
             >
-              <CheckCircle2 /> พร้อมจัดส่ง
+              <CheckCircle2 /> รายการพร้อมส่ง / เสร็จสิ้น
             </button>
           </>
         )}

@@ -51,7 +51,7 @@ describe("WP4 Human UAT Customer limit feedback", () => {
       />,
     );
     const increase = container.querySelector(
-      ".quantity button:last-child",
+      ".v4-modal-foot .v4-qty-group button:last-child",
     ) as HTMLButtonElement;
     for (
       let count = 1;
@@ -59,14 +59,14 @@ describe("WP4 Human UAT Customer limit feedback", () => {
       count += 1
     )
       fireEvent.click(increase);
-    expect(container.querySelector(".quantity b")?.textContent).toBe("10");
+    expect(container.querySelector(".v4-modal-foot .v4-qty-val")?.textContent).toBe("10");
     expect(screen.queryByText(/สูงสุด 10 ถ้วยต่อรายการ/)).toBeNull();
 
     fireEvent.click(increase);
     expect(screen.getByText(/สูงสุด 10 ถ้วยต่อรายการ/)).toBeTruthy();
-    expect(container.querySelector(".quantity b")?.textContent).toBe("10");
+    expect(container.querySelector(".v4-modal-foot .v4-qty-val")?.textContent).toBe("10");
 
-    fireEvent.click(container.querySelector(".quantity button")!);
+    fireEvent.click(container.querySelector(".v4-modal-foot .v4-qty-group button")!);
     expect(screen.queryByText(/สูงสุด 10 ถ้วยต่อรายการ/)).toBeNull();
   });
 
@@ -81,20 +81,32 @@ describe("WP4 Human UAT Customer limit feedback", () => {
         onSave={vi.fn()}
       />,
     );
-    expect(screen.getByText(/เมนูนี้เลือกได้สูงสุด 10 อย่าง/)).toBeTruthy();
-    const increase = container.querySelector(
-      ".topping-row button:last-child",
+    expect(screen.getByText(/รวม 0\/10/)).toBeTruthy();
+    const incBtn = container.querySelector(
+      "[data-block='included'] .v4-topping-row button:last-child",
     ) as HTMLButtonElement;
-    for (let count = 0; count < 10; count += 1) fireEvent.click(increase);
+    const extBtn = container.querySelector(
+      "[data-block='extra'] .v4-topping-row button:last-child",
+    ) as HTMLButtonElement;
+    // Fill included quota (3) in Block 1 first
+    for (let count = 0; count < toppingProduct.includedToppings; count += 1) {
+      fireEvent.click(incBtn);
+    }
+    expect(screen.getByText(/ครบโควตา/)).toBeTruthy();
+    // Fill remaining extras (7) in Block 2 up to cap (10)
+    const extraCount = 10 - toppingProduct.includedToppings;
+    for (let count = 0; count < extraCount; count += 1) {
+      fireEvent.click(extBtn);
+    }
     expect(container.querySelector(".validation")).toBeNull();
-    fireEvent.click(increase);
+    fireEvent.click(extBtn);
     expect(container.querySelector(".validation")?.textContent).toContain(
       "เลือกแล้ว 10 อย่าง",
     );
-    expect(container.querySelector(".selection-count")?.textContent).toContain(
-      "10",
+    expect(screen.getByText(/รวม 10\/10/)).toBeTruthy();
+    fireEvent.click(
+      container.querySelector("[data-block='extra'] .v4-topping-row button")!,
     );
-    fireEvent.click(container.querySelector(".topping-row button")!);
     expect(container.querySelector(".validation")).toBeNull();
   });
 
@@ -109,17 +121,22 @@ describe("WP4 Human UAT Customer limit feedback", () => {
         onSave={vi.fn()}
       />,
     );
-    expect(screen.getByText(/เมนูนี้เลือกได้สูงสุด 4 อย่าง/)).toBeTruthy();
-    const increase = container.querySelector(
-      ".topping-row button:last-child",
+    expect(screen.getByText(/รวม 0\/4/)).toBeTruthy();
+    const incBtn = container.querySelector(
+      "[data-block='included'] .v4-topping-row button:last-child",
     ) as HTMLButtonElement;
-    for (let count = 0; count < 5; count += 1) fireEvent.click(increase);
+    const extBtn = container.querySelector(
+      "[data-block='extra'] .v4-topping-row button:last-child",
+    ) as HTMLButtonElement;
+    for (let count = 0; count < toppingProduct.includedToppings; count += 1) {
+      fireEvent.click(incBtn);
+    }
+    fireEvent.click(extBtn);
+    fireEvent.click(extBtn);
     expect(container.querySelector(".validation")?.textContent).toContain(
       "เลือกแล้ว 4 อย่าง",
     );
-    expect(container.querySelector(".selection-count")?.textContent).toContain(
-      "4",
-    );
+    expect(screen.getByText(/รวม 4\/4/)).toBeTruthy();
   });
 
   it("shows nickname and note counters, rejects boundary plus one, and clears feedback", () => {

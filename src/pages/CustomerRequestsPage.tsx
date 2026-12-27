@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { CheckCircle2, Search, XCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { db } from "../firebase";
@@ -31,6 +31,11 @@ export default function CustomerRequestsPage() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "named" | "with-note">("all");
   const [page, setPage] = useState(1);
+  const [rejectingId, setRejectingId] = useState<string | null>(null);
+  const [rejectReasons, setRejectReasons] = useState<Record<string, string>>(
+    {},
+  );
+
   const confirm = async (
     request: CustomerOrderRequest,
     paymentMethod: StaffPaymentMethod,
@@ -61,13 +66,16 @@ export default function CustomerRequestsPage() {
       setBusy(null);
     }
   };
-  const reject = async (request: CustomerOrderRequest) => {
+
+  const confirmReject = async (request: CustomerOrderRequest) => {
     if (!db || busy) return;
-    const reason = window.prompt("เหตุผล (ไม่บังคับ)") ?? undefined;
+    const rawReason = rejectReasons[request.id]?.trim();
+    const reason = rawReason ? rawReason : undefined;
     try {
       setBusy(request.id);
       await rejectCustomerRequestTransaction(db, request.id, reason, user?.uid);
       dismissCustomerRequest(request.id);
+      setRejectingId(null);
       setMessage("ปฏิเสธคำขอแล้ว");
     } catch (cause) {
       if (db && !(await requestIsStillPending(db, request.id)))
@@ -77,6 +85,7 @@ export default function CustomerRequestsPage() {
       setBusy(null);
     }
   };
+
   const pending = useMemo(() => pendingCustomerRequests(requests), [requests]);
   const filteredPending = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase("th");
@@ -101,15 +110,20 @@ export default function CustomerRequestsPage() {
   useEffect(() => {
     setPage((current) => Math.min(current, pageCount));
   }, [pageCount]);
+
   return (
     <div className="page">
-      <div className="page-heading">
+      <div className="page-heading v4-page-heading">
         <div>
           <p className="eyebrow">{customerQrStaffLabel}</p>
-          <h1>คำขอจากลูกค้า</h1>
+          <h1>
+            คำขอจากลูกค้า{" "}
+            <span className="count-bubble">{pending.length}</span>
+          </h1>
           <p>คำขอจะได้รับเลขคิวเมื่อร้านยืนยันเท่านั้น</p>
         </div>
       </div>
+
       {message && (
         <p className="notice" role="status">
           {message}
@@ -156,56 +170,121 @@ export default function CustomerRequestsPage() {
         <div className="empty">ไม่พบคำขอที่ตรงกับการค้นหาและตัวกรอง</div>
       ) : (
         <>
-          <section className="queue-grid">
-            {visiblePending.map((request) => (
-              <article className="queue-card" key={request.id}>
-                <h2>
-                  <Link to={`/customer-requests/${request.id}`}>
-                    {request.customerName || "ลูกค้าทั่วไป"}
-                  </Link>
-                </h2>
-                <p>
-                  {formatThaiDateTime(request.createdAt)} • {request.itemCount}{" "}
-                  รายการ • {money(request.total)}
-                </p>
-                {request.customerNote && (
-                  <p>หมายเหตุ: {request.customerNote}</p>
-                )}
-                {request.items.map((item) => (
-                  <OrderItemSummary item={item} key={item.id} />
-                ))}
-                <div className="button-row">
-                  <Link
-                    className="secondary"
-                    to={`/customer-requests/${request.id}`}
-                  >
-                    ดูรายละเอียด
-                  </Link>
-                  {customerPaymentMethods.map((method) => (
-                    <button
-                      className="primary"
-                      disabled={busy === request.id}
-                      key={method}
-                      onClick={() => void confirm(request, method)}
+          <section className="v4-request-list">
+            {visiblePending.map((request) => {
+              const isRejectOpen = rejectingId === request.id;
+              return (
+                <article className="v4-request-card" key={request.id}>
+                  <div className="v4-request-card-head">
+                    <div>
+                      <div className="v4-request-title-line">
+                        <h2>
+                          <Link to={`/customer-requests/${request.id}`}>
+                            {request.customerName || "ลูกค้าทั่วไป"}
+                          </Link>
+                        </h2>
+                        <span className="v4-badge v4-badge-amber">
+                          รอร้านยืนยัน
+                        </span>
+                        <span className="v4-badge v4-badge-purple">
+                          {request.id}
+                        </span>
+                      </div>
+                      <small className="muted">
+                        {formatThaiDateTime(request.createdAt)} •{" "}
+                        {request.itemCount} รายการ
+                      </small>
+                    </div>
+                    <strong className="v4-request-total">
+                      {money(request.total)}
+                    </strong>
+                  </div>
+
+                  {request.customerNote && (
+                    <div className="v4-request-note">
+                      หมายเหตุ: {request.customerNote}
+                    </div>
+                  )}
+
+                  <div className="v4-request-items">
+                    {request.items.map((item) => (
+                      <OrderItemSummary item={item} key={item.id} />
+                    ))}
+                  </div>
+
+                  <div className="v4-request-actions">
+                    <Link
+                      className="v4-btn v4-btn-secondary"
+                      to={`/customer-requests/${request.id}`}
                     >
-                      ยืนยัน • {method}
+                      ดูรายละเอียด
+                    </Link>
+                    {customerPaymentMethods.map((method) => (
+                      <button
+                        type="button"
+                        className="v4-btn v4-btn-success"
+                        disabled={busy === request.id}
+                        key={method}
+                        onClick={() => void confirm(request, method)}
+                      >
+                        <CheckCircle2 size={16} /> ยืนยัน • {method}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className="v4-btn v4-btn-danger"
+                      disabled={busy === request.id}
+                      onClick={() =>
+                        setRejectingId((prev) =>
+                          prev === request.id ? null : request.id,
+                        )
+                      }
+                    >
+                      <XCircle size={16} /> ปฏิเสธ
                     </button>
-                  ))}
-                  <button
-                    className="secondary"
-                    disabled={busy === request.id}
-                    onClick={() => void reject(request)}
-                  >
-                    ปฏิเสธ
-                  </button>
-                </div>
-              </article>
-            ))}
+                  </div>
+
+                  {isRejectOpen && (
+                    <div className="v4-inline-reject-box">
+                      <input
+                        type="text"
+                        aria-label="เหตุผลที่ปฏิเสธ (ไม่บังคับ)"
+                        placeholder="ระบุเหตุผลที่ปฏิเสธ (ไม่บังคับ)"
+                        value={rejectReasons[request.id] ?? ""}
+                        onChange={(e) =>
+                          setRejectReasons((prev) => ({
+                            ...prev,
+                            [request.id]: e.target.value,
+                          }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="v4-btn v4-btn-danger"
+                        disabled={busy === request.id}
+                        onClick={() => void confirmReject(request)}
+                      >
+                        ยืนยันปฏิเสธ
+                      </button>
+                      <button
+                        type="button"
+                        className="v4-btn v4-btn-secondary"
+                        disabled={busy === request.id}
+                        onClick={() => setRejectingId(null)}
+                      >
+                        ยกเลิก
+                      </button>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
           </section>
           {pageCount > 1 && (
             <nav className="customer-request-pagination" aria-label="หน้าคำขอ">
               <button
-                className="secondary"
+                type="button"
+                className="v4-btn v4-btn-secondary"
                 disabled={page === 1}
                 onClick={() => setPage((current) => current - 1)}
               >
@@ -215,7 +294,8 @@ export default function CustomerRequestsPage() {
                 หน้า {page} จาก {pageCount}
               </span>
               <button
-                className="secondary"
+                type="button"
+                className="v4-btn v4-btn-secondary"
                 disabled={page === pageCount}
                 onClick={() => setPage((current) => current + 1)}
               >

@@ -1,6 +1,7 @@
-import { Minus, Pencil, Plus, ShoppingBasket, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Minus, Pencil, Plus, ShoppingBasket, Trash2, X } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import ProductImage from "../components/ProductImage";
 import ProductModal from "../components/ProductModal";
 import ToppingPackagingDetails from "../components/ToppingPackagingDetails";
 import {
@@ -19,6 +20,32 @@ import {
   resolveProductPromotion,
 } from "../utils/discountPricing";
 import type { CartItem, Product } from "../types";
+
+function customerCategoryLabel(product: Product): string {
+  const idLower = product.id.toLowerCase();
+  const nameLower = product.name.toLowerCase();
+  if (
+    idLower.includes("plain-granola") ||
+    nameLower.includes("กราโนล่าเปล่า") ||
+    nameLower.includes("น้ำผึ้ง") ||
+    nameLower.includes("ท็อปปิ้ง") ||
+    (product.price <= 25 && product.optionMode !== "toppings")
+  ) {
+    return "ท็อปปิ้ง / อื่นๆ";
+  }
+  if (/ขวด|ดื่ม|bottle|drink/i.test(product.name)) {
+    return "โยเกิร์ตขวด";
+  }
+  if (
+    product.optionMode === "toppings" ||
+    /plain-greek|size-s|size-m|d\.?i\.?y|กรีกเปล่า/i.test(
+      `${product.id} ${product.name}`,
+    )
+  ) {
+    return "กรีกเปล่า / D.I.Y.";
+  }
+  return "เมนูแนะนำ";
+}
 
 export default function CustomerOrderPage() {
   const {
@@ -40,6 +67,8 @@ export default function CustomerOrderPage() {
   const [items, setItems] = useState<CartItem[]>([]);
   const [selected, setSelected] = useState<Product | null>(null);
   const [editingItem, setEditingItem] = useState<CartItem | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [cartSheetOpen, setCartSheetOpen] = useState(false);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -48,6 +77,29 @@ export default function CustomerOrderPage() {
     message: string;
   } | null>(null);
   const [sending, setSending] = useState(false);
+
+  const activeProducts = useMemo(
+    () => products.filter((p) => p.disabledSource !== "menu"),
+    [products],
+  );
+  const categories = useMemo(() => {
+    const order = [
+      "เมนูแนะนำ",
+      "กรีกเปล่า / D.I.Y.",
+      "โยเกิร์ตขวด",
+      "ท็อปปิ้ง / อื่นๆ",
+    ];
+    const present = new Set(activeProducts.map(customerCategoryLabel));
+    return order.filter((cat) => present.has(cat));
+  }, [activeProducts]);
+
+  const visibleProducts = useMemo(() => {
+    if (selectedCategory === "all") return activeProducts;
+    return activeProducts.filter(
+      (p) => customerCategoryLabel(p) === selectedCategory,
+    );
+  }, [activeProducts, selectedCategory]);
+
   let catalogueRenderError = "";
   let priced: CartItem[] = [];
   try {
@@ -92,6 +144,7 @@ export default function CustomerOrderPage() {
         : totals.total > customerRequestLimits.maxRequestTotal
           ? `ยอดคำขอต้องไม่เกิน ${customerRequestLimits.maxRequestTotal.toLocaleString("th-TH")} บาท`
           : "";
+
   const updateQuantity = (id: string, quantity: number) =>
     setItems((rows) => {
       const current = rows.find((item) => item.id === id);
@@ -162,12 +215,22 @@ export default function CustomerOrderPage() {
       setSending(false);
     }
   };
+
   if (loading)
     return (
       <main className="customer-page">
-        <p>กำลังเปิดเมนู…</p>
+        <div className="customer-loading-card">
+          <div className="customer-brand-mark">G&amp;M</div>
+          <p>กำลังเปิดเมนู…</p>
+        </div>
       </main>
     );
+
+  const orderingDisabled =
+    !orderingControl.enabled ||
+    Boolean(pendingSubmission) ||
+    Boolean(activeRequestId);
+
   return (
     <main className="customer-page">
       {catalogueRenderError && (
@@ -175,25 +238,39 @@ export default function CustomerOrderPage() {
           {catalogueRenderError}
         </p>
       )}
-      <header>
+
+      <header className="customer-header">
+        <div className="customer-header-brand">
+          <div className="customer-brand-mark" aria-hidden="true">
+            G&amp;M
+          </div>
+          <div>
+            <h1>สั่ง Greek &amp; More</h1>
+            <p>คำสั่งซื้อจะรอร้านยืนยันก่อนรับเลขคิว</p>
+          </div>
+        </div>
         {runtimeConfig.isCustomerQrUat && (
-          <span className="demo-pill">โหมดทดลอง</span>
+          <span className="customer-uat-pill">โหมดทดลอง</span>
         )}
-        <h1>สั่ง Greek &amp; More</h1>
-        <p>คำสั่งซื้อจะรอร้านยืนยันก่อนรับเลขคิว</p>
       </header>
+
+      <div className="customer-price-banner" role="note">
+        ราคาหน้าร้านเท่านั้น · ชำระเงินเมื่อรับออเดอร์ที่เคาน์เตอร์ (ไม่มีค่าธรรมเนียมแอป)
+      </div>
+
       {!orderingControl.enabled && (
-        <section className="notice" role="status">
+        <section className="notice customer-notice-card" role="status">
           <strong>ปิดรับคำสั่งซื้อใหม่ชั่วคราว</strong>
           <p>{orderingControl.message}</p>
         </section>
       )}
       {pendingSubmission && (
-        <section className="notice" role="status">
+        <section className="notice customer-notice-card" role="status">
           <strong>มีคำขอเดิมที่ยังต้องตรวจสอบ</strong>
           <p>ระบบจะใช้รหัสเดิมเพื่อป้องกันคำขอซ้ำ กรุณาอย่าสร้างรายการใหม่</p>
           <button
-            className="secondary"
+            type="button"
+            className="customer-btn-secondary"
             disabled={sending}
             onClick={() => void retry()}
           >
@@ -202,39 +279,81 @@ export default function CustomerOrderPage() {
         </section>
       )}
       {activeRequestId && (
-        <section className="notice" role="status">
+        <section className="notice customer-notice-card" role="status">
           <strong>มีคำขอที่รอร้านยืนยันอยู่</strong>
           <p>กรุณากลับไปดูคำขอเดิม ระบบจะไม่สร้างคำขอใหม่จากแท็บนี้</p>
-          <Link className="secondary" to={`/order/status/${activeRequestId}`}>
+          <Link
+            className="customer-btn-secondary"
+            to={`/order/status/${activeRequestId}`}
+          >
             กลับไปดูสถานะคำขอเดิม
           </Link>
         </section>
       )}
-      <section className="product-grid">
-        {products
-          .filter((p) => p.active)
-          .map((product, index) => {
-            const promo = resolveProductPromotion(
-              product,
-              customerStorefrontChannel,
-              promotions,
-            );
-            const badge = formatPromotionBadge(promo.appliedPromotion);
-            return (
-              <button
-                className={`product-card product-${index % 5}`}
-                key={product.id}
-                disabled={
-                  !orderingControl.enabled ||
-                  Boolean(pendingSubmission) ||
-                  Boolean(activeRequestId)
-                }
-                onClick={() => setSelected(product)}
-              >
-                <span className="product-emoji">{product.emoji}</span>
-                <div>
-                  <h2>{product.name}</h2>
-                  <p>{product.description.slice(0, 2).join(" • ")}</p>
+
+      {categories.length > 1 && (
+        <nav
+          className="customer-category-pills"
+          aria-label="หมวดหมู่เมนู"
+        >
+          <button
+            type="button"
+            className={`customer-cat-pill ${selectedCategory === "all" ? "customer-cat-pill-active" : ""}`}
+            aria-pressed={selectedCategory === "all"}
+            onClick={() => setSelectedCategory("all")}
+          >
+            ทั้งหมด
+          </button>
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              className={`customer-cat-pill ${selectedCategory === cat ? "customer-cat-pill-active" : ""}`}
+              aria-pressed={selectedCategory === cat}
+              onClick={() => setSelectedCategory(cat)}
+            >
+              {cat}
+            </button>
+          ))}
+        </nav>
+      )}
+
+      <section className="customer-menu-grid">
+        {visibleProducts.map((product) => {
+          const promo = resolveProductPromotion(
+            product,
+            customerStorefrontChannel,
+            promotions,
+          );
+          const badge = formatPromotionBadge(promo.appliedPromotion);
+          return (
+            <button
+              type="button"
+              className={`customer-product-card ${!product.active ? "customer-product-soldout" : ""}`}
+              key={product.id}
+              disabled={orderingDisabled || !product.active}
+              onClick={() => setSelected(product)}
+            >
+              <div className="customer-product-thumb">
+                <ProductImage
+                  product={product}
+                  emojiClassName="customer-product-emoji"
+                />
+                {product.active && badge && (
+                  <span className="customer-promo-badge customer-thumb-badge">
+                    {badge}
+                  </span>
+                )}
+                {!product.active && (
+                  <span className="customer-soldout-badge">หมด</span>
+                )}
+              </div>
+              <div className="customer-product-body">
+                <h2>{product.name}</h2>
+                <p className="customer-product-desc">
+                  {product.description.slice(0, 2).join(" • ")}
+                </p>
+                <div className="customer-product-foot">
                   {promo.discountAmount > 0 ? (
                     <div className="customer-price-group">
                       <s className="customer-price-original">
@@ -243,29 +362,28 @@ export default function CustomerOrderPage() {
                       <strong className="customer-price-discounted">
                         {money(promo.finalPrice)}
                       </strong>
-                      {badge && (
-                        <span className="customer-promo-badge">{badge}</span>
-                      )}
                     </div>
                   ) : (
-                    <strong>
+                    <strong className="customer-price-regular">
                       {money(
                         product.channelPrices?.["หน้าร้าน"] ?? product.price,
                       )}
                     </strong>
                   )}
+                  <span className="customer-add-chip" aria-hidden="true">
+                    <Plus size={18} />
+                  </span>
                 </div>
-              </button>
-            );
-          })}
+              </div>
+            </button>
+          );
+        })}
       </section>
-      <section className="customer-cart">
+
+      <section className="customer-cart" id="customer-cart-section">
         <h2>
-          <ShoppingBasket /> ตะกร้า (
-          {totals.subtotal
-            ? priced.reduce((sum, item) => sum + item.quantity, 0)
-            : 0}
-          )
+          <ShoppingBasket size={20} aria-hidden="true" /> ตะกร้า (
+          {totals.subtotal ? totalUnits : 0})
         </h2>
         {priced.map((item) => (
           <div className="customer-cart-line" key={item.id}>
@@ -281,14 +399,14 @@ export default function CustomerOrderPage() {
                   onClick={() => edit(item)}
                   aria-label={`แก้ไข ${item.productName}`}
                 >
-                  <Pencil />
+                  <Pencil size={17} />
                 </button>
                 <button
                   type="button"
                   onClick={() => remove(item.id)}
                   aria-label={`ลบ ${item.productName}`}
                 >
-                  <Trash2 />
+                  <Trash2 size={17} />
                 </button>
               </div>
             </div>
@@ -305,7 +423,7 @@ export default function CustomerOrderPage() {
                 onClick={() => updateQuantity(item.id, item.quantity - 1)}
                 aria-label={`ลดจำนวน ${item.productName}`}
               >
-                <Minus />
+                <Minus size={17} />
               </button>
               <b>{item.quantity}</b>
               <button
@@ -313,7 +431,7 @@ export default function CustomerOrderPage() {
                 onClick={() => updateQuantity(item.id, item.quantity + 1)}
                 aria-label={`เพิ่มจำนวน ${item.productName}`}
               >
-                <Plus />
+                <Plus size={17} />
               </button>
             </div>
             {quantityError?.id === item.id && (
@@ -326,6 +444,7 @@ export default function CustomerOrderPage() {
         {!priced.length && (
           <p className="customer-cart-empty">ยังไม่มีสินค้าในตะกร้า</p>
         )}
+
         <input
           value={name}
           onChange={(event) => setName(event.target.value)}
@@ -341,6 +460,7 @@ export default function CustomerOrderPage() {
             {nameError}
           </p>
         )}
+
         <textarea
           value={note}
           onChange={(event) => setNote(event.target.value)}
@@ -356,7 +476,11 @@ export default function CustomerOrderPage() {
             {noteError}
           </p>
         )}
-        <strong>{money(totals.total)}</strong>
+
+        <div className="customer-cart-total-row">
+          <span>ยอดรวม (ชำระที่หน้าร้าน)</span>
+          <strong>{money(totals.total)}</strong>
+        </div>
         {promoSavings > 0 && (
           <small className="customer-promo-saving">
             ประหยัดจากโปรโมชั่น {money(promoSavings)}
@@ -365,7 +489,8 @@ export default function CustomerOrderPage() {
         {capError && <p className="validation">{capError}</p>}
         {error && <p className="validation">{error}</p>}
         <button
-          className="primary"
+          type="button"
+          className="customer-submit-btn"
           disabled={
             !priced.length ||
             Boolean(invalid) ||
@@ -379,9 +504,91 @@ export default function CustomerOrderPage() {
           }
           onClick={() => void send()}
         >
-          ส่งคำขอให้ร้านยืนยัน
+          {sending ? "กำลังส่งคำขอ…" : "ส่งคำขอให้ร้านยืนยัน"}
         </button>
       </section>
+
+      {totalUnits > 0 && (
+        <button
+          type="button"
+          className="customer-qr-cart-fab"
+          aria-label={`เปิดตะกร้าของฉัน ${totalUnits} แก้ว`}
+          onClick={() => setCartSheetOpen(true)}
+        >
+          <span className="customer-fab-label">
+            <ShoppingBasket size={20} aria-hidden="true" /> ตะกร้าของฉัน ({totalUnits} แก้ว)
+          </span>
+          <strong>{money(totals.total)}</strong>
+        </button>
+      )}
+
+      {cartSheetOpen && (
+        <div
+          className="customer-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="สรุปคำสั่งซื้อ"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCartSheetOpen(false);
+          }}
+        >
+          <section className="customer-cart-sheet">
+            <div className="customer-sheet-head">
+              <h2>ตะกร้าของฉัน ({totalUnits} แก้ว)</h2>
+              <button
+                type="button"
+                className="customer-sheet-close"
+                aria-label="ปิดตะกร้า"
+                onClick={() => setCartSheetOpen(false)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="customer-sheet-body">
+              {priced.map((item) => (
+                <div className="customer-cart-line" key={item.id}>
+                  <div className="customer-cart-line-heading">
+                    <p>
+                      <strong>{item.productName} × {item.quantity}</strong> —{" "}
+                      {money(item.lineTotal ?? item.unitPrice * item.quantity)}
+                    </p>
+                    <button
+                      type="button"
+                      className="customer-sheet-remove"
+                      onClick={() => remove(item.id)}
+                      aria-label={`ลบ ${item.productName}`}
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  </div>
+                  {item.selectedOptions.length > 0 && (
+                    <p className="customer-cart-options">
+                      {item.selectedOptions.join(" • ")}
+                    </p>
+                  )}
+                </div>
+              ))}
+              <div className="customer-cart-total-row">
+                <span>ยอดรวม (ชำระที่หน้าร้าน)</span>
+                <strong>{money(totals.total)}</strong>
+              </div>
+              <button
+                type="button"
+                className="customer-submit-btn"
+                onClick={() => {
+                  setCartSheetOpen(false);
+                  document
+                    .getElementById("customer-cart-section")
+                    ?.scrollIntoView({ behavior: "smooth" });
+                }}
+              >
+                กรอกชื่อเล่น &amp; ส่งคำขอ
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
       {selected && (
         <ProductModal
           product={selected}
