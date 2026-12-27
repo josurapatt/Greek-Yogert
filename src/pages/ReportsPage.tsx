@@ -1,40 +1,72 @@
-import { Download } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Download, Filter, RotateCcw, Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { db } from "../firebase";
 import { businessDate, channelLabels, money, paymentMethodLabel } from "../lib";
 import {
-  aggregateSalesChannels,
   aggregatePaymentMethodSales,
+  aggregateSalesChannels,
   buildOrderExportRows,
   completedSalesSummary,
+  computeDeliveryPayout,
+  filterOrdersByDateRange,
+  filterOrdersByExclusions,
+  getReportDateBounds,
   reportChannels,
   salesChannelColors,
+  type ReportTimeRange,
 } from "../reporting";
-import { useData } from "../store";
-import { db } from "../firebase";
 import { loadReportOrders } from "../staffFirestore";
+import { useData } from "../store";
 import type { ShopOrder } from "../types";
+import {
+  POS_CATEGORIES,
+  classifyProductCategory,
+  loadReportGpRates,
+  saveReportGpRates,
+  type ReportGpRates,
+} from "../utils/posPreferences";
 
-const startOfRange = (range: string) => {
-  const date = new Date();
-  date.setHours(0, 0, 0, 0);
-  if (range === "week") date.setDate(date.getDate() - 6);
-  if (range === "month") date.setDate(1);
-  return businessDate(date);
-};
+const REPORT_RANGES: Array<{ key: ReportTimeRange; label: string }> = [
+  { key: "today", label: "วันนี้" },
+  { key: "week", label: "สัปดาห์นี้" },
+  { key: "month", label: "เดือนนี้" },
+  { key: "year", label: "ปีนี้" },
+  { key: "all", label: "ทั้งหมด" },
+];
+
+const moneyDecimal = (value: number) =>
+  new Intl.NumberFormat("th-TH", {
+    style: "currency",
+    currency: "THB",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
 
 export default function ReportsPage() {
-  const { orders: localOrders } = useData();
-  const [range, setRange] = useState("today");
-  const [from, setFrom] = useState(businessDate());
-  const [to, setTo] = useState(businessDate());
-  const [start, end] =
-    range === "custom" ? [from, to] : [startOfRange(range), businessDate()];
+  const { orders: localOrders, products } = useData();
+  const [range, setRange] = useState<ReportTimeRange>("today");
   const [orders, setOrders] = useState<ShopOrder[]>(() =>
     db ? [] : localOrders,
   );
   const [complete, setComplete] = useState(true);
   const [loading, setLoading] = useState(Boolean(db));
   const [loadError, setLoadError] = useState("");
+  const [gpRates, setGpRates] = useState<ReportGpRates>(() =>
+    loadReportGpRates(),
+  );
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterSearch, setFilterSearch] = useState("");
+  const [excludedCategories, setExcludedCategories] = useState<string[]>([]);
+  const [excludedProducts, setExcludedProducts] = useState<string[]>([]);
+
+  const todayStr = businessDate();
+  const bounds = useMemo(
+    () => getReportDateBounds(range, todayStr),
+    [range, todayStr],
+  );
+  const queryStart = bounds.start ?? "2020-01-01";
+  const queryEnd = bounds.end ?? todayStr;
+
   useEffect(() => {
     if (!db) {
       setOrders(localOrders);
@@ -43,7 +75,7 @@ export default function ReportsPage() {
     let active = true;
     setLoading(true);
     setLoadError("");
-    void loadReportOrders(db, start, end)
+    void loadReportOrders(db, queryStart, queryEnd)
       .then((result) => {
         if (!active) return;
         setOrders(result.rows);
@@ -54,10 +86,32 @@ export default function ReportsPage() {
     return () => {
       active = false;
     };
-  }, [start, end, localOrders]);
-  const inRange = orders.filter(
-    (order) => order.businessDate >= start && order.businessDate <= end,
+  }, [queryStart, queryEnd, localOrders]);
+
+  const productCategoryMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    products.forEach((p) => {
+      map[p.id] = classifyProductCategory(p);
+    });
+    return map;
+  }, [products]);
+
+  const dateScoped = useMemo(
+    () => filterOrdersByDateRange(orders, range, todayStr),
+    [orders, range, todayStr],
   );
+
+  const { orders: inRange, excludedCount } = useMemo(
+    () =>
+      filterOrdersByExclusions(
+        dateScoped,
+        excludedCategories,
+        excludedProducts,
+        productCategoryMap,
+      ),
+    [dateScoped, excludedCategories, excludedProducts, productCategoryMap],
+  );
+
   const {
     completed: valid,
     sales,
@@ -66,6 +120,42 @@ export default function ReportsPage() {
     totalDiscount,
   } = completedSalesSummary(inRange);
   const exportable = inRange.filter((order) => order.status !== "pending");
+
+  const channelReport = aggregateSalesChannels(valid);
+  const paymentReport = aggregatePaymentMethodSales(valid);
+
+  const lmSales =
+    channelReport.channels.find((c) => c.channel === "Lineman")?.sales ?? 0;
+  const grabSales =
+    channelReport.channels.find((c) => c.channel === "Grab")?.sales ?? 0;
+
+  const lmPayout = computeDeliveryPayout(lmSales, gpRates.lineman);
+  const grabPayout = computeDeliveryPayout(grabSales, gpRates.grab);
+
+  const cashTotal =
+    paymentReport.methods.find((m) => m.paymentMethod === "สด")?.sales ?? 0;
+  const transferTotal =
+    paymentReport.methods.find((m) => m.paymentMethod === "โอน")?.sales ?? 0;
+  const projectTotal =
+    paymentReport.methods.find((m) => m.paymentMethod === "โครงการ")?.sales ??
+    0;
+
+  const totalGpVatDeduction =
+    lmPayout.totalDeduction + grabPayout.totalDeduction;
+  const grossBeforeGpVat =
+    cashTotal + transferTotal + projectTotal + lmSales + grabSales;
+  const estimatedGrandNet =
+    cashTotal +
+    transferTotal +
+    projectTotal +
+    lmPayout.netPayout +
+    grabPayout.netPayout;
+
+  const maxHourlySales = Math.max(
+    0,
+    ...channelReport.hourly.map((entry) => entry.total),
+  );
+
   const ranked = (values: string[]) =>
     Object.entries(
       values.reduce<Record<string, number>>(
@@ -73,26 +163,57 @@ export default function ReportsPage() {
         {},
       ),
     ).sort((a, b) => b[1] - a[1]);
-  const products = ranked(
+
+  const topProducts = ranked(
     valid.flatMap((order) =>
       order.items.flatMap((item) =>
         Array(item.quantity).fill(item.productName),
       ),
     ),
   );
-  const selected = ranked(
+  const topToppings = ranked(
     valid.flatMap((order) =>
       order.items.flatMap((item) =>
         item.selectedOptions.flatMap((name) => Array(item.quantity).fill(name)),
       ),
     ),
   );
-  const channelReport = aggregateSalesChannels(valid);
-  const paymentReport = aggregatePaymentMethodSales(valid);
-  const maxHourlySales = Math.max(
-    0,
-    ...channelReport.hourly.map((entry) => entry.total),
-  );
+
+  const activeExclusionCount =
+    excludedCategories.length + excludedProducts.length;
+
+  const filterableProducts = useMemo(() => {
+    const q = filterSearch.trim().toLocaleLowerCase("th");
+    return [...products]
+      .filter((p) => !q || p.name.toLocaleLowerCase("th").includes(q))
+      .sort((a, b) => {
+        const aAddon = productCategoryMap[a.id] === "ท็อปปิ้ง / อื่นๆ" ? 0 : 1;
+        const bAddon = productCategoryMap[b.id] === "ท็อปปิ้ง / อื่นๆ" ? 0 : 1;
+        if (aAddon !== bAddon) return aAddon - bAddon;
+        return a.name.localeCompare(b.name);
+      });
+  }, [products, filterSearch, productCategoryMap]);
+
+  const toggleExcludedCategory = (cat: string) => {
+    setExcludedCategories((prev) =>
+      prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat],
+    );
+  };
+
+  const toggleExcludedProduct = (id: string) => {
+    setExcludedProducts((prev) =>
+      prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id],
+    );
+  };
+
+  const updateGpRate = (key: keyof ReportGpRates, raw: string) => {
+    const num = Math.max(0, Math.min(100, Number(raw) || 0));
+    setGpRates((prev) => {
+      const next = { ...prev, [key]: num };
+      saveReportGpRates(next);
+      return next;
+    });
+  };
 
   const exportExcel = async () => {
     if (!complete) throw new Error("ไม่สามารถส่งออกข้อมูลที่โหลดไม่ครบ");
@@ -101,7 +222,7 @@ export default function ReportsPage() {
     const sheet = XLSX.utils.json_to_sheet(rows);
     const book = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(book, sheet, "Orders");
-    XLSX.writeFile(book, `GreekMore-${start}-${end}.xlsx`);
+    XLSX.writeFile(book, `GreekMore-${queryStart}-${queryEnd}.xlsx`);
   };
 
   const Chart = ({
@@ -132,20 +253,22 @@ export default function ReportsPage() {
   );
 
   return (
-    <div className="page">
-      <div className="page-heading">
+    <div className="page v4-reports-page">
+      <div className="page-heading v4-page-heading">
         <div>
-          <p className="eyebrow">ยอดขายไม่รวมออเดอร์ยกเลิก</p>
+          <p className="eyebrow">ยอดขายไม่รวมออเดอร์ยกเลิก (Asia/Bangkok)</p>
           <h1>รายงานและยอดขาย</h1>
         </div>
         <button
-          className="secondary"
+          type="button"
+          className="secondary v4-btn v4-btn-secondary"
           onClick={() => void exportExcel()}
           disabled={!exportable.length || !complete || loading}
         >
-          <Download /> ส่งออก Excel
+          <Download size={17} /> ส่งออก Excel
         </button>
       </div>
+
       {loading && <p className="notice">กำลังโหลดรายงานแบบแบ่งหน้า…</p>}
       {loadError && <p className="validation">{loadError}</p>}
       {!complete && (
@@ -154,50 +277,141 @@ export default function ReportsPage() {
           เพื่อป้องกันไฟล์ไม่ครบ กรุณาแบ่งช่วงวันที่ให้แคบลง
         </p>
       )}
-      <section className="report-filters">
-        <div className="segmented">
-          {[
-            ["today", "วันนี้"],
-            ["week", "7 วัน"],
-            ["month", "เดือนนี้"],
-            ["custom", "กำหนดเอง"],
-          ].map(([value, label]) => (
-            <label key={value}>
-              <input
-                type="radio"
-                checked={range === value}
-                onChange={() => setRange(value)}
-              />
-              <span>{label}</span>
-            </label>
+
+      <section className="v4-report-toolbar">
+        <div
+          className="v4-report-ranges"
+          role="group"
+          aria-label="ช่วงเวลารายงาน"
+        >
+          {REPORT_RANGES.map((entry) => (
+            <button
+              key={entry.key}
+              type="button"
+              className={`v4-range-pill ${range === entry.key ? "is-active" : ""}`}
+              aria-pressed={range === entry.key}
+              onClick={() => setRange(entry.key)}
+            >
+              {entry.label}
+            </button>
           ))}
         </div>
-        {range === "custom" && (
-          <div className="date-pair">
-            <input
-              type="date"
-              value={from}
-              onChange={(event) => setFrom(event.target.value)}
-            />
-            <span>ถึง</span>
-            <input
-              type="date"
-              value={to}
-              onChange={(event) => setTo(event.target.value)}
-            />
-          </div>
-        )}
+
+        <div className="v4-report-filter-triggers">
+          {activeExclusionCount > 0 && (
+            <button
+              type="button"
+              className="v4-active-filter-pill"
+              onClick={() => {
+                setExcludedCategories([]);
+                setExcludedProducts([]);
+              }}
+            >
+              ไม่นับรวม {activeExclusionCount} ตัวกรอง
+              {excludedCount > 0 ? ` (${excludedCount} ชิ้น)` : ""} · รีเซ็ต
+            </button>
+          )}
+          <button
+            type="button"
+            className={`v4-btn ${filterOpen ? "v4-btn-primary" : "v4-btn-secondary"}`}
+            aria-expanded={filterOpen}
+            onClick={() => setFilterOpen((open) => !open)}
+          >
+            <Filter size={16} /> กรองรายการ
+          </button>
+        </div>
       </section>
-      <section className="stats">
+
+      {filterOpen && (
+        <section
+          className="report-card v4-exclusion-panel"
+          aria-label="กรองรายการในรายงาน (ตัดรายการที่ไม่นับรวม)"
+        >
+          <div className="v4-exclusion-head">
+            <div>
+              <h2>กรองรายการในรายงาน (ตัดรายการที่ไม่นับรวม)</h2>
+              <p className="muted">
+                แตะหมวดหมู่หรือเมนูที่ต้องการตัดออก เพื่อนับจำนวนแก้ว/สกู๊ปและยอดขายให้แม่นยำ
+              </p>
+            </div>
+            {activeExclusionCount > 0 && (
+              <button
+                type="button"
+                className="v4-btn v4-btn-secondary"
+                onClick={() => {
+                  setExcludedCategories([]);
+                  setExcludedProducts([]);
+                }}
+              >
+                <RotateCcw size={15} /> รีเซ็ตตัวกรอง
+              </button>
+            )}
+          </div>
+
+          <div className="v4-exclusion-block">
+            <small>ตัดตามหมวดหมู่</small>
+            <div className="v4-chip-wrap">
+              {POS_CATEGORIES.map((cat) => {
+                const isExcluded = excludedCategories.includes(cat);
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`v4-filter-chip ${isExcluded ? "is-excluded" : ""}`}
+                    aria-pressed={isExcluded}
+                    onClick={() => toggleExcludedCategory(cat)}
+                  >
+                    {isExcluded ? `ตัดออก: ${cat}` : cat}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="v4-exclusion-block">
+            <div className="v4-exclusion-search-row">
+              <small>ตัดเฉพาะเมนู</small>
+              <label className="v4-search-box is-compact">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  type="text"
+                  aria-label="ค้นหาเมนูเพื่อกรองออก"
+                  placeholder="ค้นหาชื่อเมนู..."
+                  value={filterSearch}
+                  onChange={(e) => setFilterSearch(e.target.value)}
+                />
+              </label>
+            </div>
+            <div className="v4-chip-wrap">
+              {filterableProducts.map((p) => {
+                const isExcluded = excludedProducts.includes(p.id);
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`v4-filter-chip ${isExcluded ? "is-excluded" : ""}`}
+                    aria-pressed={isExcluded}
+                    onClick={() => toggleExcludedProduct(p.id)}
+                  >
+                    {isExcluded ? `✕ ${p.name}` : p.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="stats v4-stats-grid">
         <article>
-          <span>ยอดขาย</span>
+          <span>ยอดขายสุทธิ</span>
           <strong>{money(sales)}</strong>
           <small>{valid.length} ออเดอร์</small>
         </article>
         <article>
-          <span>จำนวนแก้ว</span>
+          <span>จำนวนแก้ว / สกู๊ปที่ขายได้</span>
           <strong>{cups}</strong>
-          <small>แก้ว</small>
+          <small>{activeExclusionCount > 0 ? "หลังกรองรายการแล้ว" : "แก้ว / สกู๊ป"}</small>
         </article>
         <article>
           <span>ยอดเฉลี่ย/ออเดอร์</span>
@@ -213,6 +427,133 @@ export default function ReportsPage() {
           </small>
         </article>
       </section>
+
+      {/* End-of-Day Delivery GP + 7% VAT on GP Net Payout Card */}
+      <section className="report-card v4-payout-card" aria-label="สรุปยอดรับจริงหลังหัก GP">
+        <div className="v4-payout-head">
+          <div>
+            <h2>สรุปยอดรับจริงสิ้นวัน (หัก GP + VAT 7% ของ GP)</h2>
+            <p className="muted">
+              คำนวณจากยอดขายหลังโปรโมชั่น · VAT 7% คิดเฉพาะบนค่าธรรมเนียม GP เท่านั้น
+            </p>
+          </div>
+        </div>
+
+        <div className="v4-payout-grid">
+          <div className="v4-payout-col">
+            <div className="v4-payout-col-head">
+              <strong>LINE MAN</strong>
+              <span className="v4-badge v4-badge-amber">
+                รวมหัก {lmPayout.effectiveRatePercent}%
+              </span>
+            </div>
+            <label className="v4-gp-input-row">
+              <span>ค่า GP (%)</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                max="100"
+                step="0.5"
+                aria-label="GP LINE MAN (%)"
+                value={gpRates.lineman}
+                onChange={(e) => updateGpRate("lineman", e.target.value)}
+              />
+            </label>
+            <div className="v4-payout-rows">
+              <div>
+                <span>ยอดขายหลังโปรฯ</span>
+                <b>{moneyDecimal(lmPayout.postPromoSales)}</b>
+              </div>
+              <div className="is-neg">
+                <span>หัก GP ({lmPayout.gpRatePercent}%)</span>
+                <b>-{moneyDecimal(lmPayout.gpFee)}</b>
+              </div>
+              <div className="is-neg">
+                <span>หัก VAT 7% ของ GP</span>
+                <b>-{moneyDecimal(lmPayout.vatOnGp)}</b>
+              </div>
+              <div className="is-net">
+                <span>ยอดรับสุทธิ</span>
+                <strong>{moneyDecimal(lmPayout.netPayout)}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div className="v4-payout-col">
+            <div className="v4-payout-col-head">
+              <strong>Grab</strong>
+              <span className="v4-badge v4-badge-amber">
+                รวมหัก {grabPayout.effectiveRatePercent}%
+              </span>
+            </div>
+            <label className="v4-gp-input-row">
+              <span>ค่า GP (%)</span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min="0"
+                max="100"
+                step="0.5"
+                aria-label="GP Grab (%)"
+                value={gpRates.grab}
+                onChange={(e) => updateGpRate("grab", e.target.value)}
+              />
+            </label>
+            <div className="v4-payout-rows">
+              <div>
+                <span>ยอดขายหลังโปรฯ</span>
+                <b>{moneyDecimal(grabPayout.postPromoSales)}</b>
+              </div>
+              <div className="is-neg">
+                <span>หัก GP ({grabPayout.gpRatePercent}%)</span>
+                <b>-{moneyDecimal(grabPayout.gpFee)}</b>
+              </div>
+              <div className="is-neg">
+                <span>หัก VAT 7% ของ GP</span>
+                <b>-{moneyDecimal(grabPayout.vatOnGp)}</b>
+              </div>
+              <div className="is-net">
+                <span>ยอดรับสุทธิ</span>
+                <strong>{moneyDecimal(grabPayout.netPayout)}</strong>
+              </div>
+            </div>
+          </div>
+
+          <div className="v4-payout-col is-direct">
+            <div className="v4-payout-col-head">
+              <strong>รับตรง (หน้าร้าน / OpenChat)</strong>
+              <span className="v4-badge v4-badge-green">ไม่หัก GP</span>
+            </div>
+            <div className="v4-payout-rows">
+              <div>
+                <span>เงินสด</span>
+                <b>{moneyDecimal(cashTotal)}</b>
+              </div>
+              <div>
+                <span>เงินโอน</span>
+                <b>{moneyDecimal(transferTotal)}</b>
+              </div>
+              <div>
+                <span>โครงการ</span>
+                <b>{moneyDecimal(projectTotal)}</b>
+              </div>
+            </div>
+          </div>
+
+          <div className="v4-payout-grand">
+            <span>รวมรับจริงประมาณการ</span>
+            <strong>{moneyDecimal(estimatedGrandNet)}</strong>
+            <small className="v4-payout-subline">
+              หักค่า GP + VAT 7% รวม {moneyDecimal(totalGpVatDeduction)}
+            </small>
+            <small className="v4-payout-subline">
+              รวมก่อนหัก GP ก่อนหัก VAT {moneyDecimal(grossBeforeGpVat)}
+            </small>
+          </div>
+        </div>
+      </section>
+
       <section className="sales-channel-layout">
         <article className="report-card sales-channel-summary">
           <h2>ยอดขายตามช่องทาง</h2>
@@ -251,11 +592,6 @@ export default function ReportsPage() {
               </tbody>
             </table>
           </div>
-          {channelReport.unknown.orderCount > 0 && (
-            <p className="muted report-note">
-              แยกรายการช่องทางเดิมที่ไม่รู้จักออกจากยอดของ 4 ช่องทางหลัก
-            </p>
-          )}
         </article>
         <article className="report-card sales-channel-summary">
           <h2>ยอดขายตามวิธีชำระเงิน</h2>
@@ -336,9 +672,10 @@ export default function ReportsPage() {
           )}
         </article>
       </section>
+
       <section className="report-grid">
-        <Chart title="สินค้าขายดี" rows={products} />
-        <Chart title="ท็อปปิ้งยอดนิยม" rows={selected} />
+        <Chart title="สินค้าขายดี" rows={topProducts} />
+        <Chart title="ท็อปปิ้งยอดนิยม" rows={topToppings} />
       </section>
     </div>
   );

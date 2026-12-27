@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowLeft,
   Copy,
   Minus,
   Pencil,
@@ -9,21 +10,22 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import ProductModal from "../components/ProductModal";
 import CartItemOptions from "../components/CartItemOptions";
+import ProductModal from "../components/ProductModal";
 import ToppingPackagingDetails from "../components/ToppingPackagingDetails";
-import { toppings } from "../data";
 import { catalogueAdminErrorMessage } from "../catalogueAdmin";
+import { toppings } from "../data";
 import {
   cataloguePricingUnavailableError,
   channelLabels,
+  getChannelGroup,
   money,
   normalizePaymentMethod,
   orderChannels,
+  orderSurchargeChannel,
   orderTotals,
   paymentMethodsForChannel,
   priceCartItem,
-  orderSurchargeChannel,
   validatePaymentMethod,
 } from "../lib";
 import { useCart, useData } from "../store";
@@ -64,6 +66,7 @@ export default function CartPage() {
   const [discount, setDiscount] = useState(editingOrder?.discount ?? 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
   useEffect(() => {
     if (editingOrder) {
       setCustomerName(
@@ -75,9 +78,11 @@ export default function CartPage() {
       setDiscount(editingOrder.discount);
     }
   }, [editingOrder]);
+
   useEffect(() => {
     if (!channel) return;
     setPayment((current) => normalizePaymentMethod(channel, current));
+    if (getChannelGroup(channel) === "platform") setDiscount(0);
     revalidate(
       products,
       toppingAvailability,
@@ -94,18 +99,18 @@ export default function CartPage() {
     toppingAvailability,
     revalidate,
   ]);
-  const totals = useMemo(() => orderTotals(items, discount), [items, discount]);
+
+  const activeChannel = channel ?? "หน้าร้าน";
+  const isPlatform = getChannelGroup(activeChannel) === "platform";
+  const effectiveDiscount = isPlatform ? 0 : Math.max(0, discount || 0);
+  const totals = useMemo(
+    () => orderTotals(items, effectiveDiscount),
+    [items, effectiveDiscount],
+  );
   const invalidItems = items.filter((item) => item.validationError);
 
   const chooseChannel = (next: OrderChannel) => {
     if (next === channel) return;
-    if (
-      items.length > 0 &&
-      !window.confirm(
-        `เปลี่ยนช่องทางเป็น ${channelLabels[next]}? ระบบจะคำนวณราคาใหม่และรายการที่ไม่ผ่านกฎจะต้องแก้ไขก่อนส่งออเดอร์`,
-      )
-    )
-      return;
     changeChannel(
       next,
       products,
@@ -116,13 +121,10 @@ export default function CartPage() {
     );
     setPayment((current) => normalizePaymentMethod(next, current));
   };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!items.length) return;
-    if (!channel) {
-      setError("กรุณาเลือกช่องทางการขายก่อนส่งออเดอร์");
-      return;
-    }
+    if (!items.length || !channel) return;
     if (invalidItems.length) {
       setError("มีสินค้าที่ต้องแก้ไขก่อนส่งออเดอร์");
       return;
@@ -135,11 +137,17 @@ export default function CartPage() {
     setBusy(true);
     setError("");
     try {
-      const draft = { customerName, channel, paymentMethod, items, discount };
+      const draft = {
+        customerName,
+        channel,
+        paymentMethod,
+        items,
+        discount: effectiveDiscount,
+      };
       if (editingOrder) {
-        await replaceOrder(editingOrder.id, draft);
+        await replaceOrder(editingOrder.id, draft, editingOrder);
         clear();
-        navigate(`/orders/${editingOrder.id}`);
+        navigate(editingOrder.status === "pending" ? "/queue" : "/history");
       } else {
         const order = await submitOrder(draft);
         clear();
@@ -159,10 +167,10 @@ export default function CartPage() {
       <div className="page">
         <div className="empty">
           <ShoppingBag />
-          <h2>กรุณาเลือกช่องทางก่อน</h2>
-          <p>ระบบต้องใช้ช่องทางเพื่อคำนวณราคาและกฎท็อปปิ้ง</p>
+          <h2>ตะกร้าว่าง</h2>
+          <p>เปิดหน้ารับออเดอร์เพื่อเพิ่มสินค้าลงตะกร้า</p>
           <Link className="primary" to="/order">
-            เลือกช่องทาง
+            ไปหน้ารับออเดอร์
           </Link>
         </div>
       </div>
@@ -170,21 +178,19 @@ export default function CartPage() {
 
   return (
     <div className="page">
-      <div className="channel-banner cart-channel">
-        <div>
-          <span>ช่องทางออเดอร์</span>
-          <strong>{channelLabels[channel]}</strong>
-        </div>
-        <div className="channel-switches">
-          {orderChannels
-            .filter((value) => value !== channel)
-            .map((value) => (
-              <button key={value} onClick={() => chooseChannel(value)}>
-                เปลี่ยนเป็น {channelLabels[value]}
-              </button>
-            ))}
-        </div>
+      <div className="v4-channel-bar" role="group" aria-label="ช่องทางการขาย">
+        {orderChannels.map((value) => (
+          <button
+            type="button"
+            key={value}
+            className={`v4-channel-pill ${value === channel ? "is-active" : ""}`}
+            onClick={() => chooseChannel(value)}
+          >
+            {channelLabels[value]}
+          </button>
+        ))}
       </div>
+
       <div className="page-heading">
         <div>
           <p className="eyebrow">
@@ -195,9 +201,10 @@ export default function CartPage() {
           <h1>ตะกร้าสินค้า</h1>
         </div>
         <Link className="secondary" to="/order">
-          + เพิ่มสินค้า
+          <ArrowLeft size={16} /> กลับหน้ารับออเดอร์
         </Link>
       </div>
+
       {catalogueError && (
         <p className="validation" role="alert">
           {catalogueAdminErrorMessage(
@@ -206,6 +213,7 @@ export default function CartPage() {
           )}
         </p>
       )}
+
       {!items.length ? (
         <div className="empty">
           <ShoppingBag />
@@ -235,18 +243,9 @@ export default function CartPage() {
                         • ส่วนลดโปร -{money(item.discountAmount ?? 0)}/ชิ้น
                       </small>
                     )}
-                    {item.priceBreakdown && (
-                      <small className="snapshot-line">
-                        ราคาหลัก {money(item.priceBreakdown.basePrice)}
-                        {item.priceBreakdown.premiumIncludedSurcharge > 0 &&
-                          ` • พรีเมียม +${money(item.priceBreakdown.premiumIncludedSurcharge)}`}
-                        {item.priceBreakdown.extraToppingCharges > 0 &&
-                          ` • เพิ่มพิเศษ +${money(item.priceBreakdown.extraToppingCharges)}`}
-                      </small>
-                    )}
                     {item.validationError && (
                       <p className="item-error">
-                        <AlertTriangle /> {item.validationError}
+                        <AlertTriangle size={14} /> {item.validationError}
                       </p>
                     )}
                   </div>
@@ -254,24 +253,27 @@ export default function CartPage() {
                     <button
                       type="button"
                       title="แก้ไข"
+                      aria-label={`แก้ไข ${item.productName}`}
                       onClick={() => setEditingItem(item)}
                     >
-                      <Pencil />
+                      <Pencil size={16} />
                     </button>
                     <button
                       type="button"
                       title="ทำสำเนา"
+                      aria-label={`ทำสำเนา ${item.productName}`}
                       onClick={() => duplicate(item.id)}
                     >
-                      <Copy />
+                      <Copy size={16} />
                     </button>
                     <button
                       type="button"
                       title="ลบ"
+                      aria-label={`ลบ ${item.productName}`}
                       className="danger-text"
                       onClick={() => remove(item.id)}
                     >
-                      <Trash2 />
+                      <Trash2 size={16} />
                     </button>
                   </div>
                 </div>
@@ -279,22 +281,24 @@ export default function CartPage() {
                   <div className="quantity">
                     <button
                       type="button"
+                      aria-label="ลดจำนวน"
                       onClick={() =>
                         item.quantity === 1
                           ? remove(item.id)
                           : update(item.id, { quantity: item.quantity - 1 })
                       }
                     >
-                      <Minus />
+                      <Minus size={16} />
                     </button>
                     <b>{item.quantity}</b>
                     <button
                       type="button"
+                      aria-label="เพิ่มจำนวน"
                       onClick={() =>
                         update(item.id, { quantity: item.quantity + 1 })
                       }
                     >
-                      <Plus />
+                      <Plus size={16} />
                     </button>
                   </div>
                   <strong>{money(item.unitPrice * item.quantity)}</strong>
@@ -302,6 +306,7 @@ export default function CartPage() {
               </article>
             ))}
           </section>
+
           <aside className="checkout-card">
             <h2>ข้อมูลออเดอร์</h2>
             <div className="selected-channel-summary">
@@ -318,30 +323,36 @@ export default function CartPage() {
             </label>
             <fieldset>
               <legend>วิธีชำระเงิน</legend>
-              <div className="segmented">
+              <div className="v4-pay-pills">
                 {paymentMethodsForChannel(channel).map((value) => (
-                  <label key={value}>
-                    <input
-                      type="radio"
-                      name="payment"
-                      checked={paymentMethod === value}
-                      onChange={() => setPayment(value)}
-                    />
-                    <span>{value}</span>
-                  </label>
+                  <button
+                    type="button"
+                    key={value}
+                    className={`v4-pay-pill ${paymentMethod === value ? "is-active" : ""}`}
+                    aria-pressed={paymentMethod === value}
+                    onClick={() => setPayment(value)}
+                  >
+                    {value}
+                  </button>
                 ))}
               </div>
             </fieldset>
-            <label>
-              ส่วนลด (บาท)
-              <input
-                type="number"
-                min="0"
-                max={totals.subtotal}
-                value={discount}
-                onChange={(event) => setDiscount(Number(event.target.value))}
-              />
-            </label>
+            {isPlatform ? (
+              <p className="v4-platform-guard">
+                ช่องทางแพลตฟอร์มไม่ใช้ส่วนลดท้ายบิล (฿0)
+              </p>
+            ) : (
+              <label>
+                ส่วนลดท้ายบิล (บาท)
+                <input
+                  type="number"
+                  min="0"
+                  max={totals.subtotal}
+                  value={discount}
+                  onChange={(event) => setDiscount(Number(event.target.value))}
+                />
+              </label>
+            )}
             <div className="totals">
               <p>
                 <span>ยอดสินค้า</span>
@@ -358,11 +369,6 @@ export default function CartPage() {
                 <b>{money(totals.total)}</b>
               </p>
             </div>
-            {invalidItems.length > 0 && (
-              <p className="validation">
-                มี {invalidItems.length} รายการที่ต้องแก้ไข
-              </p>
-            )}
             {error && <p className="validation">{error}</p>}
             <button
               className="primary large"
@@ -377,6 +383,7 @@ export default function CartPage() {
           </aside>
         </form>
       )}
+
       {editingItem &&
         (() => {
           const product = products.find(

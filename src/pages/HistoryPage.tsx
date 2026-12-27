@@ -1,15 +1,29 @@
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { QueryDocumentSnapshot } from "firebase/firestore";
+import { useNavigate } from "react-router-dom";
 import HistoryOrderCard from "../components/HistoryOrderCard";
-import { filterHistoryOrders, type HistoryPaymentFilter } from "../history";
-import { useData } from "../store";
+import OrderDetailModal from "../components/OrderDetailModal";
 import { db } from "../firebase";
+import { filterHistoryOrders, type HistoryPaymentFilter } from "../history";
 import { loadHistoryPage } from "../staffFirestore";
+import { useCart, useData } from "../store";
 import type { ShopOrder } from "../types";
+import { showStaffToast } from "../utils/staffToastBus";
 
 export default function HistoryPage() {
-  const { orders: localOrders } = useData();
+  const navigate = useNavigate();
+  const {
+    orders: localOrders,
+    products,
+    optionGroups,
+    promotions,
+    packagingPricing,
+    toppingAvailability,
+    setOrderStatus,
+  } = useData();
+  const { editOrder } = useCart();
+
   const [queryText, setQueryText] = useState("");
   const [date, setDate] = useState("");
   const [status, setStatus] = useState<"all" | "completed" | "cancelled">(
@@ -24,6 +38,8 @@ export default function HistoryPage() {
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(Boolean(db));
   const [error, setError] = useState("");
+  const [detailOrder, setDetailOrder] = useState<ShopOrder | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!db) {
@@ -57,6 +73,7 @@ export default function HistoryPage() {
       }),
     [orders, queryText, date, status, paymentMethod],
   );
+
   const loadMore = async () => {
     if (!db || !cursor || loading) return;
     try {
@@ -81,17 +98,64 @@ export default function HistoryPage() {
     }
   };
 
+  const handleRestoreToQueue = async (order: ShopOrder) => {
+    if (busyId) return;
+    const prevStatus = order.status;
+    setBusyId(order.id);
+    try {
+      await setOrderStatus(order.id, "pending");
+      setDetailOrder(null);
+      if (db) {
+        setOrders((current) => current.filter((row) => row.id !== order.id));
+      }
+      showStaffToast({
+        message: `นำออเดอร์ ${order.queueNumber} กลับเข้าคิวแล้ว`,
+        onUndo: async () => {
+          await setOrderStatus(order.id, prevStatus);
+          if (db) {
+            setOrders((current) =>
+              current.some((row) => row.id === order.id)
+                ? current
+                : [order, ...current],
+            );
+          }
+        },
+      });
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "นำออเดอร์กลับเข้าคิวไม่สำเร็จ",
+      );
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleEditOrder = (order: ShopOrder) => {
+    setDetailOrder(null);
+    editOrder(
+      order,
+      products,
+      toppingAvailability,
+      optionGroups,
+      promotions,
+      packagingPricing,
+    );
+    navigate("/order");
+  };
+
   return (
     <div className="page">
-      <div className="page-heading">
+      <div className="page-heading v4-page-heading">
         <div>
           <p className="eyebrow">ค้นหาและเรียกคืนได้</p>
           <h1>ประวัติออเดอร์</h1>
+          <p>แตะออเดอร์เพื่อดูรายละเอียดฉบับเต็ม นำกลับเข้าคิว หรือแก้ไขได้ทันที</p>
         </div>
       </div>
+
       <section className="filters history-filters">
         <label className="search">
-          <Search />
+          <Search aria-hidden="true" />
           <input
             placeholder="ค้นหาชื่อลูกค้า เลขคิว หรือเลขออเดอร์"
             value={queryText}
@@ -100,10 +164,12 @@ export default function HistoryPage() {
         </label>
         <input
           type="date"
+          aria-label="วันที่ออเดอร์"
           value={date}
           onChange={(event) => setDate(event.target.value)}
         />
         <select
+          aria-label="สถานะออเดอร์"
           value={status}
           onChange={(event) => setStatus(event.target.value as typeof status)}
         >
@@ -126,15 +192,23 @@ export default function HistoryPage() {
           <option value="missing">ไม่ระบุ</option>
         </select>
       </section>
+
       {hasMore && (
         <p className="notice">
           กำลังแสดงข้อมูลเป็นหน้า การค้นหาจะครอบคลุมเฉพาะหน้าที่โหลดแล้ว
         </p>
       )}
       {error && <p className="validation">{error}</p>}
-      <section className="history-list">
+
+      <section className="history-list v4-history-list">
         {rows.map((order) => (
-          <HistoryOrderCard order={order} key={order.id} />
+          <HistoryOrderCard
+            key={order.id}
+            order={order}
+            onOpenDetail={(target) => setDetailOrder(target)}
+            onRestoreToQueue={(target) => void handleRestoreToQueue(target)}
+            onEditOrder={handleEditOrder}
+          />
         ))}
         {!rows.length && !loading && (
           <div className="empty">
@@ -143,14 +217,27 @@ export default function HistoryPage() {
           </div>
         )}
       </section>
+
       {hasMore && (
         <button
+          type="button"
           className="secondary"
           disabled={loading}
           onClick={() => void loadMore()}
         >
           {loading ? "กำลังโหลด…" : "โหลดเพิ่ม 50 รายการ"}
         </button>
+      )}
+
+      {detailOrder && (
+        <OrderDetailModal
+          order={detailOrder}
+          products={products}
+          busy={busyId === detailOrder.id}
+          onClose={() => setDetailOrder(null)}
+          onRestoreToQueue={(target) => void handleRestoreToQueue(target)}
+          onEdit={handleEditOrder}
+        />
       )}
     </div>
   );

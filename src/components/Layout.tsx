@@ -1,103 +1,316 @@
 import {
+  BarChart3,
   ClipboardList,
   History,
-  Home,
   LogOut,
+  MessageSquare,
   Package,
   PlusCircle,
   Settings,
-  ShoppingBasket,
-  BarChart3,
-  MessageSquare,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { runtimeConfig } from "@runtime-config";
-import { NavLink } from "react-router-dom";
-import { useAuth, useCart, useData } from "../store";
-import { channelLabels } from "../lib";
-import type { ReactNode } from "react";
-import PendingBadge from "./PendingBadge";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { NavLink, useLocation } from "react-router-dom";
 import { pendingCustomerRequests } from "../customerRequests";
 import { staffOrderPath } from "../routes";
+import { useAuth, useData } from "../store";
+import {
+  loadSoundEnabled,
+  playNotificationBeep,
+  saveSoundEnabled,
+} from "../utils/posPreferences";
+import PendingBadge from "./PendingBadge";
+import StaffToastHost from "./StaffToastHost";
 
-const nav = [
-  { to: "/", label: "หน้าหลัก", icon: Home },
-  { to: staffOrderPath, label: "สั่งสินค้า", icon: PlusCircle },
-  { to: "/queue", label: "คิว", icon: ClipboardList },
-  { to: "/history", label: "ประวัติ", icon: History },
-  { to: "/reports", label: "รายงาน", icon: BarChart3 },
-  { to: "/products", label: "สินค้า", icon: Package },
-  { to: "/settings", label: "ตั้งค่า", icon: Settings },
+interface NavItem {
+  to: string;
+  label: string;
+  shortLabel: string;
+  icon: typeof PlusCircle;
+  mobile: boolean;
+}
+
+const baseNav: NavItem[] = [
+  {
+    to: staffOrderPath,
+    label: "รับออเดอร์",
+    shortLabel: "รับออเดอร์",
+    icon: PlusCircle,
+    mobile: true,
+  },
+  ...(runtimeConfig.customerQrEnabled
+    ? [
+        {
+          to: "/customer-requests",
+          label: "คำขอ QR",
+          shortLabel: "คำขอ QR",
+          icon: MessageSquare,
+          mobile: true,
+        },
+      ]
+    : []),
+  {
+    to: "/queue",
+    label: "คิวทำออเดอร์",
+    shortLabel: "คิว",
+    icon: ClipboardList,
+    mobile: true,
+  },
+  {
+    to: "/history",
+    label: "ประวัติ",
+    shortLabel: "ประวัติ",
+    icon: History,
+    mobile: true,
+  },
+  {
+    to: "/reports",
+    label: "รายงาน",
+    shortLabel: "รายงาน",
+    icon: BarChart3,
+    mobile: true,
+  },
+  {
+    to: "/products",
+    label: "สินค้า",
+    shortLabel: "สินค้า",
+    icon: Package,
+    mobile: true,
+  },
+  {
+    to: "/settings",
+    label: "ตั้งค่า",
+    shortLabel: "ตั้งค่า",
+    icon: Settings,
+    mobile: false,
+  },
 ];
-if (runtimeConfig.customerQrEnabled)
-  nav.splice(2, 0, {
-    to: "/customer-requests",
-    label: "คำขอลูกค้า",
-    icon: MessageSquare,
-  });
 
 export default function Layout({ children }: { children: ReactNode }) {
   const { logout, isDemo } = useAuth();
-  const { items, channel } = useCart();
-  const { orders, customerRequests } = useData();
-  const quantity = items.reduce((sum, item) => sum + item.quantity, 0);
-  const waiting = orders.filter((order) => order.status === "pending").length;
-  const pendingRequests = pendingCustomerRequests(customerRequests).length;
+  const { orders, customerRequests, syncError, isSaving } = useData();
+  const location = useLocation();
+
+  const waitingCount = orders.filter(
+    (order) => order.status === "pending",
+  ).length;
+  const pendingRequestsCount =
+    pendingCustomerRequests(customerRequests).length;
+
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() =>
+    loadSoundEnabled(),
+  );
+  const [online, setOnline] = useState<boolean>(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine,
+  );
+
+  const knownOrdersRef = useRef<Set<string>>(
+    new Set(orders.filter((o) => o.status === "pending").map((o) => o.id)),
+  );
+  const knownRequestsRef = useRef<Set<string>>(
+    new Set(pendingCustomerRequests(customerRequests).map((r) => r.id)),
+  );
+  const initializedRef = useRef(false);
+
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    const currentOrders = new Set(
+      orders.filter((o) => o.status === "pending").map((o) => o.id),
+    );
+    const currentRequests = new Set(
+      pendingCustomerRequests(customerRequests).map((r) => r.id),
+    );
+    if (initializedRef.current && soundEnabled) {
+      const hasNewOrder = [...currentOrders].some(
+        (id) => !knownOrdersRef.current.has(id),
+      );
+      const hasNewRequest = [...currentRequests].some(
+        (id) => !knownRequestsRef.current.has(id),
+      );
+      if (hasNewOrder || hasNewRequest) {
+        if (!playNotificationBeep()) {
+          setSoundEnabled(false);
+          saveSoundEnabled(false);
+        }
+      }
+    }
+    initializedRef.current = true;
+    knownOrdersRef.current = currentOrders;
+    knownRequestsRef.current = currentRequests;
+  }, [orders, customerRequests, soundEnabled]);
+
+  const toggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    saveSoundEnabled(next);
+    if (next) {
+      playNotificationBeep();
+    }
+  };
+
   const badgeFor = (to: string) =>
     to === "/queue"
-      ? waiting
+      ? waitingCount
       : to === "/customer-requests"
-        ? pendingRequests
+        ? pendingRequestsCount
         : 0;
+
+  const isOffline = !online || Boolean(syncError);
+  const syncStateClass = isOffline
+    ? "is-offline"
+    : isSaving
+      ? "is-saving"
+      : "is-online";
+  const syncLabel = isOffline
+    ? "ออฟไลน์"
+    : isSaving
+      ? "กำลังบันทึก"
+      : runtimeConfig.isCustomerQrUat || isDemo
+        ? "โหมดทดลอง"
+        : "ออนไลน์";
+
+  const mobileNav = baseNav.filter((item) => item.mobile);
+
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <NavLink className="brand" to="/">
+    <div className="app-shell v4-app-shell">
+      <aside className="sidebar v4-sidebar-nav" aria-label="เมนูหลัก">
+        <NavLink className="brand" to={staffOrderPath}>
           <span className="brand-mark">G&amp;M</span>
-          <span>
+          <span className="v4-brand-copy">
             <strong>Greek &amp; More</strong>
-            <small>Order Manager</small>
+            <small>POS V4</small>
           </span>
         </NavLink>
         <nav>
-          {nav.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} end={to === "/"}>
-              <Icon /> <span>{label}</span>
-              <PendingBadge count={badgeFor(to)} />
-            </NavLink>
-          ))}
+          {baseNav.map(({ to, label, shortLabel, icon: Icon }) => {
+            const badge = badgeFor(to);
+            return (
+              <NavLink
+                key={to}
+                to={to}
+                className={({ isActive }) =>
+                  `v4-nav-link${isActive || (to === staffOrderPath && location.pathname === "/") ? " active" : ""}`
+                }
+                aria-label={label}
+                title={label}
+              >
+                <span className="v4-nav-icon-wrap">
+                  <Icon size={20} aria-hidden="true" />
+                  {badge > 0 && (
+                    <span className="v4-rail-badge" aria-hidden="true">
+                      {badge > 99 ? "99+" : badge}
+                    </span>
+                  )}
+                </span>
+                <span className="v4-nav-label-full">{label}</span>
+                <span className="v4-nav-label-short">{shortLabel}</span>
+                <PendingBadge count={badge} />
+              </NavLink>
+            );
+          })}
         </nav>
-        <button className="logout" onClick={() => void logout()}>
-          <LogOut /> ออกจากระบบ
+        <button
+          type="button"
+          className="logout v4-logout-btn"
+          aria-label="ออกจากระบบ"
+          title="ออกจากระบบ"
+          onClick={() => void logout()}
+        >
+          <LogOut size={19} aria-hidden="true" />
+          <span className="v4-nav-label-full">ออกจากระบบ</span>
         </button>
       </aside>
-      <div className="content-shell">
-        <header className="topbar">
-          <div>
+
+      <div className="content-shell v4-content-shell">
+        <header className="topbar v4-topbar">
+          <div className="v4-topbar-brand">
             <strong>Greek &amp; More</strong>
-            <span className="demo-pill">
-              {runtimeConfig.isCustomerQrUat || isDemo
-                ? "โหมดทดลอง"
-                : "ระบบจริง"}
+            <span className={`v4-sync-pill ${syncStateClass}`} role="status">
+              <i aria-hidden="true" />
+              {syncLabel}
             </span>
-            {channel && (
-              <span className="channel-pill">{channelLabels[channel]}</span>
-            )}
           </div>
-          <NavLink className="cart-chip" to="/cart">
-            <ShoppingBasket /> ตะกร้า {quantity > 0 && <b>{quantity}</b>}
-          </NavLink>
-        </header>
-        <main>{children}</main>
-        <nav className="bottom-nav">
-          {nav.slice(0, 4).map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} end={to === "/"}>
-              <Icon />
-              <span>{label}</span>
-              <PendingBadge count={badgeFor(to)} />
+          <div className="v4-topbar-actions">
+            <button
+              type="button"
+              className={`v4-sound-btn ${soundEnabled ? "is-on" : ""}`}
+              aria-pressed={soundEnabled}
+              aria-label={
+                soundEnabled
+                  ? "ปิดเสียงแจ้งเตือนออเดอร์"
+                  : "เปิดเสียงแจ้งเตือนออเดอร์"
+              }
+              title={
+                soundEnabled
+                  ? "เปิดเสียงแจ้งเตือนอยู่ (แตะเพื่อปิด)"
+                  : "ปิดเสียงแจ้งเตือนอยู่ (แตะเพื่อเปิด)"
+              }
+              onClick={toggleSound}
+            >
+              {soundEnabled ? (
+                <Volume2 size={18} aria-hidden="true" />
+              ) : (
+                <VolumeX size={18} aria-hidden="true" />
+              )}
+              <span className="v4-sound-label">
+                {soundEnabled ? "เสียงเปิด" : "เสียงปิด"}
+              </span>
+            </button>
+            <NavLink
+              to="/settings"
+              className="v4-mobile-settings-btn"
+              aria-label="ตั้งค่าร้าน"
+              title="ตั้งค่าร้าน"
+            >
+              <Settings size={19} aria-hidden="true" />
             </NavLink>
-          ))}
+          </div>
+        </header>
+
+        <main className="v4-main">{children}</main>
+
+        <nav className="bottom-nav v4-bottom-nav" aria-label="เมนูหลักมือถือ">
+          {mobileNav.map(({ to, shortLabel, label, icon: Icon }) => {
+            const badge = badgeFor(to);
+            return (
+              <NavLink
+                key={to}
+                to={to}
+                className={({ isActive }) =>
+                  isActive || (to === staffOrderPath && location.pathname === "/")
+                    ? "active"
+                    : undefined
+                }
+                aria-label={label}
+              >
+                <span className="v4-nav-icon-wrap">
+                  <Icon size={20} aria-hidden="true" />
+                  {badge > 0 && (
+                    <span className="v4-rail-badge" aria-hidden="true">
+                      {badge > 99 ? "99+" : badge}
+                    </span>
+                  )}
+                </span>
+                <span>{shortLabel}</span>
+              </NavLink>
+            );
+          })}
         </nav>
       </div>
+
+      <StaffToastHost />
     </div>
   );
 }

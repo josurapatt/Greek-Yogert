@@ -1,42 +1,94 @@
 import {
-  ArrowLeftRight,
-  Building2,
-  MessageCircle,
+  AlertTriangle,
+  ArrowUpDown,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Minus,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Search,
   ShoppingBasket,
-  Store,
-  Truck,
+  Trash2,
+  X,
 } from "lucide-react";
-import { useState } from "react";
-import { Link } from "react-router-dom";
-import ProductModal from "../components/ProductModal";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import CartItemOptions from "../components/CartItemOptions";
+import { ReorderBanner, ReorderCardControls } from "../components/PosReorderKit";
 import ProductImage from "../components/ProductImage";
+import ProductModal from "../components/ProductModal";
 import { catalogueAdminErrorMessage } from "../catalogueAdmin";
+import { toppings } from "../data";
 import {
   cataloguePricingUnavailableError,
   channelLabels,
+  getChannelGroup,
   getProductPrice,
   money,
+  normalizePaymentMethod,
   orderChannels,
   orderSurchargeChannel,
+  orderTotals,
+  packagingSurchargePerUnit,
+  paymentMethodsForChannel,
+  priceCartItem,
+  productSupportsSeparatedPackaging,
+  separatedPackagingAvailabilityId,
+  validatePaymentMethod,
 } from "../lib";
+import { useCart, useData } from "../store";
+import type { CartItem, OrderChannel, PaymentMethod, Product } from "../types";
 import {
   formatPromotionBadge,
   resolveProductPromotion,
 } from "../utils/discountPricing";
-import { useCart, useData } from "../store";
-import type { OrderChannel, Product } from "../types";
+import {
+  POS_CATEGORIES,
+  applyProductOrder,
+  classifyProductCategory,
+  loadAutoResetChannel,
+  loadProductOrder,
+  saveAutoResetChannel,
+  saveProductOrder,
+  swapSubsetOrder,
+} from "../utils/posPreferences";
+import { showStaffToast } from "../utils/staffToastBus";
+import { useReorderDraft } from "../utils/useReorderDraft";
 
-const channelDetails: Record<
+const CHANNEL_COLORS: Record<
   OrderChannel,
-  { text: string; icon: typeof Store; tone: string }
+  { bg: string; accent: string; headerBg: string; headerFg: string }
 > = {
-  หน้าร้าน: { text: "ราคาและกฎหน้าร้าน", icon: Store, tone: "purple" },
-  Openchat: { text: "ราคาเดียวกับหน้าร้าน", icon: MessageCircle, tone: "blue" },
-  Lineman: { text: "ราคาและกฎแพลตฟอร์ม", icon: Truck, tone: "green" },
-  Grab: { text: "ราคาและกฎแพลตฟอร์ม", icon: Building2, tone: "yellow" },
+  หน้าร้าน: {
+    bg: "#ebe6f6",
+    accent: "#57468f",
+    headerBg: "#57468f",
+    headerFg: "#ffffff",
+  },
+  Openchat: {
+    bg: "#e2f1fa",
+    accent: "#226085",
+    headerBg: "#226085",
+    headerFg: "#ffffff",
+  },
+  Lineman: {
+    bg: "#e0f3e6",
+    accent: "#1a6e39",
+    headerBg: "#1a6e39",
+    headerFg: "#ffffff",
+  },
+  Grab: {
+    bg: "#e0f5ec",
+    accent: "#156e4d",
+    headerBg: "#156e4d",
+    headerFg: "#ffffff",
+  },
 };
 
 export default function OrderPage() {
+  const navigate = useNavigate();
   const {
     products,
     optionGroups,
@@ -44,22 +96,163 @@ export default function OrderPage() {
     packagingPricing,
     catalogueError,
     toppingAvailability,
+    submitOrder,
+    replaceOrder,
   } = useData();
-  const { items, add, channel, changeChannel, editingOrder } = useCart();
-  const [selected, setSelected] = useState<Product | null>(null);
-  const active = products.filter((product) => product.active);
-  const count = items.reduce((sum, item) => sum + item.quantity, 0);
+  const {
+    items,
+    add,
+    update,
+    remove,
+    duplicate,
+    clear,
+    cancelEdit,
+    channel,
+    changeChannel,
+    editingOrder,
+    revalidate,
+  } = useCart();
 
-  const chooseChannel = (next: OrderChannel) => {
-    if (next === channel) return;
-    if (
-      channel &&
-      items.length > 0 &&
-      !window.confirm(
-        `เปลี่ยนช่องทางจาก ${channelLabels[channel]} เป็น ${channelLabels[next]}? ระบบจะคำนวณราคาใหม่และตรวจสอบท็อปปิ้งทุกชิ้น`,
-      )
-    )
-      return;
+  const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [editingItem, setEditingItem] = useState<CartItem | null>(null);
+  const [productOrderIds, setProductOrderIds] = useState<string[]>(() =>
+    loadProductOrder(),
+  );
+  const [autoResetChannel, setAutoResetChannel] = useState<boolean>(() =>
+    loadAutoResetChannel(),
+  );
+  const [customerName, setCustomerName] = useState(
+    editingOrder?.customerName === "ลูกค้าทั่วไป"
+      ? ""
+      : (editingOrder?.customerName ?? ""),
+  );
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
+    editingOrder?.paymentMethod ?? "สด",
+  );
+  const [billDiscountOpen, setBillDiscountOpen] = useState<boolean>(
+    Boolean(editingOrder && editingOrder.discount > 0),
+  );
+  const [discount, setDiscount] = useState<number>(editingOrder?.discount ?? 0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const reorder = useReorderDraft();
+  const activeChannel: OrderChannel = channel ?? "หน้าร้าน";
+  const isPlatform = getChannelGroup(activeChannel) === "platform";
+
+  // Ensure Split-Pane POS always lands on an active channel without a blocker screen.
+  useEffect(() => {
+    if (!channel) {
+      changeChannel(
+        "หน้าร้าน",
+        products,
+        toppingAvailability,
+        optionGroups,
+        promotions,
+        packagingPricing,
+      );
+    }
+  }, [
+    channel,
+    changeChannel,
+    products,
+    toppingAvailability,
+    optionGroups,
+    promotions,
+    packagingPricing,
+  ]);
+
+  useEffect(() => {
+    if (editingOrder) {
+      setCustomerName(
+        editingOrder.customerName === "ลูกค้าทั่วไป"
+          ? ""
+          : editingOrder.customerName,
+      );
+      setPaymentMethod(editingOrder.paymentMethod);
+      setDiscount(editingOrder.discount ?? 0);
+      setBillDiscountOpen((editingOrder.discount ?? 0) > 0);
+    }
+  }, [editingOrder]);
+
+  useEffect(() => {
+    if (!channel) return;
+    setPaymentMethod((current) => normalizePaymentMethod(channel, current));
+    if (getChannelGroup(channel) === "platform") {
+      setDiscount(0);
+    }
+    revalidate(
+      products,
+      toppingAvailability,
+      optionGroups,
+      promotions,
+      packagingPricing,
+    );
+  }, [
+    channel,
+    products,
+    optionGroups,
+    promotions,
+    packagingPricing,
+    toppingAvailability,
+    revalidate,
+  ]);
+
+  const activeProducts = useMemo(
+    () =>
+      applyProductOrder(
+        products.filter((product) => product.active),
+        productOrderIds,
+      ),
+    [products, productOrderIds],
+  );
+
+  const filteredProducts = useMemo(() => {
+    const needle = searchQuery.trim().toLocaleLowerCase("th");
+    return activeProducts.filter((product) => {
+      if (
+        selectedCategory !== "all" &&
+        classifyProductCategory(product) !== selectedCategory
+      ) {
+        return false;
+      }
+      if (!needle) return true;
+      return (
+        product.name.toLocaleLowerCase("th").includes(needle) ||
+        product.description.some((line) =>
+          line.toLocaleLowerCase("th").includes(needle),
+        )
+      );
+    });
+  }, [activeProducts, searchQuery, selectedCategory]);
+
+  const displayedProducts = useMemo(() => {
+    if (!reorder.active) return filteredProducts;
+    const byId = new Map(filteredProducts.map((p) => [p.id, p]));
+    return reorder.draftIds
+      .map((id) => byId.get(id))
+      .filter((p): p is Product => Boolean(p));
+  }, [reorder.active, reorder.draftIds, filteredProducts]);
+
+  const effectiveDiscount = isPlatform ? 0 : Math.max(0, discount || 0);
+  const totals = useMemo(
+    () => orderTotals(items, effectiveDiscount),
+    [items, effectiveDiscount],
+  );
+  const cupCount = items.reduce((sum, item) => sum + item.quantity, 0);
+  const invalidItems = items.filter((item) => item.validationError);
+  const cTheme = CHANNEL_COLORS[activeChannel];
+
+  const handleToggleAutoReset = () => {
+    const next = !autoResetChannel;
+    setAutoResetChannel(next);
+    saveAutoResetChannel(next);
+  };
+
+  const handleSelectChannel = (next: OrderChannel) => {
+    if (next === activeChannel) return;
     changeChannel(
       next,
       products,
@@ -68,74 +261,230 @@ export default function OrderPage() {
       promotions,
       packagingPricing,
     );
+    setPaymentMethod((current) => normalizePaymentMethod(next, current));
+    if (getChannelGroup(next) === "platform") {
+      setDiscount(0);
+    }
+    if (items.length > 0) {
+      showStaffToast({
+        message: `เปลี่ยนช่องทางเป็น ${channelLabels[next]} และคำนวณราคาใหม่แล้ว`,
+        durationMs: 3000,
+      });
+    }
   };
 
-  if (!channel)
-    return (
-      <div className="page">
-        <div className="page-heading">
-          <div>
-            <p className="eyebrow">เริ่มออเดอร์</p>
-            <h1>เลือกช่องทางการขาย</h1>
-            <p>เลือกช่องทางก่อนเพื่อแสดงราคาและกฎการสั่งที่ถูกต้อง</p>
-          </div>
-          {count > 0 && (
-            <Link className="secondary cart-button" to="/cart">
-              <ShoppingBasket /> ตะกร้า <b>{count}</b>
-            </Link>
-          )}
-        </div>
-        <section className="channel-grid">
-          {orderChannels.map((value) => {
-            const detail = channelDetails[value];
-            const Icon = detail.icon;
-            return (
-              <button
-                className={`channel-card ${detail.tone}`}
-                key={value}
-                onClick={() => chooseChannel(value)}
-              >
-                <span>
-                  <Icon />
-                </span>
-                <div>
-                  <h2>{channelLabels[value]}</h2>
-                  <p>{detail.text}</p>
-                </div>
-              </button>
-            );
-          })}
-        </section>
-      </div>
+  const handleProductClick = (product: Product) => {
+    if (reorder.active) return;
+    const hasOptions =
+      product.optionMode !== "none" ||
+      Boolean(product.optionGroupAssignments?.length);
+    if (!hasOptions) {
+      const quickItem = priceCartItem(
+        {
+          id: crypto.randomUUID(),
+          productId: product.id,
+          productName: product.name,
+          basePrice: getProductPrice(product, activeChannel),
+          selectedOptions: [],
+          selectedOptionIds: [],
+          quantity: 1,
+          unitPrice: getProductPrice(product, activeChannel),
+          toppingPackaging: "included",
+        },
+        product,
+        activeChannel,
+        toppings,
+        toppingAvailability,
+        optionGroups,
+        orderSurchargeChannel(editingOrder, activeChannel),
+        promotions,
+        undefined,
+        packagingPricing,
+      );
+      add(quickItem);
+      showStaffToast({
+        message: `เพิ่ม ${product.name} ลงตะกร้าแล้ว`,
+        durationMs: 2200,
+      });
+      return;
+    }
+    setSelectedProduct(product);
+  };
+
+  const handleTogglePackaging = (item: CartItem) => {
+    const product = products.find((p) => p.id === item.productId);
+    if (!product) return;
+    const nextPkg =
+      item.toppingPackaging === "separated" ? "included" : "separated";
+    if (
+      nextPkg === "separated" &&
+      (!productSupportsSeparatedPackaging(product) ||
+        toppingAvailability[separatedPackagingAvailabilityId] === false)
+    ) {
+      return;
+    }
+    const repriced = priceCartItem(
+      { ...item, toppingPackaging: nextPkg },
+      product,
+      activeChannel,
+      toppings,
+      toppingAvailability,
+      optionGroups,
+      orderSurchargeChannel(editingOrder, activeChannel),
+      promotions,
+      undefined,
+      packagingPricing,
     );
+    update(item.id, repriced);
+  };
+
+  const handleStartReorder = () => {
+    setSearchQuery("");
+    const visibleIds = activeProducts
+      .filter(
+        (p) =>
+          selectedCategory === "all" ||
+          classifyProductCategory(p) === selectedCategory,
+      )
+      .map((p) => p.id);
+    reorder.start(visibleIds);
+  };
+
+  const handleSaveReorder = () => {
+    const prevOrder = [...productOrderIds];
+    const allIds = activeProducts.map((p) => p.id);
+    const visibleIds = activeProducts
+      .filter(
+        (p) =>
+          selectedCategory === "all" ||
+          classifyProductCategory(p) === selectedCategory,
+      )
+      .map((p) => p.id);
+    const nextActiveIds =
+      selectedCategory === "all"
+        ? reorder.draftIds
+        : swapSubsetOrder(allIds, visibleIds, reorder.draftIds);
+    const activeSet = new Set(nextActiveIds);
+    const hiddenIds = products
+      .filter((p) => !activeSet.has(p.id))
+      .map((p) => p.id);
+    const finalIds = [...nextActiveIds, ...hiddenIds];
+    setProductOrderIds(finalIds);
+    saveProductOrder(finalIds);
+    reorder.cancel();
+    showStaffToast({
+      message: "บันทึกลำดับการ์ดเมนูแล้ว",
+      onUndo: () => {
+        setProductOrderIds(prevOrder);
+        saveProductOrder(prevOrder);
+      },
+    });
+  };
+
+  const handleCancelEditingOrder = () => {
+    const targetStatus = editingOrder?.status ?? "pending";
+    cancelEdit();
+    setCustomerName("");
+    setDiscount(0);
+    setBillDiscountOpen(false);
+    setError("");
+    navigate(targetStatus === "pending" ? "/queue" : "/history");
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!items.length || busy) return;
+    if (invalidItems.length > 0) {
+      setError("มีรายการในตะกร้าที่ต้องแก้ไขก่อนส่งออเดอร์");
+      return;
+    }
+    const paymentError = validatePaymentMethod(activeChannel, paymentMethod);
+    if (paymentError) {
+      setError(paymentError);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const draft = {
+        customerName,
+        channel: activeChannel,
+        paymentMethod,
+        items,
+        discount: effectiveDiscount,
+      };
+      if (editingOrder) {
+        const editedQueue = editingOrder.queueNumber;
+        const editedStatus = editingOrder.status;
+        await replaceOrder(editingOrder.id, draft, editingOrder);
+        clear();
+        setCustomerName("");
+        setDiscount(0);
+        setBillDiscountOpen(false);
+        changeChannel(
+          "หน้าร้าน",
+          products,
+          toppingAvailability,
+          optionGroups,
+          promotions,
+          packagingPricing,
+        );
+        showStaffToast({
+          message: `บันทึกการแก้ไข ${editedQueue} แล้ว`,
+          durationMs: 4000,
+        });
+        navigate(editedStatus === "pending" ? "/queue" : "/history");
+      } else {
+        const previousChannel = activeChannel;
+        const order = await submitOrder(draft);
+        clear();
+        setCustomerName("");
+        setDiscount(0);
+        setBillDiscountOpen(false);
+        const nextChannel = autoResetChannel ? "หน้าร้าน" : previousChannel;
+        changeChannel(
+          nextChannel,
+          products,
+          toppingAvailability,
+          optionGroups,
+          promotions,
+          packagingPricing,
+        );
+        setPaymentMethod(normalizePaymentMethod(nextChannel, "สด"));
+        showStaffToast({
+          message: `สร้างคิว ${order.queueNumber} เรียบร้อย (${money(order.total)})`,
+          durationMs: 4500,
+        });
+      }
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "บันทึกออเดอร์ไม่สำเร็จ",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <div className="page">
-      <div className="channel-banner">
-        <div>
-          <span>ช่องทางปัจจุบัน</span>
-          <strong>{channelLabels[channel]}</strong>
+    <div className="page v4-pos-page">
+      {editingOrder && (
+        <div className="v4-editing-banner" role="status">
+          <div>
+            <strong>กำลังแก้ไขออเดอร์ {editingOrder.queueNumber}</strong>
+            <small>
+              เลขออเดอร์ {editingOrder.id} · แก้ไขรายการแล้วกด &quot;บันทึกการแก้ไข&quot;
+            </small>
+          </div>
+          <button
+            type="button"
+            className="v4-btn v4-btn-secondary"
+            onClick={handleCancelEditingOrder}
+          >
+            <X size={16} /> ยกเลิกการแก้ไข
+          </button>
         </div>
-        <div className="channel-switches">
-          {orderChannels
-            .filter((value) => value !== channel)
-            .map((value) => (
-              <button key={value} onClick={() => chooseChannel(value)}>
-                <ArrowLeftRight /> {channelLabels[value]}
-              </button>
-            ))}
-        </div>
-      </div>
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">สร้างออเดอร์ • {channelLabels[channel]}</p>
-          <h1>เลือกสินค้า</h1>
-          <p>ราคาด้านล่างเป็นราคาสำหรับช่องทางที่เลือก</p>
-        </div>
-        <Link className="secondary cart-button" to="/cart">
-          <ShoppingBasket /> ตะกร้า {count > 0 && <b>{count}</b>}
-        </Link>
-      </div>
+      )}
+
       {catalogueError && (
         <p className="validation" role="alert">
           {catalogueAdminErrorMessage(
@@ -144,61 +493,547 @@ export default function OrderPage() {
           )}
         </p>
       )}
-      <section className="product-grid">
-        {active.map((product, index) => {
-          const promo = resolveProductPromotion(product, channel, promotions);
-          const badge = formatPromotionBadge(promo.appliedPromotion);
-          return (
-            <button
-              className={`product-card product-${index % 5}`}
-              key={product.id}
-              onClick={() => setSelected(product)}
+
+      <div className="v4-pos-layout">
+        {/* Left: Channel switcher + Filters + Menu Grid */}
+        <section className="v4-pos-menu-pane" aria-label="เมนูสินค้า">
+          <div className="v4-channel-bar" role="group" aria-label="เลือกช่องทางการขาย">
+            {orderChannels.map((value) => {
+              const isActive = value === activeChannel;
+              const palette = CHANNEL_COLORS[value];
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  className={`v4-channel-pill ${isActive ? "is-active" : ""}`}
+                  style={
+                    isActive
+                      ? {
+                          background: palette.headerBg,
+                          color: palette.headerFg,
+                          borderColor: palette.headerBg,
+                        }
+                      : undefined
+                  }
+                  aria-pressed={isActive}
+                  onClick={() => handleSelectChannel(value)}
+                >
+                  {channelLabels[value]}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="v4-pos-toolbar">
+            <div
+              className="v4-category-pills"
+              role="group"
+              aria-label="หมวดหมู่เมนู"
             >
-              <ProductImage product={product} emojiClassName="product-emoji" />
-              <div>
-                <h2>{product.name}</h2>
-                <p>{product.description.slice(0, 2).join(" • ")}</p>
-                {promo.discountAmount > 0 ? (
-                  <div className="price-promo-group">
-                    <s className="price-original">
-                      {money(promo.originalPrice)}
-                    </s>
-                    <strong className="price-discounted">
-                      {money(promo.finalPrice)}
-                    </strong>
-                    {badge && <span className="promo-badge">{badge}</span>}
+              <button
+                type="button"
+                className={`v4-cat-pill ${selectedCategory === "all" ? "is-active" : ""}`}
+                aria-pressed={selectedCategory === "all"}
+                onClick={() => setSelectedCategory("all")}
+              >
+                ทั้งหมด
+              </button>
+              {POS_CATEGORIES.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  className={`v4-cat-pill ${selectedCategory === category ? "is-active" : ""}`}
+                  aria-pressed={selectedCategory === category}
+                  onClick={() => setSelectedCategory(category)}
+                >
+                  {category}
+                </button>
+              ))}
+            </div>
+
+            <div className="v4-pos-search-row">
+              <label className="v4-search-box">
+                <Search size={18} aria-hidden="true" />
+                <input
+                  type="text"
+                  aria-label="ค้นหาเมนู"
+                  placeholder="ค้นหาเมนู..."
+                  value={searchQuery}
+                  disabled={reorder.active}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </label>
+              {!reorder.active && (
+                <button
+                  type="button"
+                  className="v4-btn v4-btn-secondary v4-reorder-trigger"
+                  onClick={handleStartReorder}
+                >
+                  <ArrowUpDown size={16} /> จัดลำดับ
+                </button>
+              )}
+            </div>
+          </div>
+
+          {reorder.active && (
+            <ReorderBanner
+              label={
+                selectedCategory === "all"
+                  ? "เมนู POS ทั้งหมด"
+                  : `หมวด ${selectedCategory}`
+              }
+              onSave={handleSaveReorder}
+              onCancel={reorder.cancel}
+            />
+          )}
+
+          {displayedProducts.length === 0 ? (
+            <div className="empty v4-pos-empty">
+              <h2>ไม่พบเมนูที่เปิดขาย</h2>
+              <p>ลองเปลี่ยนหมวดหมู่หรือคำค้นหา</p>
+            </div>
+          ) : (
+            <div
+              className={`v4-menu-grid ${reorder.active ? "is-reordering" : ""}`}
+            >
+              {displayedProducts.map((product, index) => {
+                const promo = resolveProductPromotion(
+                  product,
+                  activeChannel,
+                  promotions,
+                );
+                const badge = formatPromotionBadge(promo.appliedPromotion);
+                const hasOptions =
+                  product.optionMode !== "none" ||
+                  Boolean(product.optionGroupAssignments?.length);
+                const isDragging = reorder.draggingId === product.id;
+                const isOver =
+                  reorder.overId === product.id &&
+                  reorder.draggingId !== product.id;
+
+                return (
+                  <div
+                    key={product.id}
+                    data-reorder-id={reorder.active ? product.id : undefined}
+                    className={`v4-menu-card-wrap ${reorder.active ? "is-reordering" : ""} ${isDragging ? "is-dragging" : ""} ${isOver ? "is-over" : ""}`}
+                  >
+                    {reorder.active && (
+                      <ReorderCardControls
+                        index={index}
+                        total={displayedProducts.length}
+                        label={product.name}
+                        axis="horizontal"
+                        handleProps={reorder.handleProps(
+                          product.id,
+                          product.name,
+                        )}
+                        onMovePrev={() => reorder.moveBy(index, -1)}
+                        onMoveNext={() => reorder.moveBy(index, 1)}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className="v4-menu-card"
+                      disabled={reorder.active}
+                      onClick={() => handleProductClick(product)}
+                    >
+                      <div className="v4-menu-thumb">
+                        <ProductImage
+                          product={product}
+                          emojiClassName="product-emoji"
+                        />
+                        {badge && (
+                          <span className="promo-badge v4-menu-promo-badge">
+                            {badge}
+                          </span>
+                        )}
+                      </div>
+                      <div className="v4-menu-card-body">
+                        <h3>{product.name}</h3>
+                        {product.description.length > 0 && (
+                          <p className="v4-menu-desc">
+                            {product.description.slice(0, 2).join(" • ")}
+                          </p>
+                        )}
+                        <div className="v4-menu-card-foot">
+                          <div className="v4-menu-price">
+                            {promo.discountAmount > 0 ? (
+                              <>
+                                <s className="price-original">
+                                  {money(promo.originalPrice)}
+                                </s>
+                                <strong className="price-discounted">
+                                  {money(promo.finalPrice)}
+                                </strong>
+                              </>
+                            ) : (
+                              <strong>
+                                {money(getProductPrice(product, activeChannel))}
+                              </strong>
+                            )}
+                          </div>
+                          <span
+                            className={`v4-add-chip ${hasOptions ? "is-opt" : "is-quick"}`}
+                            aria-hidden="true"
+                          >
+                            <Plus size={18} />
+                          </span>
+                        </div>
+                      </div>
+                    </button>
                   </div>
-                ) : (
-                  <strong>{money(getProductPrice(product, channel))}</strong>
-                )}
-                {product.optionMode === "toppings" && (
-                  <small>เลือก {product.includedToppings} ท็อปปิ้ง</small>
-                )}
-                {product.optionMode === "granola" && (
-                  <small>เลือกรสกราโนล่า</small>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Right: Channel-color guarded Cart Panel */}
+        <aside className="v4-pos-cart-pane" aria-label="ตะกร้าออเดอร์">
+          <div
+            className="v4-cart-header"
+            style={{
+              background: cTheme.headerBg,
+              color: cTheme.headerFg,
+            }}
+          >
+            <div className="v4-cart-header-main">
+              <div className="v4-cart-header-title">
+                <ShoppingBasket size={20} aria-hidden="true" />
+                <strong>{channelLabels[activeChannel]}</strong>
+                <span className="v4-cart-count-pill">{cupCount} ถ้วย</span>
+              </div>
+              <label className="v4-autoreset-toggle">
+                <input
+                  type="checkbox"
+                  checked={autoResetChannel}
+                  onChange={handleToggleAutoReset}
+                />
+                <span>รีเซ็ตหน้าร้านหลังสั่ง</span>
+              </label>
+            </div>
+          </div>
+
+          <form className="v4-cart-form" onSubmit={handleSubmit}>
+            <div className="v4-cart-items-scroll">
+              {items.length === 0 ? (
+                <div className="v4-cart-empty">
+                  <ShoppingBasket size={32} aria-hidden="true" />
+                  <p>ยังไม่มีรายการในตะกร้า</p>
+                  <small>แตะเมนูด้านซ้ายเพื่อเพิ่มออเดอร์</small>
+                </div>
+              ) : (
+                items.map((item) => {
+                  const product = products.find((p) => p.id === item.productId);
+                  const isSep = item.toppingPackaging === "separated";
+                  const canSep =
+                    product &&
+                    productSupportsSeparatedPackaging(product) &&
+                    toppingAvailability[separatedPackagingAvailabilityId] !==
+                      false;
+                  const sepFee = packagingSurchargePerUnit(
+                    activeChannel,
+                    "separated",
+                    packagingPricing,
+                  );
+
+                  return (
+                    <article
+                      key={item.id}
+                      className={`v4-cart-item ${item.validationError ? "is-invalid" : ""}`}
+                    >
+                      <div className="v4-cart-item-top">
+                        <div className="v4-cart-item-title">
+                          <strong>{item.productName}</strong>
+                          <CartItemOptions options={item.selectedOptions ?? []} />
+                        </div>
+                        <strong className="v4-cart-item-line-total">
+                          {money(item.lineTotal ?? item.unitPrice * item.quantity)}
+                        </strong>
+                      </div>
+
+                      {(item.discountAmount ?? 0) > 0 && (
+                        <small className="promo-saving-text">
+                          ปกติ {money(item.originalUnitPrice ?? item.unitPrice)} · ลดโปร -
+                          {money(item.discountAmount ?? 0)}/ชิ้น
+                        </small>
+                      )}
+
+                      {item.validationError && (
+                        <p className="item-error v4-cart-error">
+                          <AlertTriangle size={14} /> {item.validationError}
+                        </p>
+                      )}
+
+                      <div className="v4-cart-item-controls">
+                        <div className="v4-qty-stepper">
+                          <button
+                            type="button"
+                            aria-label={`ลดจำนวน ${item.productName}`}
+                            onClick={() =>
+                              item.quantity <= 1
+                                ? remove(item.id)
+                                : update(item.id, { quantity: item.quantity - 1 })
+                            }
+                          >
+                            <Minus size={15} />
+                          </button>
+                          <b>{item.quantity}</b>
+                          <button
+                            type="button"
+                            aria-label={`เพิ่มจำนวน ${item.productName}`}
+                            onClick={() =>
+                              update(item.id, { quantity: item.quantity + 1 })
+                            }
+                          >
+                            <Plus size={15} />
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          className={`v4-pkg-toggle ${isSep ? "is-sep" : "is-inc"}`}
+                          disabled={!isSep && !canSep}
+                          title={
+                            !isSep && !canSep
+                              ? "สินค้านี้ไม่รองรับหรือแยกท็อปปิ้งหมด"
+                              : "แตะเพื่อสลับรูปแบบท็อปปิ้ง"
+                          }
+                          onClick={() => handleTogglePackaging(item)}
+                        >
+                          {isSep
+                            ? `📦 แยกท็อปปิ้ง${sepFee > 0 ? ` +${money(sepFee)}` : ""}`
+                            : "🥣 ราดเลย"}
+                        </button>
+                      </div>
+
+                      <div className="v4-cart-item-actions">
+                        <button
+                          type="button"
+                          aria-label={`ทำสำเนา ${item.productName}`}
+                          title="ทำสำเนาถ้วยนี้"
+                          onClick={() => duplicate(item.id)}
+                        >
+                          <Copy size={15} /> สำเนา
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`แก้ไข ${item.productName}`}
+                          title="แก้ไขรายการ"
+                          onClick={() => setEditingItem(item)}
+                        >
+                          <Pencil size={15} /> แก้ไข
+                        </button>
+                        <button
+                          type="button"
+                          className="is-danger"
+                          aria-label={`ลบ ${item.productName}`}
+                          title="ลบรายการ"
+                          onClick={() => remove(item.id)}
+                        >
+                          <Trash2 size={15} /> ลบ
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="v4-cart-checkout">
+              <label className="v4-field-compact">
+                <span>ชื่อลูกค้า</span>
+                <input
+                  type="text"
+                  placeholder="ลูกค้าทั่วไป"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                />
+              </label>
+
+              <div className="v4-field-compact">
+                <span>วิธีชำระเงิน</span>
+                <div className="v4-pay-pills" role="group" aria-label="วิธีชำระเงิน">
+                  {paymentMethodsForChannel(activeChannel).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={`v4-pay-pill ${paymentMethod === value ? "is-active" : ""}`}
+                      aria-pressed={paymentMethod === value}
+                      onClick={() => setPaymentMethod(value)}
+                    >
+                      {value}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="v4-bill-discount-box">
+                <button
+                  type="button"
+                  className="v4-bill-discount-toggle"
+                  aria-expanded={billDiscountOpen}
+                  onClick={() => setBillDiscountOpen((open) => !open)}
+                >
+                  <span>
+                    + ลดบิล{" "}
+                    {effectiveDiscount > 0 ? `(-${money(effectiveDiscount)})` : ""}
+                  </span>
+                  {billDiscountOpen ? (
+                    <ChevronUp size={16} />
+                  ) : (
+                    <ChevronDown size={16} />
+                  )}
+                </button>
+                {billDiscountOpen && (
+                  <div className="v4-bill-discount-body">
+                    {isPlatform ? (
+                      <p className="v4-platform-guard">
+                        ช่องทางแพลตฟอร์ม ({channelLabels[activeChannel]}) ล็อคส่วนลดท้ายบิลไว้ที่ ฿0
+                      </p>
+                    ) : (
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        max={totals.subtotal}
+                        aria-label="ส่วนลดท้ายบิล (บาท)"
+                        placeholder="จำนวนเงินลด (บาท)"
+                        value={discount || ""}
+                        onChange={(e) =>
+                          setDiscount(Math.max(0, Number(e.target.value) || 0))
+                        }
+                      />
+                    )}
+                  </div>
                 )}
               </div>
-            </button>
-          );
-        })}
-      </section>
-      {!active.length && <div className="empty">ยังไม่มีสินค้าที่เปิดขาย</div>}
-      {selected && (
+
+              <div className="v4-cart-totals">
+                <div>
+                  <span>ยอดสินค้า</span>
+                  <b>{money(totals.subtotal)}</b>
+                </div>
+                {totals.discount > 0 && (
+                  <div className="is-discount">
+                    <span>ส่วนลดท้ายบิล</span>
+                    <b>-{money(totals.discount)}</b>
+                  </div>
+                )}
+                <div className="is-grand">
+                  <span>ยอดสุทธิ</span>
+                  <strong>{money(totals.total)}</strong>
+                </div>
+              </div>
+
+              {error && (
+                <p className="validation" role="alert">
+                  {error}
+                </p>
+              )}
+
+              <div className="v4-cart-submit-row">
+                {items.length > 0 && !editingOrder && (
+                  <button
+                    type="button"
+                    className="v4-btn v4-btn-secondary v4-clear-cart-btn"
+                    aria-label="ล้างตะกร้า"
+                    title="ล้างตะกร้า"
+                    onClick={() => {
+                      const prevItems = [...items];
+                      clear();
+                      changeChannel(
+                        activeChannel,
+                        products,
+                        toppingAvailability,
+                        optionGroups,
+                        promotions,
+                        packagingPricing,
+                      );
+                      showStaffToast({
+                        message: "ล้างตะกร้าแล้ว",
+                        onUndo: () => prevItems.forEach((item) => add(item)),
+                      });
+                    }}
+                  >
+                    <RotateCcw size={16} />
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="v4-btn v4-btn-primary v4-submit-btn"
+                  disabled={busy || items.length === 0 || invalidItems.length > 0}
+                >
+                  {busy
+                    ? "กำลังบันทึก…"
+                    : editingOrder
+                      ? `บันทึกการแก้ไข ${editingOrder.queueNumber}`
+                      : `ส่งออเดอร์เข้าคิว · ${money(totals.total)}`}
+                </button>
+              </div>
+            </div>
+          </form>
+        </aside>
+      </div>
+
+      {selectedProduct && (
         <ProductModal
-          product={selected}
+          product={selectedProduct}
           optionGroups={optionGroups}
           promotions={promotions}
           packagingPricing={packagingPricing}
-          channel={channel}
-          surchargeChannel={orderSurchargeChannel(editingOrder, channel)}
+          channel={activeChannel}
+          surchargeChannel={orderSurchargeChannel(editingOrder, activeChannel)}
           availability={toppingAvailability}
-          onClose={() => setSelected(null)}
+          onClose={() => setSelectedProduct(null)}
           onSave={(item) => {
             add(item);
-            setSelected(null);
+            setSelectedProduct(null);
           }}
         />
       )}
+
+      {editingItem &&
+        (() => {
+          const product = products.find(
+            (entry) => entry.id === editingItem.productId,
+          );
+          return product ? (
+            <ProductModal
+              product={product}
+              optionGroups={optionGroups}
+              promotions={promotions}
+              packagingPricing={packagingPricing}
+              channel={activeChannel}
+              surchargeChannel={orderSurchargeChannel(
+                editingOrder,
+                activeChannel,
+              )}
+              availability={toppingAvailability}
+              initial={editingItem}
+              onClose={() => setEditingItem(null)}
+              onSave={(item) => {
+                const repriced = priceCartItem(
+                  item,
+                  product,
+                  activeChannel,
+                  toppings,
+                  toppingAvailability,
+                  optionGroups,
+                  orderSurchargeChannel(editingOrder, activeChannel),
+                  promotions,
+                  undefined,
+                  packagingPricing,
+                );
+                update(item.id, {
+                  ...repriced,
+                  validationError: repriced.validationError,
+                });
+                setEditingItem(null);
+              }}
+            />
+          ) : null;
+        })()}
     </div>
   );
 }
