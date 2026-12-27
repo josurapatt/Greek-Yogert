@@ -1,0 +1,185 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { defaultProducts } from "./data";
+import { fallbackOptionGroups } from "./optionCatalogue";
+import OrderPage from "./pages/OrderPage";
+import ProductsPage from "./pages/ProductsPage";
+import { AuthProvider, CartProvider, DataProvider } from "./store";
+
+afterEach(cleanup);
+
+function renderApp(ui: React.ReactElement, initialEntries = ["/products"]) {
+  return render(
+    <MemoryRouter initialEntries={initialEntries}>
+      <AuthProvider>
+        <DataProvider>
+          <CartProvider>{ui}</CartProvider>
+        </DataProvider>
+      </AuthProvider>
+    </MemoryRouter>,
+  );
+}
+
+describe("Phase V4-2 Catalogue (4 Tabs), Choice Pool, Reorder & Categories", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("gym-demo-email", "shop@example.com");
+    localStorage.setItem("gym-products-v1", JSON.stringify(defaultProducts));
+    localStorage.setItem(
+      "gym-option-groups-v1",
+      JSON.stringify(fallbackOptionGroups),
+    );
+  });
+
+  it("renders all 4 clean tabs and isolates promotions strictly in Tab 4", () => {
+    renderApp(<ProductsPage />);
+
+    expect(screen.getByRole("tab", { name: "เช็คของหมด" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "เมนูหลัก" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "ตัวเลือก / ท็อปปิ้ง" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "โปรโมชั่น" })).toBeTruthy();
+
+    // Tab 3 has NO promotion summary card
+    fireEvent.click(screen.getByRole("tab", { name: "ตัวเลือก / ท็อปปิ้ง" }));
+    expect(screen.queryByText("ส่วนลดท็อปปิ้ง / ตัวเลือก")).toBeNull();
+    expect(screen.queryByRole("button", { name: "ตั้งค่าโปรโมชั่นทั้งร้าน" })).toBeNull();
+    expect(screen.getByText(/คลังตัวเลือก \/ ท็อปปิ้งทั้งหมด/)).toBeTruthy();
+
+    // Tab 4 consolidates all promo controls
+    fireEvent.click(screen.getByRole("tab", { name: "โปรโมชั่น" }));
+    expect(screen.getByRole("button", { name: "ตั้งค่าโปรโมชั่นทั้งร้าน" })).toBeTruthy();
+    expect(screen.getByText("ส่วนลดเฉพาะเมนู")).toBeTruthy();
+    expect(screen.getByText("ส่วนลดเฉพาะท็อปปิ้ง / ตัวเลือก")).toBeTruthy();
+  }, 15000);
+
+  it("removes outer toggle switch on เมนูหลัก, discontinues via Edit Modal red button, hides from เช็คของหมด, and restores cleanly", async () => {
+    renderApp(<ProductsPage />);
+    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
+
+    // Zero outer toggle switches in เมนูหลัก
+    expect(screen.queryByLabelText("สถานะเปิดขาย Apple Ohlala")).toBeNull();
+
+    const appleCard = screen
+      .getByRole("heading", { name: "Apple Ohlala" })
+      .closest("article")!;
+    fireEvent.click(within(appleCard).getByRole("button", { name: "แก้ไข" }));
+
+    expect(screen.getByText("ยกเลิกขายเมนูนี้")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "ยกเลิก" }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("separator", {
+          name: "ปิดการขายจากเมนูหลัก (1 รายการ)",
+        }),
+      ).toBeTruthy(),
+    );
+
+    // Hidden completely from เช็คของหมด
+    fireEvent.click(screen.getByRole("tab", { name: "เช็คของหมด" }));
+    expect(screen.queryByText("Apple Ohlala")).toBeNull();
+    expect(screen.getByText(/ซ่อนเมนูที่ปิดขายจากเมนูหลัก 1 รายการ/)).toBeTruthy();
+
+    // Reopen in เมนูหลัก and restore
+    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
+    const discontinuedCard = screen
+      .getByRole("heading", { name: "Apple Ohlala" })
+      .closest("article")!;
+    fireEvent.click(
+      within(discontinuedCard).getByRole("button", { name: "แก้ไข" }),
+    );
+    expect(screen.getByText("เปิดขายเมนูนี้อีกครั้ง")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "เปิดขายอีกครั้ง" }));
+
+    await waitFor(() => expect(screen.queryByRole("separator")).toBeNull());
+  });
+
+  it("creates a floating choice in Choice Pool, assigns it via Member Picker, and unlinks without deleting from pool", async () => {
+    renderApp(<ProductsPage />);
+    fireEvent.click(screen.getByRole("tab", { name: "ตัวเลือก / ท็อปปิ้ง" }));
+
+    // Create floating choice with 0 groups
+    fireEvent.click(
+      screen.getByRole("button", { name: /เพิ่มตัวเลือก \/ ท็อปปิ้งใหม่/ }),
+    );
+    fireEvent.change(screen.getByLabelText("ชื่อตัวเลือก"), {
+      target: { value: "มะม่วงสุก" },
+    });
+    fireEvent.change(screen.getByLabelText("ราคาเพิ่มเริ่มต้น"), {
+      target: { value: "15" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /บันทึกรายละเอียด/ }));
+
+    await waitFor(() => expect(screen.getByText("มะม่วงสุก")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "ยังไม่ผูกกลุ่ม" }));
+    expect(screen.getByText("มะม่วงสุก")).toBeTruthy();
+
+    // Read-only 5-channel price strip exists (not buttons)
+    const strip = screen.getByLabelText("ราคา 5 ช่องทางของ มะม่วงสุก");
+    expect(strip.querySelectorAll("button")).toHaveLength(0);
+
+    // Assign มะม่วงสุก into ท็อปปิ้ง via Member Picker
+    const toppingGroupCard = screen
+      .getByRole("heading", { name: "ท็อปปิ้ง" })
+      .closest("article")!;
+    fireEvent.click(
+      within(toppingGroupCard).getByRole("button", {
+        name: /เลือกสมาชิกในกลุ่ม/,
+      }),
+    );
+    const pickerDialog = screen.getByRole("dialog", {
+      name: /เลือกสมาชิกเข้ากลุ่ม ท็อปปิ้ง/,
+    });
+    fireEvent.click(within(pickerDialog).getByLabelText(/มะม่วงสุก/));
+    fireEvent.click(
+      within(pickerDialog).getByRole("button", { name: /บันทึกสมาชิกในกลุ่ม/ }),
+    );
+
+    await waitFor(() =>
+      expect(
+        within(toppingGroupCard).getByRole("button", {
+          name: "นำ มะม่วงสุก ออกจาก ท็อปปิ้ง",
+        }),
+      ).toBeTruthy(),
+    );
+
+    // Unlink (นำออก) keeps มะม่วงสุก inside Choice Pool as ยังไม่ผูกกลุ่ม
+    fireEvent.click(
+      within(toppingGroupCard).getByRole("button", {
+        name: "นำ มะม่วงสุก ออกจาก ท็อปปิ้ง",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        within(toppingGroupCard).queryByRole("button", {
+          name: "นำ มะม่วงสุก ออกจาก ท็อปปิ้ง",
+        }),
+      ).toBeNull(),
+    );
+    expect(screen.getByText("มะม่วงสุก")).toBeTruthy();
+  }, 15000);
+
+  it("adds a dynamic category in เมนูหลัก and syncs it to POS OrderPage", async () => {
+    const view = renderApp(<ProductsPage />);
+    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
+    fireEvent.click(screen.getByRole("button", { name: /จัดการหมวดหมู่/ }));
+
+    fireEvent.change(screen.getByLabelText("ชื่อหมวดหมู่ใหม่"), {
+      target: { value: "เมนูเทศกาล" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /เพิ่มหมวดหมู่/ }));
+    fireEvent.click(screen.getByRole("button", { name: /บันทึกหมวดหมู่/ }));
+
+    view.unmount();
+    renderApp(<OrderPage />, ["/order"]);
+    expect(screen.getByRole("button", { name: "เมนูเทศกาล" })).toBeTruthy();
+  });
+});

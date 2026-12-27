@@ -1,11 +1,28 @@
-import type { Product } from "../types";
+import type { OptionChoice, Product } from "../types";
 
 const PRODUCT_ORDER_KEY = "gym-pos-product-order-v1";
 const CASH_SETTLEMENTS_KEY = "gym-pos-cash-settlements-v1";
 const AUTO_RESET_CHANNEL_KEY = "gym-pos-auto-reset-channel-v1";
 const SOUND_KEY = "gym-sound";
 const REPORT_GP_KEY = "gym-pos-report-gp-v1";
+const CATEGORIES_KEY = "gym-pos-categories-v1";
+const PRODUCT_CATEGORY_OVERRIDES_KEY = "gym-pos-product-categories-v1";
+const FLOATING_CHOICES_KEY = "gym-pos-floating-choices-v1";
+const CHOICE_POOL_ORDER_KEY = "gym-pos-choice-pool-order-v1";
+const OPTION_GROUP_ORDER_KEY = "gym-pos-group-order-v1";
 const MAX_CASH_SETTLEMENTS = 200;
+
+export interface ManagedCategory {
+  id: string;
+  name: string;
+}
+
+export const DEFAULT_MANAGED_CATEGORIES: ManagedCategory[] = [
+  { id: "recommended", name: "เมนูแนะนำ" },
+  { id: "diy", name: "กรีกเปล่า / D.I.Y." },
+  { id: "bottle", name: "โยเกิร์ตขวด" },
+  { id: "addons", name: "ท็อปปิ้ง / อื่นๆ" },
+];
 
 export interface CashSettlementRecord {
   cashDue: number;
@@ -242,4 +259,116 @@ export function saveReportGpRates(rates: ReportGpRates): void {
     lineman: clampGpRate(rates.lineman, DEFAULT_REPORT_GP_RATES.lineman),
     grab: clampGpRate(rates.grab, DEFAULT_REPORT_GP_RATES.grab),
   });
+}
+
+export function applyIdOrder<T>(
+  items: T[],
+  orderIds: string[],
+  getId: (item: T) => string,
+): T[] {
+  if (!orderIds.length) return items;
+  const rank = new Map<string, number>();
+  orderIds.forEach((id, index) => {
+    if (!rank.has(id)) rank.set(id, index);
+  });
+  return [...items].sort((a, b) => {
+    const ra = rank.get(getId(a));
+    const rb = rank.get(getId(b));
+    if (ra !== undefined && rb !== undefined) return ra - rb;
+    if (ra !== undefined) return -1;
+    if (rb !== undefined) return 1;
+    return 0;
+  });
+}
+
+export function loadManagedCategories(): ManagedCategory[] {
+  const parsed = safeReadJson<unknown>(CATEGORIES_KEY, null);
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return DEFAULT_MANAGED_CATEGORIES.map((c) => ({ ...c }));
+  }
+  const valid = parsed.filter(
+    (entry): entry is ManagedCategory =>
+      Boolean(entry) &&
+      typeof entry === "object" &&
+      typeof (entry as ManagedCategory).id === "string" &&
+      typeof (entry as ManagedCategory).name === "string" &&
+      (entry as ManagedCategory).name.trim().length > 0,
+  );
+  return valid.length > 0
+    ? valid
+    : DEFAULT_MANAGED_CATEGORIES.map((c) => ({ ...c }));
+}
+
+export function saveManagedCategories(categories: ManagedCategory[]): void {
+  safeWriteJson(CATEGORIES_KEY, categories);
+}
+
+export function loadProductCategoryOverrides(): Record<string, string> {
+  const parsed = safeReadJson<unknown>(PRODUCT_CATEGORY_OVERRIDES_KEY, {});
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return {};
+  }
+  const out: Record<string, string> = {};
+  for (const [key, val] of Object.entries(parsed)) {
+    if (typeof val === "string" && val.trim()) out[key] = val;
+  }
+  return out;
+}
+
+export function saveProductCategoryOverrides(
+  overrides: Record<string, string>,
+): void {
+  safeWriteJson(PRODUCT_CATEGORY_OVERRIDES_KEY, overrides);
+}
+
+export function getProductCategoryName(
+  product: Product,
+  overrides: Record<string, string> = {},
+  categories?: ManagedCategory[],
+): string {
+  const override = overrides[product.id];
+  if (override) {
+    if (!categories || categories.some((c) => c.name === override)) {
+      return override;
+    }
+  }
+  return classifyProductCategory(product);
+}
+
+export function loadFloatingChoices(): OptionChoice[] {
+  const parsed = safeReadJson<unknown>(FLOATING_CHOICES_KEY, []);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(
+    (entry): entry is OptionChoice =>
+      Boolean(entry) &&
+      typeof entry === "object" &&
+      typeof (entry as OptionChoice).id === "string" &&
+      typeof (entry as OptionChoice).name === "string",
+  );
+}
+
+export function saveFloatingChoices(choices: OptionChoice[]): void {
+  safeWriteJson(FLOATING_CHOICES_KEY, choices);
+}
+
+export function loadChoicePoolOrder(): string[] {
+  const parsed = safeReadJson<unknown>(CHOICE_POOL_ORDER_KEY, []);
+  return Array.isArray(parsed)
+    ? parsed.filter((entry): entry is string => typeof entry === "string")
+    : [];
+}
+
+export function saveChoicePoolOrder(ids: string[]): void {
+  safeWriteJson(CHOICE_POOL_ORDER_KEY, ids);
+}
+
+export function loadOptionGroupOrder(): string[] {
+  const parsed = safeReadJson<unknown>(OPTION_GROUP_ORDER_KEY, []);
+  return Array.isArray(parsed)
+    ? parsed.filter((entry): entry is string => typeof entry === "string")
+    : [];
+}
+
+export function saveOptionGroupOrder(ids: string[]): void {
+  safeWriteJson(OPTION_GROUP_ORDER_KEY, ids);
 }

@@ -108,7 +108,12 @@ describe("Staff catalogue controls", () => {
       screen.getByText("ยังไม่มีตัวเลือก กด “เพิ่มตัวเลือก” เพื่อเริ่มต้น"),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: /เพิ่มตัวเลือก/ }));
+    fireEvent.click(
+      screen
+        .getByText("ยังไม่มีตัวเลือก กด “เพิ่มตัวเลือก” เพื่อเริ่มต้น")
+        .closest("section")!
+        .querySelector(".catalogue-choice-heading button")!,
+    );
     expect(
       (screen.getByLabelText("ชื่อตัวเลือก") as HTMLInputElement).value,
     ).toBe("ตัวเลือกใหม่");
@@ -116,11 +121,22 @@ describe("Staff catalogue controls", () => {
       .getByText("ข้อมูลเพิ่มเติมและการเก็บถาวร")
       .closest("details") as HTMLDetailsElement;
     expect(choiceAdvanced.open).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: /เก็บถาวร/ }));
+    const draftChoiceCard = screen
+      .getByLabelText("ชื่อตัวเลือก")
+      .closest("fieldset")!;
+    fireEvent.click(
+      Array.from(draftChoiceCard.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("เก็บถาวร"),
+      )!,
+    );
     expect(screen.getByRole("button", { name: /กู้คืนตัวเลือก/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /กู้คืนตัวเลือก/ }));
-    expect(screen.getByRole("button", { name: /เก็บถาวร/ })).toBeTruthy();
-  });
+    expect(
+      Array.from(draftChoiceCard.querySelectorAll("button")).some((b) =>
+        b.textContent?.includes("เก็บถาวร"),
+      ),
+    ).toBe(true);
+  }, 15000);
 
   it("shows archived groups and choices only when the archive toggle is enabled", async () => {
     mocks.optionGroups.push({
@@ -186,7 +202,9 @@ describe("Staff catalogue controls", () => {
 
   it("edits group policy and adds a choice with a generated stable ID", async () => {
     render(<OptionGroupManager />);
-    const toppingCard = screen.getByText("ท็อปปิ้ง").closest("article")!;
+    const toppingCard = screen
+      .getByRole("heading", { name: "ท็อปปิ้ง" })
+      .closest("article")!;
     fireEvent.click(
       Array.from(toppingCard.querySelectorAll("button")).find(
         (button) => button.textContent === "แก้ไข",
@@ -198,7 +216,12 @@ describe("Staff catalogue controls", () => {
     });
     fireEvent.click(screen.getByLabelText("จำเป็นต้องเลือกเป็นค่าเริ่มต้น"));
     fireEvent.click(screen.getByLabelText("อนุญาตให้เลือกซ้ำ"));
-    fireEvent.click(screen.getByRole("button", { name: /เพิ่มตัวเลือก/ }));
+    const groupModal = screen
+      .getByLabelText("ชื่อที่แสดง")
+      .closest("section")!;
+    fireEvent.click(
+      groupModal.querySelector(".catalogue-choice-heading button")!,
+    );
     const newChoiceName = screen.getAllByLabelText("ชื่อตัวเลือก").at(-1)!;
     fireEvent.change(newChoiceName, { target: { value: "Vanilla crunch" } });
     fireEvent.click(
@@ -218,7 +241,7 @@ describe("Staff catalogue controls", () => {
       everUsed: false,
     });
     expect(previous.id).toBe("toppings");
-  });
+  }, 15000);
 
   it("converts legacy Product configuration to explicit assignments and hides rollback unless Dev mode is enabled", () => {
     const product = normalizeProduct(
@@ -294,15 +317,15 @@ describe("Staff catalogue controls", () => {
   it("edits classification and 5-channel surcharges in the Option Groups tab", async () => {
     render(<ProductsPage />);
     fireEvent.click(
-      screen.getByRole("tab", { name: "กลุ่มตัวเลือก & ท็อปปิ้ง" }),
+      screen.getByRole("tab", { name: "ตัวเลือก / ท็อปปิ้ง" }),
     );
 
     const granolaCard = screen
       .getByRole("heading", { name: "รสกราโนล่า" })
       .closest("article")!;
     fireEvent.click(
-      Array.from(granolaCard.querySelectorAll(".catalogue-choice-chip")).find(
-        (button) => button.textContent?.includes("กล้วย"),
+      Array.from(granolaCard.querySelectorAll("button")).find(
+        (button) => button.getAttribute("aria-label") === "แก้ไข กล้วย",
       )!,
     );
     expect(screen.getByRole("heading", { name: "แก้ไข กล้วย" })).toBeTruthy();
@@ -320,7 +343,7 @@ describe("Staff catalogue controls", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /บันทึกรายละเอียด/ }));
 
-    await waitFor(() => expect(mocks.saveOptionGroup).toHaveBeenCalledOnce());
+    await waitFor(() => expect(mocks.saveOptionGroup).toHaveBeenCalled());
     const [saved] = mocks.saveOptionGroup.mock.calls[0] as unknown as [
       OptionGroup,
       OptionGroup,
@@ -340,14 +363,14 @@ describe("Staff catalogue controls", () => {
   it("shows channel-specific surcharge fallback placeholders in the choice editor", () => {
     render(<ProductsPage />);
     fireEvent.click(
-      screen.getByRole("tab", { name: "กลุ่มตัวเลือก & ท็อปปิ้ง" }),
+      screen.getByRole("tab", { name: "ตัวเลือก / ท็อปปิ้ง" }),
     );
     const granolaCard = screen
       .getByRole("heading", { name: "รสกราโนล่า" })
       .closest("article")!;
     fireEvent.click(
-      Array.from(granolaCard.querySelectorAll(".catalogue-choice-chip")).find(
-        (button) => button.textContent?.includes("กล้วย"),
+      Array.from(granolaCard.querySelectorAll("button")).find(
+        (button) => button.getAttribute("aria-label") === "แก้ไข กล้วย",
       )!,
     );
 

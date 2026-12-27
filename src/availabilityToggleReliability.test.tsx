@@ -234,8 +234,7 @@ describe("availability toggle reliability", () => {
       .mockImplementationOnce(() => finalWrite.promise);
 
     const view = render(<ProductsPage />);
-    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
-    const label = `สถานะเปิดขาย ${mocks.products[0].name}`;
+    const label = `เปิดขาย ${mocks.products[0].name}`;
     const getToggle = () => screen.getByLabelText(label) as HTMLInputElement;
 
     // 3 rapid taps while first write is still in flight: true -> false -> true -> false
@@ -277,7 +276,7 @@ describe("availability toggle reliability", () => {
       expect.objectContaining({
         id: mocks.products[0].id,
         active: false,
-        disabledSource: "menu",
+        disabledSource: "availability",
       }),
     );
     expect(screen.queryByRole("alert")).toBeNull();
@@ -288,11 +287,10 @@ describe("availability toggle reliability", () => {
     mocks.saveProduct.mockResolvedValue(undefined);
 
     render(<ProductsPage />);
-    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
 
     const toggles = mocks.products.map(
       (product) =>
-        screen.getByLabelText(`สถานะเปิดขาย ${product.name}`) as HTMLInputElement,
+        screen.getByLabelText(`เปิดขาย ${product.name}`) as HTMLInputElement,
     );
     for (const toggle of toggles) {
       fireEvent.click(toggle);
@@ -307,7 +305,7 @@ describe("availability toggle reliability", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("shows visual divider in BOTH tabs only when items have disabledSource === 'menu'", () => {
+  it("shows visual divider in Main Menu and completely hides menu-disabled items in Stock Check", () => {
     mocks.products = [
       { ...defaultProducts[0], active: true },
       {
@@ -337,29 +335,33 @@ describe("availability toggle reliability", () => {
     });
     expect(menuDivider).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("tab", { name: "เช็กของหมด" }));
-    const availabilityDivider = screen.getByRole("separator", {
-      name: "ปิดการขายจากเมนูหลัก (1 รายการ)",
-    });
-    expect(availabilityDivider).toBeTruthy();
+    // V4-2 intentional UX upgrade: discontinued items are hidden from เช็คของหมด
+    fireEvent.click(screen.getByRole("tab", { name: "เช็คของหมด" }));
+    expect(screen.queryByRole("separator")).toBeNull();
+    expect(screen.queryByText(defaultProducts[2].name)).toBeNull();
+    expect(screen.getByText(/ซ่อนเมนูที่ปิดขายจากเมนูหลัก 1 รายการ/)).toBeTruthy();
   });
 
-  it("flips a Main Menu switch on the 1st click, sends disabledSource: 'menu', and does not snap back before snapshot arrives", async () => {
+  it("discontinues a product via the Edit Product Modal red button and sets disabledSource: 'menu'", async () => {
     mocks.saveProduct.mockResolvedValueOnce(undefined);
 
     render(<ProductsPage />);
     fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
 
-    const firstName = mocks.products[0].name;
-    const toggle = screen.getByLabelText(
-      `สถานะเปิดขาย ${firstName}`,
-    ) as HTMLInputElement;
-    expect(toggle.checked).toBe(true);
+    // No outer toggle switches on เมนูหลัก cards
+    expect(screen.queryByLabelText(`สถานะเปิดขาย ${mocks.products[0].name}`)).toBeNull();
 
-    fireEvent.click(toggle);
+    const firstCard = screen.getByText(mocks.products[0].name).closest("article")!;
+    fireEvent.click(
+      Array.from(firstCard.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes("แก้ไข"),
+      )!,
+    );
+    expect(screen.getByText("ยกเลิกขายเมนูนี้")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "ยกเลิก" }));
+
     await waitFor(() => {
       expect(mocks.saveProduct).toHaveBeenCalledTimes(1);
-      expect(toggle.getAttribute("aria-busy")).toBeNull();
     });
     expect(mocks.saveProduct).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -368,7 +370,6 @@ describe("availability toggle reliability", () => {
         disabledSource: "menu",
       }),
     );
-    expect(toggle.checked).toBe(false);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -413,13 +414,12 @@ describe("availability toggle reliability", () => {
     mocks.saveProduct.mockResolvedValue(undefined);
 
     render(<ProductsPage />);
-    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
 
     const t1 = screen.getByLabelText(
-      `สถานะเปิดขาย ${mocks.products[0].name}`,
+      `เปิดขาย ${mocks.products[0].name}`,
     ) as HTMLInputElement;
     const t2 = screen.getByLabelText(
-      `สถานะเปิดขาย ${mocks.products[1].name}`,
+      `เปิดขาย ${mocks.products[1].name}`,
     ) as HTMLInputElement;
 
     fireEvent.click(t1);
