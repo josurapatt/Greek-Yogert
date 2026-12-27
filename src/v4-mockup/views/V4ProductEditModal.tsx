@@ -2,6 +2,7 @@ import { Upload, X } from "lucide-react";
 import { useRef, useState } from "react";
 import type { OptionGroup, OptionMode, Product } from "../../types";
 import type { V4CategoryItem } from "../mockData";
+import { resolveV4ProductOptionGroups } from "../v4OptionHelpers";
 import V4Thumb from "./V4Thumb";
 
 interface Props {
@@ -64,7 +65,7 @@ export default function V4ProductEditModal({
     product?.supportsSeparatedToppingPackaging !== false,
   );
   const [assignedGroupIds, setAssignedGroupIds] = useState<string[]>(() =>
-    (product?.optionGroupAssignments ?? []).map((a) => a.groupId),
+    product ? resolveV4ProductOptionGroups(product, optionGroups).map((g) => g.id) : [],
   );
   const [descText, setDescText] = useState(
     product?.description.join("\n") ?? "",
@@ -124,7 +125,16 @@ export default function V4ProductEditModal({
       active: product?.active ?? true,
       disabledSource: product?.disabledSource ?? null,
       supportsSeparatedToppingPackaging: supportsSep,
-      optionGroupAssignments: assignedGroupIds.map((groupId) => ({ groupId })),
+      optionGroupAssignments: assignedGroupIds.map((groupId) => ({
+        groupId,
+        ...(groupId === "toppings" && optionMode === "toppings"
+          ? {
+              required: includedToppings > 0,
+              minSelections: includedToppings,
+              maxSelections: 10,
+            }
+          : {}),
+      })),
       channelPrices: {
         หน้าร้าน: walkIn,
         Openchat: openchat,
@@ -233,7 +243,22 @@ export default function V4ProductEditModal({
               <span>โหมดตัวเลือกหลัก</span>
               <select
                 value={optionMode}
-                onChange={(e) => setOptionMode(e.target.value as OptionMode)}
+                onChange={(e) => {
+                  const nextMode = e.target.value as OptionMode;
+                  setOptionMode(nextMode);
+                  setAssignedGroupIds((prev) => {
+                    if (
+                      nextMode === "granola" &&
+                      !prev.includes("granola-flavour")
+                    ) {
+                      return [...prev, "granola-flavour"];
+                    }
+                    if (nextMode === "toppings" && !prev.includes("toppings")) {
+                      return [...prev, "toppings"];
+                    }
+                    return prev;
+                  });
+                }}
               >
                 <option value="none">ไม่มีตัวเลือก</option>
                 <option value="granola">เลือกรสกราโนล่า 1 รส</option>

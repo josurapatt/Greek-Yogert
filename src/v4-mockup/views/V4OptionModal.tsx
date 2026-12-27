@@ -1,7 +1,6 @@
 import { Minus, Plus, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
-  calculateDiscountedPriceBreakdown,
   getChannelRules,
   getChoiceSurcharge,
   money,
@@ -9,8 +8,8 @@ import {
   productSupportsSeparatedPackaging,
   separatedPackagingAvailabilityError,
   toppingPackagingLabels,
-  validateSelection,
 } from "../../lib";
+import { maxCustomerSelectionsPerProduct } from "../../optionCatalogue";
 import type {
   CartItem,
   OptionGroup,
@@ -23,6 +22,12 @@ import type {
   ToppingPackaging,
 } from "../../types";
 import { resolveChoicePromotion } from "../../utils/discountPricing";
+import {
+  resolveV4ProductOptionGroups,
+  v4CalculateDiscountedPriceBreakdown,
+  v4FormatOptionLabels,
+  v4ValidateSelection,
+} from "../v4OptionHelpers";
 import V4Thumb from "./V4Thumb";
 
 interface Props {
@@ -54,12 +59,24 @@ export default function V4OptionModal({
   onClose,
   onConfirm,
 }: Props) {
-  const [selectedIds, setSelectedIds] = useState<string[]>(
-    () => initialItem?.selectedOptionIds ?? [],
+  const effectiveGroups = useMemo(
+    () => resolveV4ProductOptionGroups(product, optionGroups),
+    [product, optionGroups],
   );
-  const [extraSelections, setExtraSelections] = useState<
+
+  // Track selections strictly per Option Group so bound groups never mix
+  const [selectionsByGroup, setSelectionsByGroup] = useState<
     Record<string, string[]>
-  >({});
+  >(() => {
+    const initial: Record<string, string[]> = {};
+    const initialIds = initialItem?.selectedOptionIds ?? [];
+    for (const group of effectiveGroups) {
+      const choiceIds = new Set(group.choices.map((c) => c.id));
+      initial[group.id] = initialIds.filter((id) => choiceIds.has(id));
+    }
+    return initial;
+  });
+
   const [packaging, setPackaging] = useState<ToppingPackaging>(
     () => initialItem?.toppingPackaging ?? "included",
   );
@@ -68,114 +85,64 @@ export default function V4OptionModal({
   );
 
   const rules = getChannelRules(product, channel);
-  const maxOptions =
-    product.optionMode === "granola"
-      ? 1
-      : (product.maxSelectedOptions ??
-        (product.optionMode === "toppings" ? 10 : 0));
+  const choiceChannel = customerQrMode ? "customerQr" : channel;
 
-  const granolaGroup = optionGroups.find(
-    (g) => g.id === "granola-flavour" && g.active,
+  const flatSelectedIds = useMemo(
+    () => effectiveGroups.flatMap((g) => selectionsByGroup[g.id] ?? []),
+    [effectiveGroups, selectionsByGroup],
   );
-  const toppingGroup = optionGroups.find(
-    (g) => g.id === "toppings" && g.active,
-  );
-
-  const extraAssignedGroups = useMemo(() => {
-    const ids = new Set(
-      (product.optionGroupAssignments ?? []).map((a) => a.groupId),
-    );
-    return optionGroups.filter(
-      (g) =>
-        g.active &&
-        ids.has(g.id) &&
-        g.id !== "granola-flavour" &&
-        g.id !== "toppings",
-    );
-  }, [optionGroups, product.optionGroupAssignments]);
-
-  const granolaChoices = useMemo(() => {
-    const allowedSet = new Set(product.granolaOptions);
-    if (granolaGroup) {
-      return granolaGroup.choices
-        .filter(
-          (c) =>
-            c.active &&
-            (!allowedSet.size ||
-              allowedSet.has(c.name) ||
-              allowedSet.has(c.id) ||
-              !c.everUsed),
-        )
-        .sort((a, b) => a.displayOrder - b.displayOrder);
-    }
-    return product.granolaOptions.map((name, i) => ({
-      id: name,
-      name,
-      active: true,
-      displayOrder: i,
-      classification: "normal" as const,
-      surcharge: 0,
-      availabilityId: name,
-      everUsed: true,
-    }));
-  }, [granolaGroup, product.granolaOptions]);
-
-  const toppingChoices = useMemo(() => {
-    if (toppingGroup) {
-      return toppingGroup.choices
-        .filter(
-          (c) =>
-            c.active &&
-            (product.availableToppingIds.includes(c.id) || !c.everUsed),
-        )
-        .sort((a, b) => a.displayOrder - b.displayOrder);
-    }
-    return toppings
-      .filter((t) => product.availableToppingIds.includes(t.id))
-      .map((t, i) => ({
-        id: t.id,
-        name: t.name,
-        active: true,
-        displayOrder: i,
-        classification: t.premium ? ("premium" as const) : ("normal" as const),
-        surcharge: 0,
-        availabilityId: t.id,
-        everUsed: true,
-      }));
-  }, [product.availableToppingIds, toppingGroup, toppings]);
-
-  const labelForId = (id: string) =>
-    granolaChoices.find((c) => c.id === id)?.name ??
-    toppingChoices.find((c) => c.id === id)?.name ??
-    toppings.find((t) => t.id === id)?.name ??
-    id;
+  const totalSelected = flatSelectedIds.length;
 
   const isChoiceAvailable = (availId?: string, id?: string) =>
     availability[availId ?? id ?? ""] !== false;
 
-  const addTopping = (id: string) => {
-    if (selectedIds.length >= maxOptions) return;
-    if (!rules.allowDuplicateToppings && selectedIds.includes(id)) return;
-    setSelectedIds((prev) => [...prev, id]);
+  const selectSingleChoice = (
+    groupId: string,
+    choiceId: string,
+    minSelections: number,
+  ) => {
+    setSelectionsByGroup((prev) => {
+      const current = prev[groupId] ?? [];
+      if (current[0] === choiceId && minSelections === 0) {
+        return { ...prev, [groupId]: [] };
+      }
+      if (current[0] === choiceId) return prev;
+      const otherCount = effectiveGroups
+        .filter((g) => g.id !== groupId)
+        .reduce((sum, g) => sum + (prev[g.id]?.length ?? 0), 0);
+      if (otherCount + 1 > maxCustomerSelectionsPerProduct) return prev;
+      return { ...prev, [groupId]: [choiceId] };
+    });
   };
 
-  const removeOneTopping = (id: string) => {
-    const idx = selectedIds.lastIndexOf(id);
-    if (idx < 0) return;
-    setSelectedIds((prev) => prev.filter((_, i) => i !== idx));
+  const addGroupChoice = (
+    groupId: string,
+    choiceId: string,
+    maxSelections: number,
+    allowDuplicates: boolean,
+  ) => {
+    setSelectionsByGroup((prev) => {
+      const current = prev[groupId] ?? [];
+      if (current.length >= maxSelections) return prev;
+      const total = effectiveGroups.reduce(
+        (sum, g) => sum + (prev[g.id]?.length ?? 0),
+        0,
+      );
+      if (total >= maxCustomerSelectionsPerProduct) return prev;
+      if (!allowDuplicates && current.includes(choiceId)) return prev;
+      return { ...prev, [groupId]: [...current, choiceId] };
+    });
   };
 
-  const toggleExtraChoice = (group: OptionGroup, choiceId: string) => {
-    setExtraSelections((prev) => {
-      const curr = prev[group.id] ?? [];
-      if (curr.includes(choiceId)) {
-        return { ...prev, [group.id]: curr.filter((id) => id !== choiceId) };
-      }
-      if (group.maxSelections === 1) {
-        return { ...prev, [group.id]: [choiceId] };
-      }
-      if (curr.length >= group.maxSelections) return prev;
-      return { ...prev, [group.id]: [...curr, choiceId] };
+  const removeGroupChoice = (groupId: string, choiceId: string) => {
+    setSelectionsByGroup((prev) => {
+      const current = prev[groupId] ?? [];
+      const idx = current.lastIndexOf(choiceId);
+      if (idx < 0) return prev;
+      return {
+        ...prev,
+        [groupId]: current.filter((_, i) => i !== idx),
+      };
     });
   };
 
@@ -187,27 +154,15 @@ export default function V4OptionModal({
   );
   const activeSepFee = packaging === "separated" ? sepFee : 0;
 
-  const extraGroupSurcharge = useMemo(() => {
-    let sum = 0;
-    const ch = customerQrMode ? "customerQr" : channel;
-    for (const group of extraAssignedGroups) {
-      for (const cid of extraSelections[group.id] ?? []) {
-        const choice = group.choices.find((c) => c.id === cid);
-        if (choice) sum += getChoiceSurcharge(choice, ch);
-      }
-    }
-    return sum;
-  }, [channel, customerQrMode, extraAssignedGroups, extraSelections]);
-
   const priceCalc = useMemo(() => {
     try {
-      return calculateDiscountedPriceBreakdown(
+      return v4CalculateDiscountedPriceBreakdown(
         product,
-        selectedIds,
+        flatSelectedIds,
         toppings,
         channel,
         optionGroups,
-        customerQrMode ? "customerQr" : channel,
+        choiceChannel,
         promotions,
       );
     } catch {
@@ -215,56 +170,37 @@ export default function V4OptionModal({
     }
   }, [
     channel,
-    customerQrMode,
+    choiceChannel,
+    flatSelectedIds,
     optionGroups,
     product,
     promotions,
-    selectedIds,
     toppings,
   ]);
 
-  const selectionError = useMemo(() => {
-    const baseErr = validateSelection(
-      product,
-      selectedIds,
-      channel,
-      availability,
-      optionGroups,
-    );
-    if (baseErr) return baseErr;
-    for (const group of extraAssignedGroups) {
-      const count = (extraSelections[group.id] ?? []).length;
-      if (group.required && count < Math.max(1, group.minSelections)) {
-        return `กรุณาเลือก "${group.displayName}" อย่างน้อย ${Math.max(1, group.minSelections)} รายการ`;
-      }
-    }
-    return null;
-  }, [
-    availability,
-    channel,
-    extraAssignedGroups,
-    extraSelections,
-    optionGroups,
-    product,
-    selectedIds,
-  ]);
+  const selectionError = useMemo(
+    () =>
+      v4ValidateSelection(
+        product,
+        flatSelectedIds,
+        channel,
+        availability,
+        optionGroups,
+      ),
+    [availability, channel, flatSelectedIds, optionGroups, product],
+  );
 
   const origUnit = priceCalc
-    ? priceCalc.originalBreakdown.unitPrice + activeSepFee + extraGroupSurcharge
-    : product.price + activeSepFee + extraGroupSurcharge;
+    ? priceCalc.originalBreakdown.unitPrice + activeSepFee
+    : product.price + activeSepFee;
   const finalUnit = priceCalc
-    ? priceCalc.breakdown.unitPrice + activeSepFee + extraGroupSurcharge
-    : product.price + activeSepFee + extraGroupSurcharge;
+    ? priceCalc.breakdown.unitPrice + activeSepFee
+    : product.price + activeSepFee;
   const lineTotal = finalUnit * quantity;
 
   const handleConfirm = () => {
     if (selectionError) return;
     if (packaging === "separated" && sepError) return;
-    const extraLabels = extraAssignedGroups.flatMap((group) =>
-      (extraSelections[group.id] ?? []).map(
-        (cid) => group.choices.find((c) => c.id === cid)?.name ?? cid,
-      ),
-    );
     const item: CartItem = {
       id:
         initialItem?.id ??
@@ -272,8 +208,12 @@ export default function V4OptionModal({
       productId: product.id,
       productName: product.name,
       basePrice: priceCalc?.breakdown.basePrice ?? product.price,
-      selectedOptions: [...selectedIds.map(labelForId), ...extraLabels],
-      selectedOptionIds: selectedIds,
+      selectedOptions: v4FormatOptionLabels(
+        product,
+        flatSelectedIds,
+        optionGroups,
+      ),
+      selectedOptionIds: flatSelectedIds,
       quantity,
       unitPrice: finalUnit,
       selectedChannel: channel,
@@ -339,204 +279,238 @@ export default function V4OptionModal({
         </div>
 
         <div className="v4-modal-body">
-          {product.optionMode === "granola" && (
-            <section>
-              <h3 style={{ fontSize: "0.95rem", marginBottom: "0.45rem" }}>
-                เลือกรสกราโนล่า{" "}
-                <span className="v4-badge v4-badge-red">เลือก 1 รส</span>
-              </h3>
-              <div className="v4-choice-grid">
-                {granolaChoices.map((choice) => {
-                  const avail = isChoiceAvailable(
-                    choice.availabilityId,
-                    choice.id,
-                  );
-                  const selected = selectedIds.includes(choice.id);
-                  return (
-                    <button
-                      key={choice.id}
-                      type="button"
-                      className={`v4-choice-btn ${selected ? "selected" : ""}`}
-                      disabled={!avail}
-                      onClick={() => setSelectedIds([choice.id])}
-                    >
-                      <span>{choice.name}</span>
-                      {!avail && (
-                        <span className="v4-badge v4-badge-red">หมด</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+          {effectiveGroups.map((group) => {
+            const groupSelected = selectionsByGroup[group.id] ?? [];
+            const isLegacyTopping = group.pricingMode === "legacy-topping";
+            const allowDup = isLegacyTopping
+              ? rules.allowDuplicateToppings
+              : group.allowDuplicates;
+            const isSingleSelect =
+              group.maxSelections === 1 && !allowDup;
 
-          {product.optionMode === "toppings" && (
-            <section>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: "0.45rem",
-                  flexWrap: "wrap",
-                  gap: "0.35rem",
-                }}
-              >
-                <h3 style={{ fontSize: "0.95rem" }}>
-                  เลือกท็อปปิ้ง{" "}
-                  <span className="v4-badge v4-badge-purple">
-                    รวมในชุด {product.includedToppings} · เลือกแล้ว{" "}
-                    {selectedIds.length}/{maxOptions}
-                  </span>
-                </h3>
-                <span style={{ fontSize: "0.76rem", color: "#68627a" }}>
-                  {rules.allowDuplicateToppings
-                    ? "เลือกซ้ำได้"
-                    : "ช่องทางนี้ห้ามซ้ำ"}{" "}
-                  · พรีเมียม +{rules.premiumIncludedSurcharge}฿
-                </span>
-              </div>
-              <div
-                style={{
-                  border: "1.5px solid #e5e0ee",
-                  borderRadius: "14px",
-                  overflow: "hidden",
-                }}
-              >
-                {toppingChoices.map((choice) => {
-                  const avail = isChoiceAvailable(
-                    choice.availabilityId,
-                    choice.id,
-                  );
-                  const count = selectedIds.filter(
-                    (id) => id === choice.id,
-                  ).length;
-                  const extraBase =
-                    choice.classification === "premium"
-                      ? rules.extraPremiumPrice
-                      : rules.extraNormalPrice;
-                  const promo = resolveChoicePromotion(
-                    choice.id,
-                    extraBase,
-                    channel,
-                    promotions,
-                  );
-                  const extraBlocked =
-                    selectedIds.length >= product.includedToppings &&
-                    choice.everUsed &&
-                    !rules.allowedExtraToppingIds.includes(choice.id);
-                  const canAdd =
-                    avail &&
-                    selectedIds.length < maxOptions &&
-                    (rules.allowDuplicateToppings || count === 0) &&
-                    !extraBlocked;
-                  return (
-                    <div className="v4-topping-row" key={choice.id}>
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "0.35rem",
-                            flexWrap: "wrap",
-                          }}
-                        >
-                          <strong style={{ fontSize: "0.9rem" }}>
-                            {choice.name}
-                          </strong>
-                          {choice.classification === "premium" && (
-                            <span className="v4-badge v4-badge-amber">
-                              พรีเมียม +{rules.premiumIncludedSurcharge}฿
-                            </span>
-                          )}
-                          {promo.discountAmount > 0 && (
-                            <span className="v4-badge v4-badge-promo">
-                              เพิ่มพิเศษลด {promo.discountAmount}฿
-                            </span>
-                          )}
-                          {!avail && (
-                            <span className="v4-badge v4-badge-red">หมด</span>
-                          )}
-                        </div>
-                        {extraBlocked && avail && (
-                          <small style={{ color: "#a8223d" }}>
-                            ช่องทางนี้เพิ่มพิเศษได้เฉพาะกราโนล่าและบิสคอฟ
-                          </small>
-                        )}
-                      </div>
-                      <div className="v4-qty-group">
-                        <button
-                          type="button"
-                          className="v4-qty-btn"
-                          aria-label={`ลด ${choice.name}`}
-                          disabled={count === 0}
-                          onClick={() => removeOneTopping(choice.id)}
-                        >
-                          <Minus size={16} />
-                        </button>
-                        <span className="v4-qty-val">{count}</span>
-                        <button
-                          type="button"
-                          className="v4-qty-btn"
-                          aria-label={`เพิ่ม ${choice.name}`}
-                          disabled={!canAdd}
-                          onClick={() => addTopping(choice.id)}
-                        >
-                          <Plus size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+            const countLabel =
+              isLegacyTopping && group.minSelections > 0
+                ? `รวมในชุด ${group.minSelections} · เลือกแล้ว ${groupSelected.length}/${group.maxSelections}`
+                : isSingleSelect && group.minSelections === 1
+                  ? `เลือก 1 รายการ (${groupSelected.length}/1)`
+                  : `เลือกแล้ว ${groupSelected.length}/${group.maxSelections} รายการ`;
 
-          {extraAssignedGroups.map((group) => {
-            const activeChoices = group.choices
-              .filter((c) => c.active)
-              .sort((a, b) => a.displayOrder - b.displayOrder);
-            const selected = extraSelections[group.id] ?? [];
-            const ch = customerQrMode ? "customerQr" : channel;
+            const helperText = isLegacyTopping
+              ? group.minSelections > 0
+                ? `${allowDup ? "เลือกซ้ำได้" : "เลือกได้อย่างละ 1 ครั้ง"} · พรีเมียมในโควตา +${rules.premiumIncludedSurcharge}฿ · เกินโควตา ปกติ +${rules.extraNormalPrice}฿ / พรีเมียม +${rules.extraPremiumPrice}฿`
+                : `${allowDup ? "เลือกซ้ำได้" : "เลือกได้อย่างละ 1 ครั้ง"} · เพิ่มพิเศษ ปกติ +${rules.extraNormalPrice}฿ / พรีเมียม +${rules.extraPremiumPrice}฿`
+              : `${allowDup ? "เลือกซ้ำได้" : "เลือกได้อย่างละ 1 ครั้ง"}${
+                  group.minSelections > 0
+                    ? ` · ขั้นต่ำ ${group.minSelections} รายการ`
+                    : ""
+                }`;
+
             return (
-              <section key={group.id}>
-                <h3 style={{ fontSize: "0.95rem", marginBottom: "0.45rem" }}>
-                  {group.displayName}{" "}
-                  <span className="v4-badge v4-badge-purple">
-                    {group.required ? "บังคับเลือก · " : ""}สูงสุด{" "}
-                    {group.maxSelections}
-                  </span>
-                </h3>
-                <div className="v4-choice-grid">
-                  {activeChoices.map((choice) => {
-                    const avail = isChoiceAvailable(
-                      choice.availabilityId,
-                      choice.id,
-                    );
-                    const fee = getChoiceSurcharge(choice, ch);
-                    const isSel = selected.includes(choice.id);
-                    return (
-                      <button
-                        key={choice.id}
-                        type="button"
-                        className={`v4-choice-btn ${isSel ? "selected" : ""}`}
-                        disabled={!avail}
-                        onClick={() => toggleExtraChoice(group, choice.id)}
+              <section
+                key={group.id}
+                className="v4-option-group-box"
+                aria-label={group.displayName}
+              >
+                <div className="v4-option-group-box-head">
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "0.4rem",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.4rem",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <h3 style={{ fontSize: "0.96rem", fontWeight: 900 }}>
+                        {group.displayName}
+                      </h3>
+                      <span
+                        className={`v4-badge ${
+                          group.minSelections > 0
+                            ? "v4-badge-red"
+                            : "v4-badge-purple"
+                        }`}
                       >
-                        <span>{choice.name}</span>
-                        <small>{!avail ? "หมด" : fee > 0 ? `+${fee}฿` : "ฟรี"}</small>
-                      </button>
-                    );
-                  })}
+                        {group.minSelections > 0 ? "จำเป็น" : "เลือกเพิ่มได้"}
+                      </span>
+                    </div>
+                    <span className="v4-badge v4-badge-blue">{countLabel}</span>
+                  </div>
+                  <small style={{ color: "#68627a", fontSize: "0.76rem" }}>
+                    {helperText}
+                  </small>
                 </div>
+
+                {isSingleSelect ? (
+                  <div className="v4-choice-grid">
+                    {group.choices.map((choice) => {
+                      const avail = isChoiceAvailable(
+                        choice.availabilityId,
+                        choice.id,
+                      );
+                      const isSel = groupSelected.includes(choice.id);
+                      const surcharge = getChoiceSurcharge(
+                        choice,
+                        choiceChannel,
+                      );
+                      const promo =
+                        surcharge > 0
+                          ? resolveChoicePromotion(
+                              choice.id,
+                              surcharge,
+                              channel,
+                              promotions,
+                            )
+                          : null;
+                      return (
+                        <button
+                          key={choice.id}
+                          type="button"
+                          className={`v4-choice-btn ${isSel ? "selected" : ""}`}
+                          disabled={!avail}
+                          onClick={() =>
+                            selectSingleChoice(
+                              group.id,
+                              choice.id,
+                              group.minSelections,
+                            )
+                          }
+                        >
+                          <span>{choice.name}</span>
+                          {!avail ? (
+                            <span className="v4-badge v4-badge-red">หมด</span>
+                          ) : surcharge > 0 ? (
+                            <small>
+                              +{promo ? promo.finalPrice : surcharge}฿
+                            </small>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="v4-topping-list">
+                    {group.choices.map((choice) => {
+                      const avail = isChoiceAvailable(
+                        choice.availabilityId,
+                        choice.id,
+                      );
+                      const count = groupSelected.filter(
+                        (id) => id === choice.id,
+                      ).length;
+                      const customSurcharge = getChoiceSurcharge(
+                        choice,
+                        choiceChannel,
+                      );
+                      const extraBase = isLegacyTopping
+                        ? choice.classification === "premium"
+                          ? rules.extraPremiumPrice
+                          : rules.extraNormalPrice
+                        : customSurcharge;
+                      const promo =
+                        extraBase > 0
+                          ? resolveChoicePromotion(
+                              choice.id,
+                              extraBase,
+                              channel,
+                              promotions,
+                            )
+                          : null;
+                      const canAdd =
+                        avail &&
+                        groupSelected.length < group.maxSelections &&
+                        totalSelected < maxCustomerSelectionsPerProduct &&
+                        (allowDup || count === 0);
+
+                      return (
+                        <div className="v4-topping-row" key={choice.id}>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "0.35rem",
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              <strong style={{ fontSize: "0.9rem" }}>
+                                {choice.name}
+                              </strong>
+                              {choice.classification === "premium" && (
+                                <span className="v4-badge v4-badge-amber">
+                                  พรีเมียม
+                                  {isLegacyTopping
+                                    ? ` +${rules.premiumIncludedSurcharge}฿`
+                                    : ""}
+                                </span>
+                              )}
+                              {customSurcharge > 0 && (
+                                <span className="v4-badge v4-badge-purple">
+                                  +{customSurcharge}฿
+                                </span>
+                              )}
+                              {promo && promo.discountAmount > 0 && (
+                                <span className="v4-badge v4-badge-promo">
+                                  ลด {promo.discountAmount}฿
+                                </span>
+                              )}
+                              {!avail && (
+                                <span className="v4-badge v4-badge-red">
+                                  หมด
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <div className="v4-qty-group">
+                            <button
+                              type="button"
+                              className="v4-qty-btn"
+                              aria-label={`ลด ${choice.name}`}
+                              disabled={count === 0}
+                              onClick={() =>
+                                removeGroupChoice(group.id, choice.id)
+                              }
+                            >
+                              <Minus size={16} />
+                            </button>
+                            <span className="v4-qty-val">{count}</span>
+                            <button
+                              type="button"
+                              className="v4-qty-btn"
+                              aria-label={`เพิ่ม ${choice.name}`}
+                              disabled={!canAdd}
+                              onClick={() =>
+                                addGroupChoice(
+                                  group.id,
+                                  choice.id,
+                                  group.maxSelections,
+                                  allowDup,
+                                )
+                              }
+                            >
+                              <Plus size={16} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
             );
           })}
 
           {productSupportsSeparatedPackaging(product) && (
-            <section>
-              <h3 style={{ fontSize: "0.95rem", marginBottom: "0.45rem" }}>
+            <section className="v4-option-group-box" aria-label="รูปแบบท็อปปิ้ง">
+              <h3 style={{ fontSize: "0.95rem", fontWeight: 900 }}>
                 รูปแบบท็อปปิ้ง
               </h3>
               <div className="v4-choice-grid">
@@ -565,13 +539,7 @@ export default function V4OptionModal({
                 </button>
               </div>
               {sepFee > 0 && packaging === "separated" && (
-                <p
-                  style={{
-                    fontSize: "0.76rem",
-                    color: "#a63400",
-                    marginTop: "0.3rem",
-                  }}
-                >
+                <p style={{ fontSize: "0.76rem", color: "#a63400" }}>
                   ค่าแยกท็อปปิ้ง +{sepFee}฿/ถ้วย ไม่นำไปคำนวณส่วนลด % โปรโมชั่น
                 </p>
               )}

@@ -11,9 +11,8 @@ import {
   nextLocalQueue,
   normalizePaymentMethod,
   orderTotals,
-  priceCartItem,
-  repriceCartItems,
 } from "../lib";
+import { v4PriceCartItem, v4RepriceCartItems } from "./v4OptionHelpers";
 import type {
   CartItem,
   CustomerOrderRequest,
@@ -185,7 +184,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
   // Reprice cart cleanly whenever channel, products, options, availability, promos, or packaging fee change
   const liveCart = useMemo(
     () =>
-      repriceCartItems(
+      v4RepriceCartItems(
         cart,
         products,
         channel,
@@ -217,7 +216,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
     (item: CartItem) => {
       const product = products.find((p) => p.id === item.productId);
       const priced = product
-        ? priceCartItem(
+        ? v4PriceCartItem(
             item,
             product,
             channel,
@@ -248,7 +247,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
     (item: CartItem) => {
       const product = products.find((p) => p.id === item.productId);
       const priced = product
-        ? priceCartItem(
+        ? v4PriceCartItem(
             item,
             product,
             channel,
@@ -304,7 +303,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
             row.toppingPackaging === "separated" ? "included" : "separated";
           const product = products.find((p) => p.id === row.productId);
           if (!product) return { ...row, toppingPackaging: nextPack };
-          return priceCartItem(
+          return v4PriceCartItem(
             { ...row, toppingPackaging: nextPack },
             product,
             channel,
@@ -569,7 +568,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       const req = customerRequests.find((r) => r.id === requestId);
       if (!req || req.status !== "รอร้านยืนยัน") return null;
       const { id, queue } = nextLocalQueue(orders);
-      const repriced = repriceCartItems(
+      const repriced = v4RepriceCartItems(
         req.items,
         products,
         "หน้าร้าน",
@@ -663,7 +662,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       customerName: string;
       customerNote: string;
     }): CustomerOrderRequest => {
-      const priced = repriceCartItems(
+      const priced = v4RepriceCartItems(
         items,
         products,
         "หน้าร้าน",
@@ -970,6 +969,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
 
   const addOptionChoice = useCallback(
     (groupId: string, choice: OptionChoice) => {
+      const availId = choice.availabilityId ?? choice.id;
       setOptionGroups((prev) =>
         prev.map((group) =>
           group.id === groupId
@@ -977,6 +977,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
             : group,
         ),
       );
+      setToppingAvailabilityState((prev) => ({ ...prev, [availId]: true }));
       pulseSync();
       showToast(`เพิ่มตัวเลือก "${choice.name}" แล้ว`);
     },

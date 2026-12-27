@@ -37,7 +37,7 @@ function renderAt(path = "/v4-mockup") {
   );
 }
 
-describe("V4 UI Redesign Mockup (Iteration 6)", () => {
+describe("V4 UI Redesign Mockup (Iteration 7)", () => {
   it("seeds exact 21 Production V3 products, 2 option groups, and preserves Grab 159 / apple-ohlala 89", () => {
     const products = createInitialV4Products();
     const groups = createInitialV4OptionGroups();
@@ -308,5 +308,99 @@ describe("V4 UI Redesign Mockup (Iteration 6)", () => {
     expect(screen.getByText("โหมดทดลอง")).toBeTruthy();
     expect(screen.queryByText(/LINE MAN/)).toBeNull();
     expect(screen.queryByText(/โหมดผู้ดูแลระบบ/)).toBeNull();
+  });
+
+  it("Bug 1: Size M / Greek D.I.Y. matches V3 ordering rules with NO 'เพิ่มพิเศษได้เฉพาะกราโนล่าและบิสคอฟ' block", () => {
+    renderAt("/v4-mockup");
+
+    // Check on หน้าร้าน
+    fireEvent.click(screen.getByRole("button", { name: /^Size M/i }));
+    let dialog = screen.getByRole("dialog", { name: "ปรับแต่ง Size M" });
+    expect(dialog.textContent).not.toMatch(/เพิ่มพิเศษได้เฉพาะกราโนล่าและบิสคอฟ/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "ปิดหน้าต่าง" }));
+
+    // Switch to LINE MAN and test 4 included (incl. 1 premium) + 5th non-granola/biscoff extra (แอปเปิ้ล)
+    fireEvent.click(screen.getByRole("tab", { name: "LINE MAN" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Size M/i }));
+    dialog = screen.getByRole("dialog", { name: "ปรับแต่ง Size M" });
+    expect(dialog.textContent).not.toMatch(/เพิ่มพิเศษได้เฉพาะกราโนล่าและบิสคอฟ/);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "เพิ่ม กล้วย" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "เพิ่ม ส้ม" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "เพิ่ม แก้วมังกร" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "เพิ่ม สตรอว์เบอร์รี่" }));
+
+    const addAppleBtn = within(dialog).getByRole("button", { name: "เพิ่ม แอปเปิ้ล" }) as HTMLButtonElement;
+    expect(addAppleBtn.disabled).toBe(false);
+    fireEvent.click(addAppleBtn);
+    expect(dialog.textContent).not.toMatch(/เพิ่มพิเศษได้เฉพาะกราโนล่าและบิสคอฟ/);
+    // LINE MAN: Math.ceil(119*0.9)=108 + (premiumInQuota(10) - strawberryPromo(5)) + extraNormal(10) = 123
+    expect(within(dialog).getByRole("button", { name: /เพิ่มลงตะกร้า/ }).textContent).toContain("฿123");
+  });
+
+  it("Bug 2: newly added topping in ตัวเลือก / ท็อปปิ้ง is immediately selectable in POS with channel surcharge", () => {
+    renderAt("/v4-mockup/catalogue");
+    fireEvent.click(screen.getByRole("tab", { name: /ตัวเลือก \/ ท็อปปิ้ง/ }));
+
+    const toppingsSection = document.getElementById("v4-group-toppings")!;
+    fireEvent.click(within(toppingsSection).getByRole("button", { name: /เพิ่มรายการย่อย/ }));
+    const choiceDialog = screen.getByRole("dialog", { name: /เพิ่มตัวเลือกใน ท็อปปิ้ง/ });
+    fireEvent.change(within(choiceDialog).getByLabelText("ชื่อรายการย่อย"), {
+      target: { value: "มะม่วงสุก" },
+    });
+    fireEvent.change(within(choiceDialog).getByLabelText("ราคาเพิ่มเริ่มต้น"), {
+      target: { value: "15" },
+    });
+    fireEvent.click(within(choiceDialog).getByRole("button", { name: "บันทึกรายการย่อย" }));
+
+    // Navigate to POS via sidebar link (preserving in-memory mockStore state)
+    fireEvent.click(screen.getAllByRole("link", { name: /รับออเดอร์/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /^Size S \(1 scoop\)/i }));
+    const modal = screen.getByRole("dialog", { name: "ปรับแต่ง Size S (1 scoop)" });
+    const addMango = within(modal).getByRole("button", { name: "เพิ่ม มะม่วงสุก" }) as HTMLButtonElement;
+    expect(addMango.disabled).toBe(false);
+    fireEvent.click(addMango);
+    // Size S (1 scoop): round(59*0.9)=53 + extraNormal(10) + customSurcharge(15) = 78
+    fireEvent.click(within(modal).getByRole("button", { name: /เพิ่มลงตะกร้า/ }));
+    expect(screen.queryByRole("dialog", { name: "ปรับแต่ง Size S (1 scoop)" })).toBeNull();
+    expect(screen.getByText(/มะม่วงสุก/)).toBeTruthy();
+    expect(screen.getAllByText(/฿78/).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("Bug 3: bound Option Groups (รสกราโนล่า & ท็อปปิ้ง) render in TWO separate sections inside V4OptionModal", () => {
+    renderAt("/v4-mockup/catalogue");
+    const appleCard = screen.getByRole("heading", { name: "Apple Ohlala" }).closest("article")!;
+    fireEvent.click(within(appleCard).getByRole("button", { name: /แก้ไขเมนู/ }));
+    const editDialog = screen.getByRole("dialog", { name: "แก้ไขเมนู" });
+
+    // รสกราโนล่า is already active on Apple Ohlala; bind ท็อปปิ้ง as well
+    const granolaPill = within(editDialog).getByRole("button", { name: /รสกราโนล่า/ });
+    const toppingPill = within(editDialog).getByRole("button", { name: /ท็อปปิ้ง \(14\)/ });
+    expect(granolaPill.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(toppingPill);
+    expect(toppingPill.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(editDialog).getByRole("button", { name: "บันทึกเมนู" }));
+
+    // Navigate to POS via sidebar link and open Apple Ohlala
+    fireEvent.click(screen.getAllByRole("link", { name: /รับออเดอร์/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /^Apple Ohlala/i }));
+    const modal = screen.getByRole("dialog", { name: "ปรับแต่ง Apple Ohlala" });
+
+    const toppingBox = within(modal).getByRole("region", { name: "ท็อปปิ้ง" });
+    const granolaBox = within(modal).getByRole("region", { name: "รสกราโนล่า" });
+    expect(toppingBox).not.toBe(granolaBox);
+
+    // Choices strictly separated in their own group boxes
+    expect(within(toppingBox).getByRole("button", { name: "เพิ่ม สตรอว์เบอร์รี่" })).toBeTruthy();
+    expect(within(granolaBox).queryByRole("button", { name: "เพิ่ม สตรอว์เบอร์รี่" })).toBeNull();
+    expect(within(granolaBox).getByRole("button", { name: "น้ำผึ้ง" })).toBeTruthy();
+    expect(within(toppingBox).queryByRole("button", { name: "น้ำผึ้ง" })).toBeNull();
+
+    // Select one from each box and add to Cart
+    fireEvent.click(within(toppingBox).getByRole("button", { name: "เพิ่ม สตรอว์เบอร์รี่" }));
+    fireEvent.click(within(granolaBox).getByRole("button", { name: "น้ำผึ้ง" }));
+    fireEvent.click(within(modal).getByRole("button", { name: /เพิ่มลงตะกร้า/ }));
+    expect(screen.getByText(/สตรอว์เบอร์รี่/)).toBeTruthy();
+    expect(screen.getByText(/กราโนล่ารสน้ำผึ้ง/)).toBeTruthy();
   });
 });

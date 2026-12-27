@@ -76,13 +76,6 @@ export const v4DefaultToppings: Topping[] = [
 
 const allToppingIds = v4DefaultToppings.map((t) => t.id);
 const premiumToppingIds = ["strawberry", "blueberry", "kiwi"];
-const platformExtraIds = [
-  "granola-banana",
-  "granola-berry",
-  "granola-chocolate",
-  "granola-honey",
-  "biscoff",
-];
 const defaultGranolaOptions = ["กล้วย", "เบอร์รี่รวม", "ช็อกโกแลต", "น้ำผึ้ง"];
 
 const storefrontRules: ChannelToppingRules = {
@@ -96,7 +89,7 @@ const storefrontRules: ChannelToppingRules = {
 const platformRules: ChannelToppingRules = {
   allowDuplicateToppings: false,
   premiumIncludedSurcharge: 10,
-  allowedExtraToppingIds: platformExtraIds,
+  allowedExtraToppingIds: allToppingIds,
   extraNormalPrice: 10,
   extraPremiumPrice: 10,
 };

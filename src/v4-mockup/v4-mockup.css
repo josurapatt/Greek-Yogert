@@ -1786,6 +1786,30 @@
   color: var(--v4-primary-dark);
 }
 
+.v4-topping-list {
+  background: var(--v4-surface);
+  border: 1px solid var(--v4-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.v4-option-group-box {
+  background: var(--v4-surface-soft);
+  border: 1.5px solid var(--v4-border-strong);
+  border-radius: 16px;
+  padding: 0.75rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  flex-shrink: 0;
+}
+
+.v4-option-group-box-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
 .v4-topping-row {
   display: flex;
   align-items: center;

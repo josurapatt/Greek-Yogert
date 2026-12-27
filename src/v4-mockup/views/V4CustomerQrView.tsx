@@ -1,10 +1,11 @@
 import { CheckCircle2, Clock, ShoppingBag, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { money, orderTotals, repriceCartItems } from "../../lib";
+import { money, orderTotals } from "../../lib";
 import type { CartItem, Product } from "../../types";
 import { resolveProductPromotion } from "../../utils/discountPricing";
 import { useV4Mockup } from "../mockContext";
+import { v4RepriceCartItems } from "../v4OptionHelpers";
 import V4OptionModal from "./V4OptionModal";
 import V4Thumb from "./V4Thumb";
 
@@ -139,7 +140,7 @@ export default function V4CustomerQrView() {
     );
   }
 
-  const liveCart = repriceCartItems(
+  const liveCart = v4RepriceCartItems(
     cart,
     products,
     "หน้าร้าน",

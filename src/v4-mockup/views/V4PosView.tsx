@@ -20,6 +20,7 @@ import {
 import type { CartItem, OrderChannel, Product, PromotionsSettings } from "../../types";
 import { resolveProductPromotion } from "../../utils/discountPricing";
 import { V4_CHANNEL_META, useV4Mockup } from "../mockContext";
+import { resolveV4ProductOptionGroups } from "../v4OptionHelpers";
 import V4OptionModal from "./V4OptionModal";
 import V4Thumb from "./V4Thumb";
 
@@ -103,11 +104,9 @@ export default function V4PosView() {
 
   const handleProductTap = (product: Product) => {
     if (!product.active) return;
-    // 1-Tap Quick Add for simple ready-to-serve items (optionMode === "none" without extra option groups)
-    const hasExtraAssigned = (product.optionGroupAssignments ?? []).some(
-      (a) => a.groupId !== "granola-flavour" && a.groupId !== "toppings",
-    );
-    if (product.optionMode === "none" && !hasExtraAssigned) {
+    const effectiveGroups = resolveV4ProductOptionGroups(product, optionGroups);
+    // 1-Tap Quick Add only when NO active option group is bound
+    if (effectiveGroups.length === 0) {
       const promo = resolveProductPromotion(product, channel, promotions);
       if (
         promo.originalPrice === 0 &&
@@ -248,10 +247,11 @@ export default function V4PosView() {
             const channelMissingPrice =
               promo.originalPrice === 0 &&
               (channel === "Lineman" || channel === "Grab");
-            const hasExtraAssigned = (product.optionGroupAssignments ?? []).some(
-              (a) => a.groupId !== "granola-flavour" && a.groupId !== "toppings",
+            const effectiveGroups = resolveV4ProductOptionGroups(
+              product,
+              optionGroups,
             );
-            const isQuickAdd = product.optionMode === "none" && !hasExtraAssigned;
+            const isQuickAdd = effectiveGroups.length === 0;
             return (
               <button
                 key={product.id}
@@ -293,13 +293,19 @@ export default function V4PosView() {
                 <div className="v4-menu-card-body">
                   <span className="v4-menu-card-title">{product.name}</span>
                   <span className="v4-menu-card-meta">
-                    {product.optionMode === "toppings"
-                      ? `D.I.Y. รวม ${product.includedToppings} ท็อปปิ้ง`
-                      : product.optionMode === "granola"
-                        ? "เลือกรสกราโนล่า 1 รส"
-                        : product.supportsSeparatedToppingPackaging !== false
-                          ? `แยกท็อปปิ้งได้ ${sepFeePreview > 0 ? `+${sepFeePreview}฿` : "ฟรี"}`
-                          : "พร้อมเสิร์ฟ"}
+                    {effectiveGroups.length > 1
+                      ? `ตัวเลือก ${effectiveGroups.length} กลุ่ม`
+                      : effectiveGroups.length === 1 &&
+                          product.optionMode === "none"
+                        ? `เลือก ${effectiveGroups[0].displayName}`
+                        : product.optionMode === "toppings"
+                          ? `D.I.Y. รวม ${product.includedToppings} ท็อปปิ้ง`
+                          : product.optionMode === "granola"
+                            ? "เลือกรสกราโนล่า 1 รส"
+                            : product.supportsSeparatedToppingPackaging !==
+                                false
+                              ? `แยกท็อปปิ้งได้ ${sepFeePreview > 0 ? `+${sepFeePreview}฿` : "ฟรี"}`
+                              : "พร้อมเสิร์ฟ"}
                   </span>
                 </div>
                 <div className="v4-menu-card-foot">
