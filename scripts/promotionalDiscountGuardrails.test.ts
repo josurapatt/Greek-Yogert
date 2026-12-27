@@ -28,14 +28,29 @@ describe("promotional discount CSS & UAT workflow guardrails", () => {
     expect(workflow).not.toContain("firestore.production.rules");
   });
 
-  it("keeps staged UAT rules valid and strictly scoped to publicSettings/promotions and optional item promo fields", () => {
-    const rules = readFileSync("firestore.promotional-uat.rules", "utf8");
-    expect(rules).toContain("match /publicSettings/promotions");
-    expect(rules).toContain("validPublicPromotions");
-    expect(rules).toContain("validCustomerItemPromo");
-    expect(rules).toContain("validAppliedPromotion");
-    expect(rules).toContain("value.channel == 'walkInQr'");
-    expect(rules).toContain("match /publicSettings/packagingPricing");
-    expect(rules).toContain("validPublicPackagingPricing");
+  it("promotes identical validated rules to firestore.production.rules while keeping firebase.json pinned", () => {
+    const uatRules = readFileSync("firestore.promotional-uat.rules", "utf8");
+    const prodRules = readFileSync("firestore.production.rules", "utf8");
+    const firebaseJson = readFileSync("firebase.json", "utf8");
+    const prodRulesJson = readFileSync("firebase.production-rules.json", "utf8");
+
+    expect(prodRules).not.toContain("\r\n");
+    expect(prodRules).toBe(uatRules);
+
+    for (const token of [
+      "match /publicSettings/promotions",
+      "validPublicPromotions",
+      "validCustomerItemPromo",
+      "validAppliedPromotion",
+      "value.channel == 'walkInQr'",
+      "match /publicSettings/packagingPricing",
+      "validPublicPackagingPricing",
+    ]) {
+      expect(prodRules).toContain(token);
+      expect(uatRules).toContain(token);
+    }
+
+    expect(firebaseJson).toContain('"firestore.production.rules"');
+    expect(prodRulesJson).toContain('"firestore.production.rules"');
   });
 });

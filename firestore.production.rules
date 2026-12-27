@@ -64,6 +64,32 @@ service cloud.firestore {
         && validMoney(value.extraToppingCharges)
         && validMoney(value.unitPrice);
     }
+    function validAppliedPromotion(value) {
+      return value is map
+        && value.keys().hasOnly(['source', 'type', 'value', 'channel'])
+        && value.keys().hasAll(['source', 'type', 'value', 'channel'])
+        && value.source in ['store_default', 'item_override', 'none']
+        && (value.type == null || value.type in ['fixed_baht', 'percent'])
+        && value.value is number
+        && value.value >= 0
+        && value.value <= 5000
+        && value.channel == 'walkInQr';
+    }
+    function validCustomerItemPromo(item) {
+      let hasAnyPromo = item.keys().hasAny([
+        'originalUnitPrice', 'discountAmount', 'finalUnitPrice', 'appliedPromotion'
+      ]);
+      return !hasAnyPromo
+        || (item.keys().hasAll([
+            'originalUnitPrice', 'discountAmount', 'finalUnitPrice', 'appliedPromotion'
+          ])
+          && validMoney(item.originalUnitPrice)
+          && validMoney(item.discountAmount)
+          && validMoney(item.finalUnitPrice)
+          && item.finalUnitPrice == item.unitPrice
+          && item.originalUnitPrice - item.discountAmount == item.finalUnitPrice
+          && validAppliedPromotion(item.appliedPromotion));
+    }
     function validCustomerItem(item) {
       return item is map
         && item.keys().hasOnly([
@@ -71,7 +97,9 @@ service cloud.firestore {
           'selectedOptionIds', 'quantity', 'unitPrice', 'selectedChannel',
           'priceBreakdown', 'lineTotal', 'toppingPackaging',
           'toppingPackagingLabel', 'packagingSurchargePerUnit',
-          'packagingSurchargeTotal'
+          'packagingSurchargeTotal',
+          'originalUnitPrice', 'discountAmount', 'finalUnitPrice',
+          'appliedPromotion'
         ])
         && item.keys().hasAll([
           'id', 'productId', 'productName', 'basePrice', 'selectedOptions',
@@ -102,7 +130,8 @@ service cloud.firestore {
         && item.packagingSurchargeTotal
           == item.packagingSurchargePerUnit * item.quantity
         && item.unitPrice
-          == item.priceBreakdown.unitPrice + item.packagingSurchargePerUnit;
+          == item.priceBreakdown.unitPrice + item.packagingSurchargePerUnit
+        && validCustomerItemPromo(item);
     }
     function requestPolicy() {
       return get(/databases/$(database)/documents/publicSettings/customerRequestPolicy).data;
@@ -862,10 +891,42 @@ service cloud.firestore {
         && validOptionGroup(request.resource.data, groupId);
       allow delete: if false;
     }
+    function validPublicPromotions(data) {
+      return data.keys().hasOnly([
+          'schemaVersion', 'storePromotion', 'productOverrides', 'choiceOverrides'
+        ])
+        && data.keys().hasAll([
+          'schemaVersion', 'storePromotion', 'productOverrides', 'choiceOverrides'
+        ])
+        && data.schemaVersion == 1
+        && (data.storePromotion == null || data.storePromotion is map)
+        && data.productOverrides is map
+        && data.choiceOverrides is map;
+    }
+
     match /publicSettings/toppingAvailability {
       allow get: if isAnonymousCustomer() || isAuthorizedStaff();
       allow create, update: if isAuthorizedStaff()
         && validPublicAvailability(request.resource.data);
+      allow delete: if false;
+    }
+    function validPublicPackagingPricing(data) {
+      return data.keys().hasOnly(['schemaVersion', 'walkInQr'])
+        && data.keys().hasAll(['schemaVersion', 'walkInQr'])
+        && data.schemaVersion == 1
+        && validMoney(data.walkInQr);
+    }
+
+    match /publicSettings/promotions {
+      allow get: if isAnonymousCustomer() || isAuthorizedStaff();
+      allow create, update: if isAuthorizedStaff()
+        && validPublicPromotions(request.resource.data);
+      allow delete: if false;
+    }
+    match /publicSettings/packagingPricing {
+      allow get: if isAnonymousCustomer() || isAuthorizedStaff();
+      allow create, update: if isAuthorizedStaff()
+        && validPublicPackagingPricing(request.resource.data);
       allow delete: if false;
     }
     match /publicSettings/customerOrdering {

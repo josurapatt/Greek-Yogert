@@ -1656,3 +1656,286 @@ describe("product_images Staff-only image storage", () => {
     );
   });
 });
+
+describe("Promotional discounts & packagingPricing publicSettings + item promo snapshots", () => {
+  const validPromotions = () => ({
+    schemaVersion: 1,
+    storePromotion: {
+      enabled: true,
+      type: "percent",
+      value: 10,
+      applyToToppings: false,
+      scheduleMode: "manual",
+    },
+    productOverrides: {},
+    choiceOverrides: {},
+  });
+
+  const validPackagingPricing = (walkInQr = 5) => ({
+    schemaVersion: 1,
+    walkInQr,
+  });
+
+  it("enforces schema and permissions on publicSettings/promotions", async () => {
+    await seed({ "users/staff": { role: "staff", active: true } });
+    const staff = environment
+      .authenticatedContext("staff", passwordToken)
+      .firestore();
+    const anon = environment
+      .authenticatedContext("anon-1", anonymousToken)
+      .firestore();
+    const outsider = environment
+      .authenticatedContext("outsider", passwordToken)
+      .firestore();
+    const ref = doc(staff, "publicSettings/promotions");
+
+    await assertSucceeds(setDoc(ref, validPromotions()));
+    await assertSucceeds(
+      setDoc(ref, {
+        schemaVersion: 1,
+        storePromotion: null,
+        productOverrides: {},
+        choiceOverrides: {},
+      }),
+    );
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(getDoc(doc(anon, "publicSettings/promotions")));
+
+    await assertFails(
+      setDoc(doc(anon, "publicSettings/promotions"), validPromotions()),
+    );
+    await assertFails(
+      setDoc(doc(outsider, "publicSettings/promotions"), validPromotions()),
+    );
+    await assertFails(deleteDoc(ref));
+
+    await assertFails(
+      setDoc(ref, {
+        ...validPromotions(),
+        schemaVersion: 2,
+      }),
+    );
+    await assertFails(
+      setDoc(ref, {
+        schemaVersion: 1,
+        storePromotion: null,
+        productOverrides: {},
+      }),
+    );
+    await assertFails(
+      setDoc(ref, {
+        ...validPromotions(),
+        lineman: { type: "percent", value: 15 },
+      }),
+    );
+  });
+
+  it("enforces schema and permissions on publicSettings/packagingPricing", async () => {
+    await seed({ "users/staff": { role: "staff", active: true } });
+    const staff = environment
+      .authenticatedContext("staff", passwordToken)
+      .firestore();
+    const anon = environment
+      .authenticatedContext("anon-1", anonymousToken)
+      .firestore();
+    const outsider = environment
+      .authenticatedContext("outsider", passwordToken)
+      .firestore();
+    const ref = doc(staff, "publicSettings/packagingPricing");
+
+    await assertSucceeds(setDoc(ref, validPackagingPricing(5)));
+    await assertSucceeds(setDoc(ref, validPackagingPricing(0)));
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(getDoc(doc(anon, "publicSettings/packagingPricing")));
+
+    await assertFails(
+      setDoc(
+        doc(anon, "publicSettings/packagingPricing"),
+        validPackagingPricing(5),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(outsider, "publicSettings/packagingPricing"),
+        validPackagingPricing(5),
+      ),
+    );
+    await assertFails(deleteDoc(ref));
+
+    await assertFails(setDoc(ref, validPackagingPricing(-1)));
+    await assertFails(
+      setDoc(ref, {
+        schemaVersion: 1,
+        walkInQr: 5.5,
+      }),
+    );
+    await assertFails(
+      setDoc(ref, {
+        schemaVersion: 1,
+        walkInQr: 5,
+        lineman: 10,
+      }),
+    );
+    await assertFails(
+      setDoc(ref, {
+        schemaVersion: 2,
+        walkInQr: 5,
+      }),
+    );
+  });
+
+  it("accepts legacy and valid discounted customerOrderRequest items while rejecting forged promo math", async () => {
+    await seedRuntime(true);
+    const anon = environment
+      .authenticatedContext("customer-a", anonymousToken)
+      .firestore();
+
+    await assertSucceeds(
+      writeCustomerRequest(anon, request("req-legacy", "customer-a")),
+    );
+
+    const discountedItem = item("line-1", {
+      basePrice: 59,
+      unitPrice: 53,
+      priceBreakdown: {
+        basePrice: 53,
+        premiumIncludedSurcharge: 0,
+        extraToppingCharges: 0,
+        unitPrice: 53,
+      },
+      lineTotal: 53,
+      originalUnitPrice: 59,
+      discountAmount: 6,
+      finalUnitPrice: 53,
+      appliedPromotion: {
+        source: "store_default",
+        type: "percent",
+        value: 10,
+        channel: "walkInQr",
+      },
+    });
+
+    await assertSucceeds(
+      writeCustomerRequest(
+        anon,
+        request("req-discounted", "customer-a", {
+          items: [discountedItem],
+          subtotal: 53,
+          total: 53,
+        }),
+      ),
+    );
+
+    await assertFails(
+      writeCustomerRequest(
+        anon,
+        request("req-bad-math", "customer-a", {
+          items: [{ ...discountedItem, discountAmount: 5 }],
+          subtotal: 53,
+          total: 53,
+        }),
+      ),
+    );
+
+    await assertFails(
+      writeCustomerRequest(
+        anon,
+        request("req-bad-unit-price", "customer-a", {
+          items: [{ ...discountedItem, finalUnitPrice: 54 }],
+          subtotal: 53,
+          total: 53,
+        }),
+      ),
+    );
+
+    const { appliedPromotion: _omitted, ...partialPromoItem } = discountedItem;
+    void _omitted;
+    await assertFails(
+      writeCustomerRequest(
+        anon,
+        request("req-partial-promo", "customer-a", {
+          items: [partialPromoItem],
+          subtotal: 53,
+          total: 53,
+        }),
+      ),
+    );
+
+    await assertFails(
+      writeCustomerRequest(
+        anon,
+        request("req-bad-channel", "customer-a", {
+          items: [
+            {
+              ...discountedItem,
+              appliedPromotion: {
+                source: "store_default",
+                type: "percent",
+                value: 10,
+                channel: "lineman",
+              },
+            },
+          ],
+          subtotal: 53,
+          total: 53,
+        }),
+      ),
+    );
+
+    await assertFails(
+      writeCustomerRequest(
+        anon,
+        request("req-bad-source", "customer-a", {
+          items: [
+            {
+              ...discountedItem,
+              appliedPromotion: {
+                source: "hack",
+                type: "percent",
+                value: 10,
+                channel: "walkInQr",
+              },
+            },
+          ],
+          subtotal: 53,
+          total: 53,
+        }),
+      ),
+    );
+  });
+
+  it("allows Staff to store optional disabledSource on products while denying Anonymous Customers", async () => {
+    await seed({ "users/staff": { role: "staff", active: true } });
+    const staff = environment
+      .authenticatedContext("staff", passwordToken)
+      .firestore();
+    const anon = environment
+      .authenticatedContext("anon-1", anonymousToken)
+      .firestore();
+
+    await assertSucceeds(
+      setDoc(doc(staff, "products/plain-greek"), {
+        id: "plain-greek",
+        name: "Plain Greek",
+        active: false,
+        disabledSource: "menu",
+      }),
+    );
+    await assertSucceeds(
+      setDoc(doc(staff, "products/plain-greek"), {
+        id: "plain-greek",
+        name: "Plain Greek",
+        active: false,
+        disabledSource: "availability",
+      }),
+    );
+    await assertFails(
+      setDoc(doc(anon, "products/plain-greek"), {
+        id: "plain-greek",
+        name: "Plain Greek",
+        active: true,
+        disabledSource: null,
+      }),
+    );
+  });
+});
