@@ -112,8 +112,12 @@
 .v4-sidebar-nav {
   position: sticky;
   top: 0;
-  inset: auto;
-  height: 100vh;
+  right: auto;
+  bottom: auto;
+  left: auto;
+  align-self: start;
+  height: 100dvh;
+  max-height: 100vh;
   overflow-y: auto;
   background: var(--bg-surface);
   border-right: 1px solid var(--border);
@@ -299,6 +303,7 @@
   .v4-app-shell {
     display: grid;
     grid-template-columns: 228px minmax(0, 1fr);
+    align-items: start;
   }
   .v4-sidebar-nav {
     display: flex;
@@ -311,6 +316,7 @@
   .v4-app-shell {
     display: grid;
     grid-template-columns: 82px minmax(0, 1fr);
+    align-items: start;
   }
   .v4-sidebar-nav {
     display: flex !important;
@@ -1660,13 +1666,23 @@
 
 .v4-kds-actions {
   display: flex;
-  align-items: center;
-  gap: 0.4rem;
+  align-items: stretch;
+  gap: 0.65rem;
   flex-wrap: wrap;
 }
 
-.v4-kds-actions .v4-btn-primary {
-  flex: 1 1 auto;
+.v4-kds-actions .v4-btn-secondary,
+.v4-kds-actions .v4-btn-danger {
+  min-height: 46px;
+}
+
+.v4-kds-actions .v4-btn-primary,
+.v4-kds-actions .v4-btn-success {
+  flex: 1 1 160px;
+  min-height: 52px;
+  font-size: 1rem;
+  font-weight: 800;
+  padding: 0.6rem 1.15rem;
 }
 
 /* ===== Cash Change Modal ===== */
@@ -1958,64 +1974,6 @@
   justify-content: space-between;
 }
 
-/* ===== History V4 Cards ===== */
-.v4-history-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-.v4-history-card {
-  display: flex !important;
-  flex-direction: column !important;
-  gap: 0.55rem !important;
-  padding: 0.75rem 0.9rem !important;
-  align-items: stretch !important;
-}
-
-.v4-history-main-link {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  text-decoration: none;
-  color: inherit;
-  min-height: 44px;
-}
-
-.v4-history-info {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.v4-history-info h3 {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.v4-history-info p {
-  margin: 0.15rem 0 0;
-  font-size: 0.82rem;
-  color: var(--text-secondary);
-}
-
-.v4-history-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.25rem;
-  flex-shrink: 0;
-}
-
-.v4-history-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.45rem;
-  flex-wrap: wrap;
-  padding-top: 0.45rem;
-  border-top: 1px dashed var(--border);
-}
-
 /* ===== Reports V4 Upgrades ===== */
 .v4-reports-page .report-card,
 .v4-reports-page .sales-channel-layout > * {
@@ -2160,15 +2118,54 @@
 }
 
 .v4-payout-card {
+  background: linear-gradient(135deg, #f3effb 0%, #e9f6ee 100%);
+  border: 1.5px solid #c9e3d2;
+  border-radius: 20px;
+  padding: 1.05rem 1.2rem;
   margin-bottom: 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
 }
 
 .v4-payout-head {
-  margin-bottom: 0.75rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 0.75rem;
 }
 
 .v4-payout-head h2 {
-  margin: 0;
+  margin: 0.1rem 0 0.2rem;
+  font-size: 1.2rem;
+  font-weight: 900;
+  color: var(--text-primary);
+}
+
+.v4-payout-formula {
+  color: #4f4961;
+  font-weight: 600;
+}
+
+.v4-gp-inputs-row {
+  display: flex;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.v4-gp-field {
+  width: 132px;
+}
+
+.v4-gp-field input {
+  min-height: 44px;
+  text-align: right;
+  font-weight: 800;
+  padding: 0.4rem 0.7rem;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid #cfc6e2;
+  background: #ffffff;
 }
 
 .v4-payout-grid {
@@ -2182,6 +2179,122 @@
   .v4-payout-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+@media (max-width: 767px) {
+  .v4-payout-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.v4-payout-item {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 0.85rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.v4-payout-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.v4-payout-item-label {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--text-secondary);
+}
+
+.v4-payout-item strong {
+  font-size: 1.35rem;
+  font-weight: 900;
+  color: #186436;
+  line-height: 1.2;
+}
+
+.v4-payout-direct-sub {
+  color: #68627a;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.v4-gp-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 0.16rem;
+  font-size: 0.78rem;
+  color: #564f69;
+  margin-top: 0.1rem;
+}
+
+.v4-payout-item.is-grand {
+  background: #1f7a44;
+  border-color: #176135;
+  color: #ffffff;
+  justify-content: center;
+}
+
+.v4-payout-item.is-grand strong {
+  color: #ffffff;
+  font-size: 1.5rem;
+}
+
+.v4-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 0.95rem;
+}
+
+@media (max-width: 1099px) {
+  .v4-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .v4-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.v4-kpi {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 0.9rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  box-shadow: 0 3px 10px rgba(79, 61, 112, 0.05);
+}
+
+.v4-kpi span {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.v4-kpi strong {
+  font-size: 1.55rem;
+  font-weight: 900;
+  color: var(--purple-dark);
+  line-height: 1.15;
+}
+
+.v4-kpi strong.v4-kpi-promo {
+  color: #b02655;
+}
+
+.v4-kpi small {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
 }
 
 @media (max-width: 767px) {
@@ -2286,7 +2399,7 @@
   font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.35;
-  color: rgba(255, 255, 255, 0.92) !important;
+  color: #d5f5e2 !important;
 }
 
 /* ===== Customer Requests V4 Polish ===== */
@@ -2834,6 +2947,165 @@
 .v4-counter-pref-info small {
   display: block;
   color: var(--text-secondary);
+}
+
+/* ===== PR #39 1:1 History Cards & Filter Bar ===== */
+.v4-history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  margin-bottom: 0.85rem;
+}
+
+.v4-history-search-wrap {
+  position: relative;
+  flex: 1 1 160px;
+  min-width: 145px;
+}
+
+.v4-history-search-wrap svg {
+  position: absolute;
+  left: 0.7rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-secondary);
+  pointer-events: none;
+}
+
+.v4-history-search-wrap input {
+  padding-left: 2.2rem;
+  min-height: 44px;
+  font-size: 0.9rem;
+}
+
+.v4-history-filters select,
+.v4-history-filters input[type="date"] {
+  width: auto;
+  min-width: 118px;
+  min-height: 44px;
+  padding: 0.45rem 0.65rem;
+  font-size: 0.88rem;
+  flex: 0 1 auto;
+}
+
+.v4-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.v4-history-card {
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  padding: 0.75rem 0.95rem;
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+  cursor: pointer;
+  min-height: 62px;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.v4-history-card:hover {
+  border-color: var(--purple);
+  box-shadow: 0 4px 12px rgba(87, 70, 143, 0.1);
+}
+
+.v4-history-queue {
+  font-size: 1.15rem;
+  font-weight: 900;
+  color: var(--purple-dark);
+  min-width: 58px;
+  flex-shrink: 0;
+}
+
+.v4-history-main {
+  min-width: 0;
+  flex: 1 1 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.v4-history-title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.v4-history-title-row > strong {
+  color: var(--text-primary);
+  font-size: 0.98rem;
+}
+
+.v4-history-meta {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+
+.v4-history-right {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+.v4-history-total {
+  font-size: 1.04rem;
+  font-weight: 900;
+  min-width: 64px;
+  text-align: right;
+  color: var(--text-primary);
+}
+
+.v4-history-restore-btn {
+  padding: 0 0.7rem;
+  font-size: 0.82rem;
+}
+
+/* ===== Separated Extra Toppings Block & Primary Button Ergonomics ===== */
+.v4-option-group-box.is-extra-box {
+  border-color: #d6cbe8;
+  background: #faf8fe;
+}
+
+.v4-quota-done-banner {
+  padding: 0.45rem 0.7rem;
+  border-radius: var(--radius-sm);
+  background: #e0f3e6;
+  color: #166534;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.v4-quota-pending-banner {
+  padding: 0.45rem 0.7rem;
+  border-radius: var(--radius-sm);
+  background: var(--lavender);
+  color: var(--purple-dark);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.v4-request-actions {
+  gap: 0.65rem;
+}
+
+.v4-request-actions .v4-btn-success {
+  min-height: 48px;
+}
+
+.v4-modal-foot .v4-btn-success,
+.v4-modal-foot .v4-option-submit {
+  min-height: 50px;
+  font-size: 0.98rem;
 }
 
 .v4-promo-list-compact {

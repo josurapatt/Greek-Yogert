@@ -415,53 +415,46 @@ export default function ReportsPage() {
         </section>
       )}
 
-      <section className="stats v4-stats-grid">
-        <article>
-          <span>ยอดขายสุทธิ</span>
+      <section className="v4-kpi-grid" aria-label="สรุปยอดขายหลัก">
+        <article className="v4-kpi">
+          <span>ยอดขายสุทธิหลังโปรฯ (ก่อนหัก GP)</span>
           <strong>{money(sales)}</strong>
-          <small>{valid.length} ออเดอร์</small>
+          <small>{valid.length} ออเดอร์เสร็จสิ้น</small>
         </article>
-        <article>
+        <article className="v4-kpi">
           <span>จำนวนแก้ว / สกู๊ปที่ขายได้</span>
           <strong>{cups}</strong>
-          <small>{activeExclusionCount > 0 ? "หลังกรองรายการแล้ว" : "แก้ว / สกู๊ป"}</small>
-        </article>
-        <article>
-          <span>ยอดเฉลี่ย/ออเดอร์</span>
-          <strong>{money(valid.length ? sales / valid.length : 0)}</strong>
-          <small>เฉพาะรายการพร้อมส่ง</small>
-        </article>
-        <article>
-          <span>ส่วนลดรวม</span>
-          <strong>{money(totalDiscount)}</strong>
           <small>
-            โปรโมชั่น {money(promoDiscountTotal)} • ท้ายบิล{" "}
-            {money(totalDiscount - promoDiscountTotal)}
+            {activeExclusionCount > 0
+              ? `กรองตัด ${excludedCount} รายการแล้ว`
+              : "รวมทุกรายการ"}
           </small>
+        </article>
+        <article className="v4-kpi">
+          <span>ยอดเฉลี่ย / ออเดอร์</span>
+          <strong>{money(valid.length ? sales / valid.length : 0)}</strong>
+          <small>เฉพาะบิลเสร็จสิ้น</small>
+        </article>
+        <article className="v4-kpi">
+          <span>ส่วนลดโปรโมชั่นรวม</span>
+          <strong className="v4-kpi-promo">{money(promoDiscountTotal)}</strong>
+          <small>ส่วนลดรวมทั้งหมด {money(totalDiscount)}</small>
         </article>
       </section>
 
-      {/* End-of-Day Delivery GP + 7% VAT on GP Net Payout Card */}
-      <section className="report-card v4-payout-card" aria-label="สรุปยอดรับจริงหลังหัก GP">
+      {/* End-of-Day Net Payout Card — 1:1 PR #39 GP + 7% VAT on GP Formula */}
+      <section className="v4-payout-card" aria-label="สรุปยอดรับจริงปิดวัน">
         <div className="v4-payout-head">
           <div>
-            <h2>สรุปยอดรับจริงสิ้นวัน (หัก GP + VAT 7% ของ GP)</h2>
-            <p className="muted">
-              คำนวณจากยอดขายหลังโปรโมชั่น · VAT 7% คิดเฉพาะบนค่าธรรมเนียม GP เท่านั้น
-            </p>
+            <p className="v4-eyebrow">End-of-Day Net Payout · GP + VAT 7%</p>
+            <h2>ประมาณการยอดรับจริงสุทธิหลังหัก GP และ VAT 7% ของ GP</h2>
+            <small className="v4-payout-formula">
+              สูตร: ยอดขายหลังโปรฯ − (ยอดขาย × GP%) − (ค่า GP × 7%)
+            </small>
           </div>
-        </div>
-
-        <div className="v4-payout-grid">
-          <div className="v4-payout-col">
-            <div className="v4-payout-col-head">
-              <strong>LINE MAN</strong>
-              <span className="v4-badge v4-badge-amber">
-                รวมหัก {lmPayout.effectiveRatePercent}%
-              </span>
-            </div>
-            <label className="v4-gp-input-row">
-              <span>ค่า GP (%)</span>
+          <div className="v4-gp-inputs-row">
+            <label className="v4-field v4-gp-field">
+              <span>GP LINE MAN (%)</span>
               <input
                 type="number"
                 inputMode="decimal"
@@ -473,35 +466,8 @@ export default function ReportsPage() {
                 onChange={(e) => updateGpRate("lineman", e.target.value)}
               />
             </label>
-            <div className="v4-payout-rows">
-              <div>
-                <span>ยอดขายหลังโปรฯ</span>
-                <b>{moneyDecimal(lmPayout.postPromoSales)}</b>
-              </div>
-              <div className="is-neg">
-                <span>หัก GP ({lmPayout.gpRatePercent}%)</span>
-                <b>-{moneyDecimal(lmPayout.gpFee)}</b>
-              </div>
-              <div className="is-neg">
-                <span>หัก VAT 7% ของ GP</span>
-                <b>-{moneyDecimal(lmPayout.vatOnGp)}</b>
-              </div>
-              <div className="is-net">
-                <span>ยอดรับสุทธิ</span>
-                <strong>{moneyDecimal(lmPayout.netPayout)}</strong>
-              </div>
-            </div>
-          </div>
-
-          <div className="v4-payout-col">
-            <div className="v4-payout-col-head">
-              <strong>Grab</strong>
-              <span className="v4-badge v4-badge-amber">
-                รวมหัก {grabPayout.effectiveRatePercent}%
-              </span>
-            </div>
-            <label className="v4-gp-input-row">
-              <span>ค่า GP (%)</span>
+            <label className="v4-field v4-gp-field">
+              <span>GP Grab (%)</span>
               <input
                 type="number"
                 inputMode="decimal"
@@ -513,49 +479,57 @@ export default function ReportsPage() {
                 onChange={(e) => updateGpRate("grab", e.target.value)}
               />
             </label>
-            <div className="v4-payout-rows">
-              <div>
-                <span>ยอดขายหลังโปรฯ</span>
-                <b>{moneyDecimal(grabPayout.postPromoSales)}</b>
-              </div>
-              <div className="is-neg">
-                <span>หัก GP ({grabPayout.gpRatePercent}%)</span>
-                <b>-{moneyDecimal(grabPayout.gpFee)}</b>
-              </div>
-              <div className="is-neg">
-                <span>หัก VAT 7% ของ GP</span>
-                <b>-{moneyDecimal(grabPayout.vatOnGp)}</b>
-              </div>
-              <div className="is-net">
-                <span>ยอดรับสุทธิ</span>
-                <strong>{moneyDecimal(grabPayout.netPayout)}</strong>
-              </div>
+          </div>
+        </div>
+
+        <div className="v4-payout-grid">
+          <div className="v4-payout-item">
+            <small className="v4-payout-item-label">เงินสด + โอน + โครงการ</small>
+            <strong>{moneyDecimal(cashTotal + transferTotal + projectTotal)}</strong>
+            <small className="v4-payout-direct-sub">
+              สด {moneyDecimal(cashTotal)} · โอน {moneyDecimal(transferTotal)} ·
+              โครงการ {moneyDecimal(projectTotal)}
+            </small>
+          </div>
+
+          <div className="v4-payout-item">
+            <div className="v4-payout-item-head">
+              <small className="v4-payout-item-label">LINE MAN สุทธิ</small>
+              <span className="v4-badge v4-badge-amber">
+                รวมหัก {lmPayout.effectiveRatePercent}%
+              </span>
+            </div>
+            <strong>{moneyDecimal(lmPayout.netPayout)}</strong>
+            <div className="v4-gp-breakdown">
+              <span>ยอดขายหลังโปรฯ: {moneyDecimal(lmPayout.postPromoSales)}</span>
+              <span>
+                หัก GP ({lmPayout.gpRatePercent}%): -{moneyDecimal(lmPayout.gpFee)}
+              </span>
+              <span>หัก VAT 7% ของ GP: -{moneyDecimal(lmPayout.vatOnGp)}</span>
             </div>
           </div>
 
-          <div className="v4-payout-col is-direct">
-            <div className="v4-payout-col-head">
-              <strong>รับตรง (หน้าร้าน / OpenChat)</strong>
-              <span className="v4-badge v4-badge-green">ไม่หัก GP</span>
+          <div className="v4-payout-item">
+            <div className="v4-payout-item-head">
+              <small className="v4-payout-item-label">Grab สุทธิ</small>
+              <span className="v4-badge v4-badge-amber">
+                รวมหัก {grabPayout.effectiveRatePercent}%
+              </span>
             </div>
-            <div className="v4-payout-rows">
-              <div>
-                <span>เงินสด</span>
-                <b>{moneyDecimal(cashTotal)}</b>
-              </div>
-              <div>
-                <span>เงินโอน</span>
-                <b>{moneyDecimal(transferTotal)}</b>
-              </div>
-              <div>
-                <span>โครงการ</span>
-                <b>{moneyDecimal(projectTotal)}</b>
-              </div>
+            <strong>{moneyDecimal(grabPayout.netPayout)}</strong>
+            <div className="v4-gp-breakdown">
+              <span>
+                ยอดขายหลังโปรฯ: {moneyDecimal(grabPayout.postPromoSales)}
+              </span>
+              <span>
+                หัก GP ({grabPayout.gpRatePercent}%): -{moneyDecimal(grabPayout.gpFee)}
+              </span>
+              <span>หัก VAT 7% ของ GP: -{moneyDecimal(grabPayout.vatOnGp)}</span>
             </div>
           </div>
 
-          <div className="v4-payout-grand">
-            <span>รวมรับจริงประมาณการ</span>
+          <div className="v4-payout-item is-grand">
+            <small className="v4-payout-subline">รวมรับจริงประมาณการ</small>
             <strong>{moneyDecimal(estimatedGrandNet)}</strong>
             <small className="v4-payout-subline">
               หักค่า GP + VAT 7% รวม {moneyDecimal(totalGpVatDeduction)}

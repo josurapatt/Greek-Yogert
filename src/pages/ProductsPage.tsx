@@ -747,9 +747,7 @@ export default function ProductsPage() {
     <div className="page v4-catalogue-page">
       <div className="page-heading v4-page-heading">
         <div>
-          <p className="eyebrow">เมนู ราคา ตัวเลือก และโปรโมชั่น</p>
           <h1>จัดการสินค้า</h1>
-          <p>เช็กของหมด จัดการเมนูหลัก คลังตัวเลือก และโปรโมชั่นใน 4 แท็บแยกชัด</p>
         </div>
         {activeTab === "products" && (
           <div className="v4-section-actions">

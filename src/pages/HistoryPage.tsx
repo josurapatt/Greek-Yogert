@@ -158,30 +158,17 @@ export default function HistoryPage() {
         </div>
       </div>
 
-      <section className="filters history-filters">
-        <label className="search">
-          <Search aria-hidden="true" />
+      <section className="v4-card v4-history-filters" aria-label="ตัวกรองประวัติออเดอร์">
+        <div className="v4-history-search-wrap">
+          <Search size={17} aria-hidden="true" />
           <input
-            placeholder="ค้นหาชื่อลูกค้า เลขคิว หรือเลขออเดอร์"
+            type="text"
+            aria-label="ค้นหาประวัติออเดอร์"
+            placeholder="ค้นหาคิว ชื่อลูกค้า หรือเลขออเดอร์…"
             value={queryText}
             onChange={(event) => setQueryText(event.target.value)}
           />
-        </label>
-        <input
-          type="date"
-          aria-label="วันที่ออเดอร์"
-          value={date}
-          onChange={(event) => setDate(event.target.value)}
-        />
-        <select
-          aria-label="สถานะออเดอร์"
-          value={status}
-          onChange={(event) => setStatus(event.target.value as typeof status)}
-        >
-          <option value="all">ทุกสถานะ</option>
-          <option value="completed">เสร็จสิ้น</option>
-          <option value="cancelled">ยกเลิก</option>
-        </select>
+        </div>
         <select
           aria-label="ช่องทางการขาย"
           value={channelFilter}
@@ -195,6 +182,21 @@ export default function HistoryPage() {
           <option value="Lineman">LINE MAN</option>
           <option value="Grab">Grab</option>
         </select>
+        <select
+          aria-label="สถานะออเดอร์"
+          value={status}
+          onChange={(event) => setStatus(event.target.value as typeof status)}
+        >
+          <option value="all">ทุกสถานะ</option>
+          <option value="completed">เสร็จสิ้น</option>
+          <option value="cancelled">ยกเลิก</option>
+        </select>
+        <input
+          type="date"
+          aria-label="วันที่ออเดอร์"
+          value={date}
+          onChange={(event) => setDate(event.target.value)}
+        />
         <select
           aria-label="วิธีชำระเงิน"
           value={paymentMethod}
@@ -218,7 +220,7 @@ export default function HistoryPage() {
       )}
       {error && <p className="validation">{error}</p>}
 
-      <section className="history-list v4-history-list">
+      <section className="v4-history-list">
         {rows.map((order) => (
           <HistoryOrderCard
             key={order.id}

@@ -269,4 +269,37 @@ describe("Phase V4-2 Catalogue (4 Tabs), Choice Pool, Reorder & Categories", () 
     expect(within(boxes[0] as HTMLElement).getByText(/เลือกแล้ว 1\/2/)).toBeTruthy();
     expect(within(boxes[1] as HTMLElement).getByText(/เลือกแล้ว 0\/1/)).toBeTruthy();
   });
+
+  it("cleans ProductsPage header copy and separates Included vs Extra topping blocks on Size M", () => {
+    renderApp(<ProductsPage />);
+    expect(screen.getByRole("heading", { name: "จัดการสินค้า" })).toBeTruthy();
+    expect(screen.queryByText(/เมนู ราคา ตัวเลือก และโปรโมชั่น/)).toBeNull();
+    expect(screen.queryByText(/4 แท็บแยกชัด/)).toBeNull();
+
+    cleanup();
+    const sizeM = defaultProducts.find((p) => p.id === "size-m")!;
+    const { container } = render(
+      <ProductModal
+        product={sizeM}
+        channel="หน้าร้าน"
+        onClose={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+    const incBlock = container.querySelector("[data-block='included']") as HTMLElement;
+    const extBlock = container.querySelector("[data-block='extra']") as HTMLElement;
+    expect(incBlock).toBeTruthy();
+    expect(extBlock).toBeTruthy();
+
+    // Fill 4 included toppings in Block 1
+    const addBananaInc = within(incBlock).getByRole("button", { name: "เพิ่ม กล้วย" });
+    for (let i = 0; i < 4; i += 1) fireEvent.click(addBananaInc);
+    expect(within(incBlock).getByText("ครบโควตา")).toBeTruthy();
+    expect(within(incBlock).getByText(/เลือกแล้ว 4\/4/)).toBeTruthy();
+
+    // Add 1 extra topping in Block 2 (+10฿)
+    fireEvent.click(within(extBlock).getByRole("button", { name: "เพิ่มพิเศษ ส้ม" }));
+    expect(within(extBlock).getByText(/เพิ่มพิเศษ 1\/6/)).toBeTruthy();
+    expect(screen.getByText(/เพิ่มพิเศษ \+฿10/)).toBeTruthy();
+  });
 });

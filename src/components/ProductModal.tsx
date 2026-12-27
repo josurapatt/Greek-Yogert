@@ -55,6 +55,8 @@ interface Props {
 }
 
 const LEGACY_GROUP_KEY = "__legacy__";
+const extraKeyOf = (groupKey: string) => `${groupKey}::extra`;
+const LEGACY_EXTRA_KEY = extraKeyOf(LEGACY_GROUP_KEY);
 
 export default function ProductModal({
   product,
@@ -100,18 +102,31 @@ export default function ProductModal({
   const effectiveGroups = catalogueState.groups;
   const optionMaximum = catalogueState.maximum;
 
-  // Per-group selection state so Many-to-Many bound groups never mix or collide
+  // Per-group state split into included quota vs extra add-on blocks so
+  // Many-to-Many bound groups never mix and extras are visually distinct.
   const [selectionsByGroup, setSelectionsByGroup] = useState<
     Record<string, string[]>
   >(() => {
     const initialIds = initial?.selectedOptionIds ?? [];
     if (!usesCatalogue || !optionGroups) {
+      if (product.optionMode === "toppings" && product.includedToppings > 0) {
+        return {
+          [LEGACY_GROUP_KEY]: initialIds.slice(0, product.includedToppings),
+          [LEGACY_EXTRA_KEY]: initialIds.slice(product.includedToppings),
+        };
+      }
       return { [LEGACY_GROUP_KEY]: initialIds };
     }
     const grouped: Record<string, string[]> = {};
     for (const group of effectiveGroups) {
       const choiceIds = new Set(group.choices.map((choice) => choice.id));
-      grouped[group.id] = initialIds.filter((id) => choiceIds.has(id));
+      const matched = initialIds.filter((id) => choiceIds.has(id));
+      if (group.pricingMode === "legacy-topping" && group.minSelections > 0) {
+        grouped[group.id] = matched.slice(0, group.minSelections);
+        grouped[extraKeyOf(group.id)] = matched.slice(group.minSelections);
+      } else {
+        grouped[group.id] = matched;
+      }
     }
     return grouped;
   });
@@ -125,12 +140,32 @@ export default function ProductModal({
 
   const selected = useMemo(() => {
     if (!usesCatalogue || !optionGroups) {
+      if (product.optionMode === "toppings" && product.includedToppings > 0) {
+        return [
+          ...(selectionsByGroup[LEGACY_GROUP_KEY] ?? []),
+          ...(selectionsByGroup[LEGACY_EXTRA_KEY] ?? []),
+        ];
+      }
       return selectionsByGroup[LEGACY_GROUP_KEY] ?? [];
     }
     return effectiveGroups
       .filter((group) => group.active)
-      .flatMap((group) => selectionsByGroup[group.id] ?? []);
-  }, [effectiveGroups, optionGroups, selectionsByGroup, usesCatalogue]);
+      .flatMap((group) =>
+        group.pricingMode === "legacy-topping" && group.minSelections > 0
+          ? [
+              ...(selectionsByGroup[group.id] ?? []),
+              ...(selectionsByGroup[extraKeyOf(group.id)] ?? []),
+            ]
+          : (selectionsByGroup[group.id] ?? []),
+      );
+  }, [
+    effectiveGroups,
+    optionGroups,
+    product.includedToppings,
+    product.optionMode,
+    selectionsByGroup,
+    usesCatalogue,
+  ]);
 
   const priceState = useMemo(() => {
     try {
@@ -258,6 +293,7 @@ export default function ProductModal({
     choiceId: string,
     maxSelections: number,
     allowDuplicates: boolean,
+    combinedCheckKey?: string,
   ) => {
     if (!isSelectionAvailable(product, choiceId, availability, optionGroups))
       return;
@@ -274,21 +310,39 @@ export default function ProductModal({
         return prev;
       }
       if (current.length >= maxSelections) return prev;
-      if (!allowDuplicates && current.includes(choiceId)) return prev;
+      const dupPool = combinedCheckKey
+        ? [...current, ...(prev[combinedCheckKey] ?? [])]
+        : current;
+      if (!allowDuplicates && dupPool.includes(choiceId)) return prev;
       setSelectionLimitError("");
       return { ...prev, [groupKey]: [...current, choiceId] };
     });
   };
 
-  const removeInGroup = (groupKey: string, choiceId: string) => {
+  const removeInGroup = (
+    groupKey: string,
+    choiceId: string,
+    promoteFromKey?: string,
+  ) => {
     setSelectionsByGroup((prev) => {
       const current = prev[groupKey] ?? [];
       const index = current.lastIndexOf(choiceId);
       if (index < 0) return prev;
       setSelectionLimitError("");
+      const nextCurrent = current.filter((_, rowIndex) => rowIndex !== index);
+      if (promoteFromKey) {
+        const extras = prev[promoteFromKey] ?? [];
+        if (extras.length > 0) {
+          return {
+            ...prev,
+            [groupKey]: [...nextCurrent, extras[0]],
+            [promoteFromKey]: extras.slice(1),
+          };
+        }
+      }
       return {
         ...prev,
-        [groupKey]: current.filter((_, rowIndex) => rowIndex !== index),
+        [groupKey]: nextCurrent,
       };
     });
   };
@@ -329,7 +383,8 @@ export default function ProductModal({
       ? product.premiumToppingIds.includes(id)
       : Boolean(toppings.find((item) => item.id === id)?.premium);
 
-  const legacySelected = selectionsByGroup[LEGACY_GROUP_KEY] ?? [];
+  const legacyIncluded = selectionsByGroup[LEGACY_GROUP_KEY] ?? [];
+  const legacyExtras = selectionsByGroup[LEGACY_EXTRA_KEY] ?? [];
 
   return (
     <div
@@ -388,28 +443,276 @@ export default function ProductModal({
             effectiveGroups
               .filter((group) => group.active)
               .map((group) => {
+                const isLegacyQuotaTopping =
+                  group.pricingMode === "legacy-topping" &&
+                  group.minSelections > 0;
+                const allowDup =
+                  group.pricingMode === "legacy-topping"
+                    ? rules.allowDuplicateToppings
+                    : group.allowDuplicates;
+
+                if (isLegacyQuotaTopping) {
+                  const incKey = group.id;
+                  const extKey = extraKeyOf(group.id);
+                  const includedIds = selectionsByGroup[incKey] ?? [];
+                  const extraIds = selectionsByGroup[extKey] ?? [];
+                  const quota = group.minSelections;
+                  const quotaFull = includedIds.length >= quota;
+                  const extraCap = Math.max(0, group.maxSelections - quota);
+                  const activeChoices = group.choices.filter(
+                    (choice) => choice.active,
+                  );
+
+                  return (
+                    <div
+                      key={group.id}
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "0.75rem",
+                      }}
+                    >
+                      {/* Block 1: Included Quota Toppings */}
+                      <section
+                        className="v4-option-group-box catalogue-customer-group"
+                        data-block="included"
+                        aria-label={`${group.displayName} ในเมนู`}
+                      >
+                        <div className="v4-option-group-box-head">
+                          <div className="v4-option-group-head-row">
+                            <div className="v4-option-group-title-line">
+                              <h3>
+                                {group.displayName}ในเมนู (รวมในชุด {quota} อย่าง)
+                              </h3>
+                              <span
+                                className={`v4-badge ${
+                                  quotaFull ? "v4-badge-green" : "v4-badge-red"
+                                }`}
+                              >
+                                {quotaFull ? "ครบโควตา" : "จำเป็น"}
+                              </span>
+                            </div>
+                            <span className="v4-badge v4-badge-blue">
+                              เลือกแล้ว {includedIds.length}/{quota}
+                            </span>
+                          </div>
+                          <small className="v4-option-group-helper">
+                            เลือกฟรีตามโควตา {quota} อย่าง · พรีเมียมในโควตา +
+                            {rules.premiumIncludedSurcharge}฿ ·{" "}
+                            {allowDup
+                              ? "เลือกซ้ำได้"
+                              : "เลือกได้อย่างละ 1 ครั้ง"}
+                          </small>
+                        </div>
+
+                        {quotaFull && (
+                          <div className="v4-quota-done-banner">
+                            เลือกท็อปปิ้งในเมนูครบแล้ว — หากต้องการเพิ่ม
+                            เลือกได้ที่กล่อง &quot;เพิ่มท็อปปิ้งพิเศษ&quot; ด้านล่าง
+                          </div>
+                        )}
+
+                        <div className="v4-topping-list">
+                          {activeChoices.map((choice) => {
+                            const count = includedIds.filter(
+                              (id) => id === choice.id,
+                            ).length;
+                            const dupBlocked =
+                              !allowDup &&
+                              (count > 0 || extraIds.includes(choice.id));
+                            const soldOut = !isSelectionAvailable(
+                              product,
+                              choice.id,
+                              availability,
+                              optionGroups,
+                            );
+                            return (
+                              <div className="v4-topping-row" key={choice.id}>
+                                <div className="v4-topping-info">
+                                  <strong>{choice.name}</strong>
+                                  <div className="v4-topping-meta">
+                                    {choice.classification === "premium" && (
+                                      <>
+                                        <span className="v4-badge v4-badge-amber">
+                                          พรีเมียม
+                                        </span>
+                                        <small>
+                                          +{money(rules.premiumIncludedSurcharge)}
+                                        </small>
+                                      </>
+                                    )}
+                                    {soldOut && (
+                                      <span className="v4-badge v4-badge-red">
+                                        หมด
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="v4-qty-group">
+                                  <button
+                                    type="button"
+                                    className="v4-qty-btn"
+                                    onClick={() =>
+                                      removeInGroup(incKey, choice.id, extKey)
+                                    }
+                                    disabled={!count}
+                                    aria-label={`ลด ${choice.name}`}
+                                  >
+                                    <Minus size={16} />
+                                  </button>
+                                  <b className="v4-qty-val">{count}</b>
+                                  <button
+                                    type="button"
+                                    className="v4-qty-btn"
+                                    onClick={() =>
+                                      addInGroup(
+                                        incKey,
+                                        choice.id,
+                                        quota,
+                                        allowDup,
+                                        extKey,
+                                      )
+                                    }
+                                    disabled={soldOut || quotaFull || dupBlocked}
+                                    aria-label={`เพิ่ม ${choice.name}`}
+                                  >
+                                    <Plus size={16} />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </section>
+
+                      {/* Block 2: Extra Add-On Toppings */}
+                      {extraCap > 0 && (
+                        <section
+                          className="v4-option-group-box is-extra-box"
+                          data-block="extra"
+                          aria-label="เพิ่มท็อปปิ้งพิเศษ"
+                        >
+                          <div className="v4-option-group-box-head">
+                            <div className="v4-option-group-head-row">
+                              <div className="v4-option-group-title-line">
+                                <h3>เพิ่มท็อปปิ้งพิเศษ</h3>
+                                <span className="v4-badge v4-badge-purple">
+                                  เลือกเพิ่มได้
+                                </span>
+                              </div>
+                              <span className="v4-badge v4-badge-blue">
+                                เพิ่มพิเศษ {extraIds.length}/{extraCap} · รวม{" "}
+                                {includedIds.length + extraIds.length}/
+                                {optionMaximum}
+                              </span>
+                            </div>
+                            <small className="v4-option-group-helper">
+                              ปกติ +{rules.extraNormalPrice}฿ / พรีเมียม +
+                              {rules.extraPremiumPrice}฿ ต่ออย่าง
+                            </small>
+                          </div>
+
+                          {!quotaFull && (
+                            <div className="v4-quota-pending-banner">
+                              เลือกท็อปปิ้งในเมนูให้ครบ {quota} อย่างก่อน
+                              เพื่อเพิ่มท็อปปิ้งพิเศษ
+                            </div>
+                          )}
+
+                          <div className="v4-topping-list">
+                            {activeChoices.map((choice) => {
+                              const count = extraIds.filter(
+                                (id) => id === choice.id,
+                              ).length;
+                              const dupBlocked =
+                                !allowDup &&
+                                (count > 0 || includedIds.includes(choice.id));
+                              const soldOut = !isSelectionAvailable(
+                                product,
+                                choice.id,
+                                availability,
+                                optionGroups,
+                              );
+                              const extraCharge =
+                                choice.classification === "premium"
+                                  ? rules.extraPremiumPrice
+                                  : rules.extraNormalPrice;
+                              return (
+                                <div className="v4-topping-row" key={choice.id}>
+                                  <div className="v4-topping-info">
+                                    <strong>{choice.name}</strong>
+                                    <div className="v4-topping-meta">
+                                      {choice.classification === "premium" && (
+                                        <span className="v4-badge v4-badge-amber">
+                                          พรีเมียม
+                                        </span>
+                                      )}
+                                      <small>+{money(extraCharge)}</small>
+                                      {soldOut && (
+                                        <span className="v4-badge v4-badge-red">
+                                          หมด
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="v4-qty-group">
+                                    <button
+                                      type="button"
+                                      className="v4-qty-btn"
+                                      onClick={() =>
+                                        removeInGroup(extKey, choice.id)
+                                      }
+                                      disabled={!count}
+                                      aria-label={`ลดพิเศษ ${choice.name}`}
+                                    >
+                                      <Minus size={16} />
+                                    </button>
+                                    <b className="v4-qty-val">{count}</b>
+                                    <button
+                                      type="button"
+                                      className="v4-qty-btn"
+                                      onClick={() =>
+                                        addInGroup(
+                                          extKey,
+                                          choice.id,
+                                          extraCap,
+                                          allowDup,
+                                          incKey,
+                                        )
+                                      }
+                                      disabled={
+                                        soldOut || !quotaFull || dupBlocked
+                                      }
+                                      aria-label={`เพิ่มพิเศษ ${choice.name}`}
+                                    >
+                                      <Plus size={16} />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </section>
+                      )}
+                    </div>
+                  );
+                }
+
+                // Non-quota option group (e.g., รสกราโนล่า or custom surcharge group)
                 const groupSelected = selectionsByGroup[group.id] ?? [];
-                const isLegacyTopping = group.pricingMode === "legacy-topping";
-                const allowDup = isLegacyTopping
-                  ? rules.allowDuplicateToppings
-                  : group.allowDuplicates;
                 const isSingleSelect = group.maxSelections === 1 && !allowDup;
                 const countLabel =
-                  isLegacyTopping && group.minSelections > 0
-                    ? `รวมในชุด ${group.minSelections} · เลือกแล้ว ${groupSelected.length}/${group.maxSelections}`
-                    : isSingleSelect && group.minSelections === 1
-                      ? `เลือก 1 รายการ (${groupSelected.length}/1)`
-                      : `เลือกแล้ว ${groupSelected.length}/${group.maxSelections} รายการ`;
-
-                const helperText = isLegacyTopping
-                  ? group.minSelections > 0
-                    ? `${allowDup ? "เลือกซ้ำได้" : "เลือกได้อย่างละ 1 ครั้ง"} · พรีเมียมในโควตา +${rules.premiumIncludedSurcharge}฿ · เกินโควตา ปกติ +${rules.extraNormalPrice}฿ / พรีเมียม +${rules.extraPremiumPrice}฿`
-                    : `${allowDup ? "เลือกซ้ำได้" : "เลือกได้อย่างละ 1 ครั้ง"} · เพิ่มพิเศษ ปกติ +${rules.extraNormalPrice}฿ / พรีเมียม +${rules.extraPremiumPrice}฿`
-                  : `${allowDup ? "เลือกซ้ำได้" : "เลือกได้อย่างละ 1 ครั้ง"}${
-                      group.minSelections > 0
-                        ? ` · ขั้นต่ำ ${group.minSelections} รายการ`
-                        : ""
-                    }`;
+                  isSingleSelect && group.minSelections === 1
+                    ? `เลือก 1 รายการ (${groupSelected.length}/1)`
+                    : `เลือกแล้ว ${groupSelected.length}/${group.maxSelections} รายการ`;
+                const helperText =
+                  group.pricingMode === "legacy-topping"
+                    ? `${allowDup ? "เลือกซ้ำได้" : "เลือกได้อย่างละ 1 ครั้ง"} · เพิ่มพิเศษ ปกติ +${rules.extraNormalPrice}฿ / พรีเมียม +${rules.extraPremiumPrice}฿`
+                    : `${allowDup ? "เลือกซ้ำได้" : "เลือกได้อย่างละ 1 ครั้ง"}${
+                        group.minSelections > 0
+                          ? ` · ขั้นต่ำ ${group.minSelections} รายการ`
+                          : ""
+                      }`;
 
                 return (
                   <section
@@ -516,11 +819,12 @@ export default function ProductModal({
                               availability,
                               optionGroups,
                             );
-                            const extraCharge = isLegacyTopping
-                              ? choice.classification === "premium"
-                                ? rules.extraPremiumPrice
-                                : rules.extraNormalPrice
-                              : getChoiceSurcharge(choice, choiceChannel);
+                            const extraCharge =
+                              group.pricingMode === "legacy-topping"
+                                ? choice.classification === "premium"
+                                  ? rules.extraPremiumPrice
+                                  : rules.extraNormalPrice
+                                : getChoiceSurcharge(choice, choiceChannel);
                             return (
                               <div className="v4-topping-row" key={choice.id}>
                                 <div className="v4-topping-info">
@@ -532,11 +836,7 @@ export default function ProductModal({
                                       </span>
                                     )}
                                     {extraCharge > 0 && (
-                                      <small>
-                                        {isLegacyTopping
-                                          ? `เกินโควตา +${money(extraCharge)}`
-                                          : `+${money(extraCharge)}`}
-                                      </small>
+                                      <small>+{money(extraCharge)}</small>
                                     )}
                                     {soldOut && (
                                       <span className="v4-badge v4-badge-red">
@@ -571,8 +871,6 @@ export default function ProductModal({
                                     }
                                     disabled={
                                       soldOut ||
-                                      groupSelected.length >=
-                                        group.maxSelections ||
                                       (!allowDup && count > 0)
                                     }
                                     aria-label={`เพิ่ม ${choice.name}`}
@@ -598,7 +896,7 @@ export default function ProductModal({
                     <span className="v4-badge v4-badge-red">จำเป็น</span>
                   </div>
                   <span className="v4-badge v4-badge-blue">
-                    เลือก 1 รายการ ({legacySelected.length}/1)
+                    เลือก 1 รายการ ({legacyIncluded.length}/1)
                   </span>
                 </div>
               </div>
@@ -609,7 +907,7 @@ export default function ProductModal({
                     name,
                     availability,
                   );
-                  const active = legacySelected[0] === name;
+                  const active = legacyIncluded[0] === name;
                   return (
                     <button
                       type="button"
@@ -630,92 +928,236 @@ export default function ProductModal({
             </section>
           )}
 
-          {!usesCatalogue && product.optionMode === "toppings" && (
-            <section className="v4-option-group-box" aria-label="ท็อปปิ้ง">
-              <div className="v4-option-group-box-head">
-                <div className="v4-option-group-head-row">
-                  <div className="v4-option-group-title-line">
-                    <h3>ท็อปปิ้ง</h3>
-                    <span className="v4-badge v4-badge-red">
-                      รวม {product.includedToppings} อย่าง
-                    </span>
-                  </div>
-                  <span className="v4-badge v4-badge-blue">
-                    เลือกแล้ว {legacySelected.length}/{optionMaximum}
-                  </span>
-                </div>
-                <small className="v4-option-group-helper">
-                  {rules.allowDuplicateToppings
-                    ? "เลือกซ้ำได้"
-                    : "เลือกได้อย่างละ 1 ครั้ง"}{" "}
-                  · พรีเมียมในโควตา +{rules.premiumIncludedSurcharge}฿ · เกินโควตา ปกติ +
-                  {rules.extraNormalPrice}฿ / พรีเมียม +{rules.extraPremiumPrice}฿
-                </small>
-              </div>
-              <div className="v4-topping-list">
-                {options.map((option) => {
-                  const count = legacySelected.filter(
-                    (id) => id === option.id,
-                  ).length;
-                  const soldOut = !isSelectionAvailable(
-                    product,
-                    option.id,
-                    availability,
-                  );
-                  return (
-                    <div className="v4-topping-row" key={option.id}>
-                      <div className="v4-topping-info">
-                        <strong>{option.name}</strong>
-                        <div className="v4-topping-meta">
-                          {isPremium(option.id) && (
-                            <span className="v4-badge v4-badge-amber">
-                              พรีเมียม
-                            </span>
-                          )}
-                          {soldOut && (
-                            <span className="v4-badge v4-badge-red">หมด</span>
-                          )}
+          {!usesCatalogue &&
+            product.optionMode === "toppings" &&
+            (() => {
+              const quota = product.includedToppings;
+              const quotaFull = legacyIncluded.length >= quota;
+              const extraCap = Math.max(0, optionMaximum - quota);
+              return (
+                <>
+                  {/* Block 1: Included Quota Toppings (legacy product) */}
+                  <section
+                    className="v4-option-group-box"
+                    data-block="included"
+                    aria-label="ท็อปปิ้งในเมนู"
+                  >
+                    <div className="v4-option-group-box-head">
+                      <div className="v4-option-group-head-row">
+                        <div className="v4-option-group-title-line">
+                          <h3>ท็อปปิ้งในเมนู (รวมในชุด {quota} อย่าง)</h3>
+                          <span
+                            className={`v4-badge ${
+                              quotaFull ? "v4-badge-green" : "v4-badge-red"
+                            }`}
+                          >
+                            {quotaFull ? "ครบโควตา" : "จำเป็น"}
+                          </span>
                         </div>
+                        <span className="v4-badge v4-badge-blue">
+                          เลือกแล้ว {legacyIncluded.length}/{quota}
+                        </span>
                       </div>
-                      <div className="v4-qty-group">
-                        <button
-                          type="button"
-                          className="v4-qty-btn"
-                          onClick={() =>
-                            removeInGroup(LEGACY_GROUP_KEY, option.id)
-                          }
-                          disabled={!count}
-                          aria-label={`ลด ${option.name}`}
-                        >
-                          <Minus size={16} />
-                        </button>
-                        <b className="v4-qty-val">{count}</b>
-                        <button
-                          type="button"
-                          className="v4-qty-btn"
-                          onClick={() =>
-                            addInGroup(
-                              LEGACY_GROUP_KEY,
-                              option.id,
-                              optionMaximum,
-                              rules.allowDuplicateToppings,
-                            )
-                          }
-                          disabled={
-                            soldOut ||
-                            (!rules.allowDuplicateToppings && count > 0)
-                          }
-                          aria-label={`เพิ่ม ${option.name}`}
-                        >
-                          <Plus size={16} />
-                        </button>
-                      </div>
+                      <small className="v4-option-group-helper">
+                        เลือกฟรีตามโควตา {quota} อย่าง · พรีเมียมในโควตา +
+                        {rules.premiumIncludedSurcharge}฿ ·{" "}
+                        {rules.allowDuplicateToppings
+                          ? "เลือกซ้ำได้"
+                          : "เลือกได้อย่างละ 1 ครั้ง"}
+                      </small>
                     </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+
+                    {quotaFull && (
+                      <div className="v4-quota-done-banner">
+                        เลือกท็อปปิ้งในเมนูครบแล้ว — หากต้องการเพิ่ม
+                        เลือกได้ที่กล่อง &quot;เพิ่มท็อปปิ้งพิเศษ&quot; ด้านล่าง
+                      </div>
+                    )}
+
+                    <div className="v4-topping-list">
+                      {options.map((option) => {
+                        const count = legacyIncluded.filter(
+                          (id) => id === option.id,
+                        ).length;
+                        const dupBlocked =
+                          !rules.allowDuplicateToppings &&
+                          (count > 0 || legacyExtras.includes(option.id));
+                        const soldOut = !isSelectionAvailable(
+                          product,
+                          option.id,
+                          availability,
+                        );
+                        return (
+                          <div className="v4-topping-row" key={option.id}>
+                            <div className="v4-topping-info">
+                              <strong>{option.name}</strong>
+                              <div className="v4-topping-meta">
+                                {isPremium(option.id) && (
+                                  <>
+                                    <span className="v4-badge v4-badge-amber">
+                                      พรีเมียม
+                                    </span>
+                                    <small>
+                                      +{money(rules.premiumIncludedSurcharge)}
+                                    </small>
+                                  </>
+                                )}
+                                {soldOut && (
+                                  <span className="v4-badge v4-badge-red">
+                                    หมด
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="v4-qty-group">
+                              <button
+                                type="button"
+                                className="v4-qty-btn"
+                                onClick={() =>
+                                  removeInGroup(
+                                    LEGACY_GROUP_KEY,
+                                    option.id,
+                                    LEGACY_EXTRA_KEY,
+                                  )
+                                }
+                                disabled={!count}
+                                aria-label={`ลด ${option.name}`}
+                              >
+                                <Minus size={16} />
+                              </button>
+                              <b className="v4-qty-val">{count}</b>
+                              <button
+                                type="button"
+                                className="v4-qty-btn"
+                                onClick={() =>
+                                  addInGroup(
+                                    LEGACY_GROUP_KEY,
+                                    option.id,
+                                    quota,
+                                    rules.allowDuplicateToppings,
+                                    LEGACY_EXTRA_KEY,
+                                  )
+                                }
+                                disabled={soldOut || quotaFull || dupBlocked}
+                                aria-label={`เพิ่ม ${option.name}`}
+                              >
+                                <Plus size={16} />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Block 2: Extra Add-On Toppings (legacy product) */}
+                  {extraCap > 0 && (
+                    <section
+                      className="v4-option-group-box is-extra-box"
+                      data-block="extra"
+                      aria-label="เพิ่มท็อปปิ้งพิเศษ"
+                    >
+                      <div className="v4-option-group-box-head">
+                        <div className="v4-option-group-head-row">
+                          <div className="v4-option-group-title-line">
+                            <h3>เพิ่มท็อปปิ้งพิเศษ</h3>
+                            <span className="v4-badge v4-badge-purple">
+                              เลือกเพิ่มได้
+                            </span>
+                          </div>
+                          <span className="v4-badge v4-badge-blue">
+                            เพิ่มพิเศษ {legacyExtras.length}/{extraCap} · รวม{" "}
+                            {legacyIncluded.length + legacyExtras.length}/
+                            {optionMaximum}
+                          </span>
+                        </div>
+                        <small className="v4-option-group-helper">
+                          ปกติ +{rules.extraNormalPrice}฿ / พรีเมียม +
+                          {rules.extraPremiumPrice}฿ ต่ออย่าง
+                        </small>
+                      </div>
+
+                      {!quotaFull && (
+                        <div className="v4-quota-pending-banner">
+                          เลือกท็อปปิ้งในเมนูให้ครบ {quota} อย่างก่อน
+                          เพื่อเพิ่มท็อปปิ้งพิเศษ
+                        </div>
+                      )}
+
+                      <div className="v4-topping-list">
+                        {options.map((option) => {
+                          const count = legacyExtras.filter(
+                            (id) => id === option.id,
+                          ).length;
+                          const dupBlocked =
+                            !rules.allowDuplicateToppings &&
+                            (count > 0 || legacyIncluded.includes(option.id));
+                          const soldOut = !isSelectionAvailable(
+                            product,
+                            option.id,
+                            availability,
+                          );
+                          const extraCharge = isPremium(option.id)
+                            ? rules.extraPremiumPrice
+                            : rules.extraNormalPrice;
+                          return (
+                            <div className="v4-topping-row" key={option.id}>
+                              <div className="v4-topping-info">
+                                <strong>{option.name}</strong>
+                                <div className="v4-topping-meta">
+                                  {isPremium(option.id) && (
+                                    <span className="v4-badge v4-badge-amber">
+                                      พรีเมียม
+                                    </span>
+                                  )}
+                                  <small>+{money(extraCharge)}</small>
+                                  {soldOut && (
+                                    <span className="v4-badge v4-badge-red">
+                                      หมด
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="v4-qty-group">
+                                <button
+                                  type="button"
+                                  className="v4-qty-btn"
+                                  onClick={() =>
+                                    removeInGroup(LEGACY_EXTRA_KEY, option.id)
+                                  }
+                                  disabled={!count}
+                                  aria-label={`ลดพิเศษ ${option.name}`}
+                                >
+                                  <Minus size={16} />
+                                </button>
+                                <b className="v4-qty-val">{count}</b>
+                                <button
+                                  type="button"
+                                  className="v4-qty-btn"
+                                  onClick={() =>
+                                    addInGroup(
+                                      LEGACY_EXTRA_KEY,
+                                      option.id,
+                                      extraCap,
+                                      rules.allowDuplicateToppings,
+                                      LEGACY_GROUP_KEY,
+                                    )
+                                  }
+                                  disabled={soldOut || !quotaFull || dupBlocked}
+                                  aria-label={`เพิ่มพิเศษ ${option.name}`}
+                                >
+                                  <Plus size={16} />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+                  )}
+                </>
+              );
+            })()}
 
           {/* Side-by-side V4 Packaging Selection Cards */}
           <section className="v4-option-group-box" aria-label="รูปแบบท็อปปิ้ง">

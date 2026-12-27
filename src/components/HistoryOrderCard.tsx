@@ -8,6 +8,13 @@ import {
 } from "../lib";
 import type { OrderChannel, ShopOrder } from "../types";
 
+interface HistoryOrderCardProps {
+  order: ShopOrder;
+  onOpenDetail?: (order: ShopOrder) => void;
+  onRestoreToQueue?: (order: ShopOrder) => void;
+  onEditOrder?: (order: ShopOrder) => void;
+}
+
 const HISTORY_CHANNEL_STYLE: Record<
   OrderChannel,
   { bg: string; color: string }
@@ -17,13 +24,6 @@ const HISTORY_CHANNEL_STYLE: Record<
   Lineman: { bg: "#e0f3e6", color: "#1a6e39" },
   Grab: { bg: "#e0f5ec", color: "#156e4d" },
 };
-
-interface HistoryOrderCardProps {
-  order: ShopOrder;
-  onOpenDetail?: (order: ShopOrder) => void;
-  onRestoreToQueue?: (order: ShopOrder) => void;
-  onEditOrder?: (order: ShopOrder) => void;
-}
 
 export default function HistoryOrderCard({
   order,
@@ -37,44 +37,27 @@ export default function HistoryOrderCard({
     color: "#57468f",
   };
   const promoDiscount = order.promoDiscountTotal ?? 0;
-  const hasActions = Boolean(onOpenDetail || onRestoreToQueue || onEditOrder);
+  const canRestore = order.status !== "pending";
+  const statusBadgeClass =
+    order.status === "completed"
+      ? "v4-badge-green"
+      : order.status === "cancelled"
+        ? "v4-badge-red"
+        : "v4-badge-amber";
+  const statusLabel =
+    order.status === "completed"
+      ? "เสร็จสิ้น"
+      : order.status === "cancelled"
+        ? "ยกเลิก"
+        : "กำลังทำ";
 
-  if (!hasActions) {
+  if (!onOpenDetail && !onRestoreToQueue && !onEditOrder) {
     return (
-      <Link className="history-row" to={`/orders/${order.id}`}>
-        <strong className="queue-small">{order.queueNumber}</strong>
-        <div>
-          <h3>{order.customerName}</h3>
-          <p>
-            {formatThaiDateTime(order.createdAt)} •{" "}
-            {channelLabels[order.channel] ?? order.channel} • {quantity} ถ้วย •{" "}
-            {orderPaymentLabel(order)}
-          </p>
-        </div>
-        <span className={`status ${order.status}`}>
-          {order.status === "completed" ? "เสร็จสิ้น" : "ยกเลิก"}
-        </span>
-        <b>{money(order.total)}</b>
-      </Link>
-    );
-  }
-
-  return (
-    <article className="history-row v4-history-card">
-      <Link
-        to={`/orders/${order.id}`}
-        className="v4-history-main-link"
-        onClick={(e) => {
-          if (onOpenDetail) {
-            e.preventDefault();
-            onOpenDetail(order);
-          }
-        }}
-      >
-        <strong className="queue-small">{order.queueNumber}</strong>
-        <div className="v4-history-info">
-          <div className="v4-history-badges">
-            <h3>{order.customerName}</h3>
+      <Link className="v4-history-card" to={`/orders/${order.id}`}>
+        <strong className="v4-history-queue">{order.queueNumber}</strong>
+        <div className="v4-history-main">
+          <div className="v4-history-title-row">
+            <strong>{order.customerName}</strong>
             <span
               className="v4-badge"
               style={{ background: cStyle.bg, color: cStyle.color }}
@@ -87,43 +70,85 @@ export default function HistoryOrderCard({
               </span>
             )}
           </div>
-          <p>
-            {formatThaiDateTime(order.createdAt)} • {quantity} ถ้วย •{" "}
-            {orderPaymentLabel(order)}
-          </p>
+          <small className="v4-history-meta">
+            {formatThaiDateTime(order.createdAt)} · {orderPaymentLabel(order)} ·{" "}
+            {quantity} แก้ว
+          </small>
         </div>
         <div className="v4-history-right">
-          <span className={`status ${order.status}`}>
-            {order.status === "completed" ? "เสร็จสิ้น" : "ยกเลิก"}
-          </span>
-          <b>{money(order.total)}</b>
+          <span className={`v4-badge ${statusBadgeClass}`}>{statusLabel}</span>
+          <strong className="v4-history-total">{money(order.total)}</strong>
         </div>
       </Link>
+    );
+  }
 
-      {(onRestoreToQueue || onEditOrder) && (
-        <div className="v4-history-actions">
-          {onRestoreToQueue && (
-            <button
-              type="button"
-              className="v4-btn v4-btn-secondary"
-              aria-label={`นำ ${order.queueNumber} กลับเข้าคิว`}
-              onClick={() => onRestoreToQueue(order)}
-            >
-              <RotateCcw size={15} /> กลับคิว
-            </button>
-          )}
-          {onEditOrder && (
-            <button
-              type="button"
-              className="v4-btn v4-btn-secondary"
-              aria-label={`แก้ไข ${order.queueNumber}`}
-              onClick={() => onEditOrder(order)}
-            >
-              <Pencil size={15} /> แก้ไขออเดอร์
-            </button>
+  return (
+    <div
+      className="v4-history-card"
+      role="button"
+      tabIndex={0}
+      aria-label={`เปิดรายละเอียดออเดอร์ ${order.queueNumber}`}
+      onClick={() => onOpenDetail?.(order)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpenDetail?.(order);
+        }
+      }}
+    >
+      <strong className="v4-history-queue">{order.queueNumber}</strong>
+      <div className="v4-history-main">
+        <div className="v4-history-title-row">
+          <strong>{order.customerName}</strong>
+          <span
+            className="v4-badge"
+            style={{ background: cStyle.bg, color: cStyle.color }}
+          >
+            {channelLabels[order.channel] ?? order.channel}
+          </span>
+          {promoDiscount > 0 && (
+            <span className="v4-badge v4-badge-promo">
+              ลดโปร -{money(promoDiscount)}
+            </span>
           )}
         </div>
-      )}
-    </article>
+        <small className="v4-history-meta">
+          {formatThaiDateTime(order.createdAt)} · {orderPaymentLabel(order)} ·{" "}
+          {quantity} แก้ว
+        </small>
+      </div>
+      <div className="v4-history-right">
+        <span className={`v4-badge ${statusBadgeClass}`}>{statusLabel}</span>
+        <strong className="v4-history-total">{money(order.total)}</strong>
+        {onRestoreToQueue && canRestore && (
+          <button
+            type="button"
+            className="v4-btn v4-btn-secondary v4-history-restore-btn"
+            aria-label={`นำ ${order.queueNumber} กลับเข้าคิว`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRestoreToQueue(order);
+            }}
+          >
+            <RotateCcw size={14} /> กลับคิว
+          </button>
+        )}
+        {onEditOrder && (
+          <button
+            type="button"
+            className="v4-btn v4-btn-secondary v4-btn-icon"
+            title="แก้ไขออเดอร์"
+            aria-label={`แก้ไข ${order.queueNumber}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onEditOrder(order);
+            }}
+          >
+            <Pencil size={15} />
+          </button>
+        )}
+      </div>
+    </div>
   );
 }

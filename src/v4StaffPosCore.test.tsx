@@ -322,7 +322,7 @@ describe("Phase V4-1 interactive Staff POS views (demo mode)", () => {
     );
 
     // Open OrderDetailModal from History
-    fireEvent.click(screen.getByRole("link", { name: /Q021/ }));
+    fireEvent.click(screen.getByRole("button", { name: /เปิดรายละเอียดออเดอร์ Q021/ }));
     expect(screen.getByRole("dialog", { name: /รายละเอียดออเดอร์ Q021/ })).toBeTruthy();
 
     // Edit order loads into POS edit mode
@@ -458,5 +458,30 @@ describe("Phase V4-1 interactive Staff POS views (demo mode)", () => {
     expect(cup1.getAttribute("aria-pressed")).toBe("true");
     expect(cup2.getAttribute("aria-pressed")).toBe("false");
     expect(container.querySelector(".v4-btn-success")).toBeTruthy();
+  });
+
+  it("renders PR #39 1:1 History cards without legacy history-row class", () => {
+    const today = businessDate();
+    localStorage.setItem(
+      "gym-orders-v1",
+      JSON.stringify([
+        makeOrder({
+          id: "hist-v4",
+          queueNumber: "Q042",
+          customerName: "คุณพลอย",
+          channel: "Lineman",
+          paymentMethod: "Platform",
+          status: "completed",
+          promoDiscountTotal: 15,
+          businessDate: today,
+          total: 94,
+        }),
+      ]),
+    );
+    const { container } = renderWithProviders(<HistoryPage />, ["/history"]);
+    const card = container.querySelector(".v4-history-card");
+    expect(card).toBeTruthy();
+    expect(card?.classList.contains("history-row")).toBe(false);
+    expect(screen.getByText("ลดโปร -฿15")).toBeTruthy();
   });
 });
