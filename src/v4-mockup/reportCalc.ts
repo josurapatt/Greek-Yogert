@@ -1,4 +1,52 @@
+import { businessDate } from "../lib";
 import type { ShopOrder } from "../types";
+
+export type V4ReportRange = "today" | "week" | "month" | "year" | "all";
+
+function parseIsoDateUtc(dateStr: string): Date {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+function formatIsoDateUtc(date: Date): string {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(date.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Returns inclusive YYYY-MM-DD bounds in Asia/Bangkok for the 5 report presets.
+ * - `week`: Monday of the current week through `todayStr`.
+ */
+export function getReportDateBounds(
+  range: V4ReportRange,
+  todayStr = businessDate(),
+): { start: string | null; end: string | null } {
+  if (range === "all") return { start: null, end: null };
+  if (range === "today") return { start: todayStr, end: todayStr };
+  const [year, month] = todayStr.split("-");
+  if (range === "month") return { start: `${year}-${month}-01`, end: todayStr };
+  if (range === "year") return { start: `${year}-01-01`, end: todayStr };
+  // Week: Monday..today
+  const d = parseIsoDateUtc(todayStr);
+  const dow = d.getUTCDay(); // 0=Sun..6=Sat
+  const daysFromMonday = dow === 0 ? 6 : dow - 1;
+  d.setUTCDate(d.getUTCDate() - daysFromMonday);
+  return { start: formatIsoDateUtc(d), end: todayStr };
+}
+
+export function filterOrdersByDateRange(
+  orders: ShopOrder[],
+  range: V4ReportRange,
+  todayStr = businessDate(),
+): ShopOrder[] {
+  const { start, end } = getReportDateBounds(range, todayStr);
+  if (!start || !end) return orders;
+  return orders.filter(
+    (order) => order.businessDate >= start && order.businessDate <= end,
+  );
+}
 
 export interface DeliveryPayoutBreakdown {
   postPromoSales: number;

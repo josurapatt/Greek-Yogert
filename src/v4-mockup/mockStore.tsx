@@ -111,6 +111,10 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
   const [customerName, setCustomerName] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("โอน");
   const [manualDiscount, setManualDiscount] = useState(0);
+  const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
+  const [editingOrderQueueNumber, setEditingOrderQueueNumber] = useState<
+    string | null
+  >(null);
 
   // KDS & Undo Toast
   const [checkedCups, setCheckedCups] = useState<
@@ -352,12 +356,78 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
     setManualDiscount(0);
   }, []);
 
+  const startEditingOrder = useCallback(
+    (orderId: string) => {
+      const target = orders.find((o) => o.id === orderId);
+      if (!target) return;
+      setChannelState(target.channel);
+      setCustomerName(target.customerName);
+      setPaymentMethod(normalizePaymentMethod(target.channel, target.paymentMethod));
+      setManualDiscount(target.discount || 0);
+      setCart(target.items.map((item) => ({ ...item })));
+      setEditingOrderId(target.id);
+      setEditingOrderQueueNumber(target.queueNumber);
+      showToast(`กำลังแก้ไขออเดอร์ ${target.queueNumber}`);
+    },
+    [orders, showToast],
+  );
+
+  const cancelEditingOrder = useCallback(() => {
+    setEditingOrderId(null);
+    setEditingOrderQueueNumber(null);
+    setCart([]);
+    setCustomerName("");
+    setManualDiscount(0);
+  }, []);
+
   const submitPosOrder = useCallback((): ShopOrder | null => {
     if (!liveCart.length) return null;
     if (liveCart.some((item) => item.validationError)) {
       showToast("กรุณาแก้ไขรายการที่มีแจ้งเตือนสีแดงก่อนบันทึกออเดอร์");
       return null;
     }
+
+    // Update existing order in place when editing
+    if (editingOrderId) {
+      const existing = orders.find((o) => o.id === editingOrderId);
+      if (existing) {
+        const totals = orderTotals(liveCart, manualDiscount);
+        const originalSubtotal = liveCart.reduce(
+          (sum, item) =>
+            sum + (item.originalUnitPrice ?? item.unitPrice) * item.quantity,
+          0,
+        );
+        const promoDiscountTotal = liveCart.reduce(
+          (sum, item) => sum + (item.discountAmount ?? 0) * item.quantity,
+          0,
+        );
+        const updatedOrder: ShopOrder = {
+          ...existing,
+          customerName: customerName.trim() || existing.customerName,
+          channel,
+          paymentMethod: normalizePaymentMethod(channel, paymentMethod),
+          items: liveCart.map((i) => ({ ...i })),
+          subtotal: totals.subtotal,
+          discount: totals.discount,
+          total: totals.total,
+          originalSubtotal,
+          promoDiscountTotal,
+          updatedAt: new Date().toISOString(),
+        };
+        setOrders((prev) =>
+          prev.map((o) => (o.id === editingOrderId ? updatedOrder : o)),
+        );
+        setEditingOrderId(null);
+        setEditingOrderQueueNumber(null);
+        setCart([]);
+        setCustomerName("");
+        setManualDiscount(0);
+        pulseSync();
+        showToast(`บันทึกการแก้ไขออเดอร์ ${updatedOrder.queueNumber} แล้ว`);
+        return updatedOrder;
+      }
+    }
+
     const { id, queue } = nextLocalQueue(orders);
     const created = createOrder(
       {
@@ -393,6 +463,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
     autoResetChannel,
     channel,
     customerName,
+    editingOrderId,
     liveCart,
     manualDiscount,
     orders,
@@ -426,38 +497,53 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
     (orderId: string, status: ShopOrder["status"]) => {
       const previous = orders.find((o) => o.id === orderId);
       if (!previous) return;
+      const previousSettlement = cashSettlements[orderId];
       const now = new Date().toISOString();
       setOrders((prev) =>
-        prev.map((o) =>
-          o.id === orderId
-            ? {
-                ...o,
-                status,
-                updatedAt: now,
-                ...(status === "completed"
-                  ? { completedAt: now }
-                  : status === "cancelled"
-                    ? { cancelledAt: now }
-                    : {}),
-              }
-            : o,
-        ),
+        prev.map((o) => {
+          if (o.id !== orderId) return o;
+          const next: ShopOrder = { ...o, status, updatedAt: now };
+          if (status === "completed") {
+            next.completedAt = now;
+            delete next.cancelledAt;
+          } else if (status === "cancelled") {
+            next.cancelledAt = now;
+            delete next.completedAt;
+          } else {
+            delete next.completedAt;
+            delete next.cancelledAt;
+          }
+          return next;
+        }),
       );
+      if (status === "pending" && previousSettlement) {
+        setCashSettlements((prev) => {
+          const copy = { ...prev };
+          delete copy[orderId];
+          return copy;
+        });
+      }
       pulseSync();
       const label =
         status === "completed"
           ? `เสิร์ฟคิว ${previous.queueNumber} เรียบร้อย`
           : status === "cancelled"
             ? `ยกเลิกคิว ${previous.queueNumber} แล้ว`
-            : `ย้ายคิว ${previous.queueNumber} กลับเข้าคิวทำ`;
+            : `นำคิว ${previous.queueNumber} กลับเข้าคิวทำแล้ว`;
       showToast(label, "เลิกทำ", () => {
         setOrders((prev) =>
           prev.map((o) => (o.id === orderId ? previous : o)),
         );
+        if (previousSettlement) {
+          setCashSettlements((prev) => ({
+            ...prev,
+            [orderId]: previousSettlement,
+          }));
+        }
         pulseSync();
       });
     },
-    [orders, pulseSync, showToast],
+    [cashSettlements, orders, pulseSync, showToast],
   );
 
   const disableQrIntake = useCallback(
@@ -1047,6 +1133,10 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       removeCartItem,
       clearCart,
       submitPosOrder,
+      editingOrderId,
+      editingOrderQueueNumber,
+      startEditingOrder,
+      cancelEditingOrder,
       checkedCups,
       toggleCupCheck,
       checkAllOrderCups,
@@ -1107,6 +1197,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       addToCart,
       approveCustomerRequest,
       autoResetChannel,
+      cancelEditingOrder,
       cashSettlements,
       categories,
       channel,
@@ -1121,6 +1212,8 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       disableQrIntake,
       dismissToast,
       duplicateCartItem,
+      editingOrderId,
+      editingOrderQueueNumber,
       enableQrIntake,
       excludedCategoryIds,
       excludedProductIds,
@@ -1156,6 +1249,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       showNotice,
       simulateIncomingQrRequest,
       soundEnabled,
+      startEditingOrder,
       submitCustomerQrOrder,
       submitPosOrder,
       syncStatus,

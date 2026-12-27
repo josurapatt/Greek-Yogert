@@ -7,7 +7,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 - Last verified: 2026-12-27 (Asia/Bangkok)
 - Repository: `josurapatt/Greek-Yogert`
 - Integrated branch: `main` (`f16e2ac` — PR #38 `feat/promotional-discount-system` merged)
-- Active Draft PR (non-production mockup): Draft PR #39 `feat/v4-ui-redesign-mockup` — Interactive in-memory Production V4 UI Redesign Mockup (`/v4-mockup`, 4 Playwright-audited iterations incl. 8 owner real-iPad UAT refinements in `v4-iter-4`, logged in `V4_MOCKUP_ITERATION_LOG.md`, Hosting-only UAT preview workflow targeting `greek-yogert-customer-uat-2026`, zero Production impact)
+- Active Draft PR (non-production mockup): Draft PR #39 `feat/v4-ui-redesign-mockup` — Interactive in-memory Production V4 UI Redesign Mockup (`/v4-mockup`, 5 Playwright-audited iterations incl. 8 owner real-iPad UAT refinements in `v4-iter-4` and 8 in `v4-iter-5`, logged in `V4_MOCKUP_ITERATION_LOG.md`, Hosting-only UAT preview workflow targeting `greek-yogert-customer-uat-2026`, zero Production impact)
 - Closed Draft PR #14: `feature/light-purple-ui-refresh` (`b36f8a8`) — **Closed** (superseded by PR #31)
 - Configurable Catalogue workstream: **Closed** (WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 complete / signed off; **WP-CC-04 dropped — won't do** per owner decision)
 

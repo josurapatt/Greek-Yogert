@@ -17,8 +17,18 @@ import {
 import { useV4Mockup } from "../mockContext";
 import {
   computeDeliveryPayout,
+  filterOrdersByDateRange,
   filterOrdersByExclusions,
+  type V4ReportRange,
 } from "../reportCalc";
+
+const REPORT_RANGES: Array<{ key: V4ReportRange; label: string }> = [
+  { key: "today", label: "วันนี้" },
+  { key: "week", label: "สัปดาห์นี้" },
+  { key: "month", label: "เดือนนี้" },
+  { key: "year", label: "ปีนี้" },
+  { key: "all", label: "ทั้งหมด" },
+];
 
 const moneyDecimal = (value: number) =>
   new Intl.NumberFormat("th-TH", {
@@ -46,15 +56,15 @@ export default function V4ReportsView() {
     showNotice,
   } = useV4Mockup();
 
-  const [range, setRange] = useState<"today" | "all">("all");
+  const [range, setRange] = useState<V4ReportRange>("today");
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterSearch, setFilterSearch] = useState("");
 
   const todayStr = businessDate();
-  const dateScoped =
-    range === "today"
-      ? orders.filter((o) => o.businessDate === todayStr)
-      : orders;
+  const dateScoped = useMemo(
+    () => filterOrdersByDateRange(orders, range, todayStr),
+    [orders, range, todayStr],
+  );
 
   const { orders: scoped, excludedCount } = useMemo(
     () =>
@@ -69,6 +79,16 @@ export default function V4ReportsView() {
 
   const { completed, sales, cups, promoDiscountTotal, totalDiscount } =
     completedSalesSummary(scoped);
+  const allCompletedCount = useMemo(
+    () =>
+      filterOrdersByExclusions(
+        orders,
+        excludedCategoryIds,
+        excludedProductIds,
+        productCategoryMap,
+      ).orders.filter((o) => o.status === "completed").length,
+    [orders, excludedCategoryIds, excludedProductIds, productCategoryMap],
+  );
   const channelReport = aggregateSalesChannels(completed);
   const paymentReport = aggregatePaymentMethodSales(completed);
 
@@ -157,21 +177,18 @@ export default function V4ReportsView() {
             คำนวณยอดรับสุทธิหลังหัก GP + VAT 7% ของ GP · กรองตัดรายการที่ไม่นับรวมได้ทันที
           </p>
         </div>
-        <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
-          <button
-            type="button"
-            className={`v4-pill-btn ${range === "today" ? "active" : ""}`}
-            onClick={() => setRange("today")}
-          >
-            วันนี้
-          </button>
-          <button
-            type="button"
-            className={`v4-pill-btn ${range === "all" ? "active" : ""}`}
-            onClick={() => setRange("all")}
-          >
-            ทั้งหมด ({completed.length} บิล)
-          </button>
+        <div className="v4-range-pills" style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
+          {REPORT_RANGES.map((r) => (
+            <button
+              key={r.key}
+              type="button"
+              className={`v4-pill-btn ${range === r.key ? "active" : ""}`}
+              onClick={() => setRange(r.key)}
+            >
+              {r.label}
+              {r.key === "all" ? ` (${allCompletedCount})` : ""}
+            </button>
+          ))}
           <button
             type="button"
             className={`v4-btn ${filterOpen || activeExclusionTotal > 0 ? "v4-btn-primary" : "v4-btn-secondary"}`}
@@ -499,6 +516,9 @@ export default function V4ReportsView() {
             </strong>
             <small style={{ color: "#d5f5e2" }}>
               หักค่า GP + VAT 7% รวม {moneyDecimal(totalPlatformDeduction)}
+            </small>
+            <small style={{ color: "#d5f5e2" }}>
+              รวมก่อนหัก GP ก่อนหัก VAT {moneyDecimal(sales)}
             </small>
           </div>
         </div>

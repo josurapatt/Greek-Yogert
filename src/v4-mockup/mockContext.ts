@@ -115,6 +115,10 @@ export interface V4MockupContextValue {
   removeCartItem: (itemId: string) => void;
   clearCart: () => void;
   submitPosOrder: () => ShopOrder | null;
+  editingOrderId: string | null;
+  editingOrderQueueNumber: string | null;
+  startEditingOrder: (orderId: string) => void;
+  cancelEditingOrder: () => void;
 
   // KDS queue & Undo toast
   checkedCups: Record<string, Record<string, boolean>>;

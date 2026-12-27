@@ -65,6 +65,9 @@ export default function V4PosView() {
     removeCartItem,
     clearCart,
     submitPosOrder,
+    editingOrderId,
+    editingOrderQueueNumber,
+    cancelEditingOrder,
   } = useV4Mockup();
 
   const [categoryId, setCategoryId] = useState<string>("all");
@@ -408,6 +411,31 @@ export default function V4PosView() {
               <span />
             </span>
           </label>
+          {editingOrderId && editingOrderQueueNumber && (
+            <div
+              className="v4-notice"
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "0.5rem",
+                padding: "0.45rem 0.65rem",
+                marginTop: "0.2rem",
+              }}
+            >
+              <span>
+                กำลังแก้ไขออเดอร์ <strong>{editingOrderQueueNumber}</strong>
+              </span>
+              <button
+                type="button"
+                className="v4-btn v4-btn-secondary"
+                style={{ padding: "0 0.65rem", fontSize: "0.78rem" }}
+                onClick={cancelEditingOrder}
+              >
+                ยกเลิกการแก้ไข
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="v4-cart-scroll">
@@ -677,7 +705,9 @@ export default function V4PosView() {
           >
             {hasZeroPricePlatformItem
               ? `มีรายการราคา 0฿ บน ${meta.label}`
-              : `ยืนยัน & ส่งคิว (${totalCups} แก้ว)`}
+              : editingOrderId && editingOrderQueueNumber
+                ? `บันทึกการแก้ไขออเดอร์ ${editingOrderQueueNumber}`
+                : `ยืนยัน & ส่งคิว (${totalCups} แก้ว)`}
           </button>
         </div>
       </aside>

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
+  getChoiceSurcharge,
   money,
   separatedPackagingAvailabilityId,
   validatePackagingPricing,
@@ -218,13 +219,16 @@ export default function V4CatalogueView() {
     >
       <div className="v4-avail-label">
         <strong>{product.name}</strong>
-        <small style={{ color: "#68627a" }}>
-          {product.active
-            ? "พร้อมขาย"
-            : product.disabledSource === "menu"
-              ? "ปิดการขายจากเมนูหลัก"
-              : "หมดชั่วคราว (คงตำแหน่งเดิม)"}
-        </small>
+        {product.active ? (
+          <small style={{ color: "#1f6b3d", fontWeight: 700 }}>พร้อมขาย</small>
+        ) : (
+          <span
+            className="v4-badge v4-badge-red"
+            style={{ width: "fit-content", marginTop: 2 }}
+          >
+            หมด
+          </span>
+        )}
       </div>
       <label className="v4-switch">
         <input
@@ -420,22 +424,28 @@ export default function V4CatalogueView() {
           </section>
 
           <section className="v4-card">
-            <h2 style={{ fontSize: "1rem", marginBottom: "0.65rem" }}>
-              สถานะเมนูหลัก ({products.length})
-            </h2>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "0.5rem",
+                flexWrap: "wrap",
+                marginBottom: "0.65rem",
+              }}
+            >
+              <h2 style={{ fontSize: "1rem" }}>
+                สถานะเมนูหลัก ({primary.length})
+              </h2>
+              {menuDisabled.length > 0 && (
+                <small style={{ color: "#68627a" }}>
+                  ซ่อนเมนูที่ปิดขายจากเมนูหลัก {menuDisabled.length} รายการ
+                </small>
+              )}
+            </div>
             <div className="v4-avail-grid">
               {primary.map(renderAvailProductRow)}
             </div>
-            {menuDisabled.length > 0 && (
-              <>
-                <div className="v4-divider">
-                  ปิดการขายจากเมนูหลัก ({menuDisabled.length} รายการ)
-                </div>
-                <div className="v4-avail-grid">
-                  {menuDisabled.map(renderAvailProductRow)}
-                </div>
-              </>
-            )}
           </section>
 
           {activeGroups.map((group) => {
@@ -671,97 +681,85 @@ export default function V4CatalogueView() {
                   </div>
                 </div>
 
-                <div className="v4-table-wrap">
-                  <table className="v4-table">
-                    <thead>
-                      <tr>
-                        <th>รายการย่อย / ท็อปปิ้ง</th>
-                        {SURCHARGE_CHANNELS.map((c) => (
-                          <th key={c.key}>{c.label}</th>
-                        ))}
-                        <th>จัดการ</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {activeChoices.map((choice) => (
-                        <tr key={choice.id}>
-                          <td>
-                            <strong>{choice.name}</strong>
-                            {choice.classification === "premium" && (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.55rem",
+                  }}
+                >
+                  {activeChoices.map((choice) => (
+                    <div key={choice.id} className="v4-option-choice-card">
+                      <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "0.4rem",
+                            flexWrap: "wrap",
+                            marginBottom: "0.35rem",
+                          }}
+                        >
+                          <strong style={{ fontSize: "0.95rem" }}>
+                            {choice.name}
+                          </strong>
+                          {choice.classification === "premium" && (
+                            <span className="v4-badge v4-badge-amber">
+                              พรีเมียม
+                            </span>
+                          )}
+                        </div>
+                        {/* Read-only 5-channel prices — edit strictly inside Modal */}
+                        <div
+                          className="v4-readonly-prices"
+                          aria-label={`ราคา ${choice.name} 5 ช่องทาง`}
+                        >
+                          {SURCHARGE_CHANNELS.map((c) => {
+                            const fee = getChoiceSurcharge(choice, c.key);
+                            return (
                               <span
-                                className="v4-badge v4-badge-amber"
-                                style={{ marginLeft: "0.35rem" }}
+                                key={c.key}
+                                className="v4-readonly-price-chip"
                               >
-                                พรีเมียม
+                                {c.label} +฿{fee}
                               </span>
-                            )}
-                          </td>
-                          {SURCHARGE_CHANNELS.map((c) => (
-                            <td key={c.key}>
-                              <input
-                                type="number"
-                                min={0}
-                                aria-label={`ราคา ${choice.name} ช่องทาง ${c.label}`}
-                                style={{ width: 72, minHeight: 44 }}
-                                value={
-                                  choice.channelSurcharges?.[c.key] ??
-                                  choice.surcharge
-                                }
-                                onChange={(e) => {
-                                  const val = Math.max(
-                                    0,
-                                    Number(e.target.value) || 0,
-                                  );
-                                  updateOptionChoice(group.id, {
-                                    ...choice,
-                                    channelSurcharges: {
-                                      ...choice.channelSurcharges,
-                                      [c.key]: val,
-                                    },
-                                  });
-                                }}
-                              />
-                            </td>
-                          ))}
-                          <td>
-                            <div style={{ display: "flex", gap: "0.25rem" }}>
-                              <button
-                                type="button"
-                                className="v4-btn v4-btn-secondary v4-btn-icon"
-                                aria-label={`แก้ไข ${choice.name}`}
-                                onClick={() =>
-                                  setChoiceModalTarget({ group, choice })
-                                }
-                              >
-                                <Edit3 size={16} />
-                              </button>
-                              <button
-                                type="button"
-                                className="v4-btn v4-btn-danger v4-btn-icon"
-                                aria-label={`เก็บถาวร ${choice.name}`}
-                                onClick={() =>
-                                  toggleOptionChoiceActive(
-                                    group.id,
-                                    choice.id,
-                                    false,
-                                  )
-                                }
-                              >
-                                <Archive size={16} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                      {activeChoices.length === 0 && (
-                        <tr>
-                          <td colSpan={7} style={{ color: "#68627a" }}>
-                            ยังไม่มีรายการย่อยที่เปิดใช้งาน กด &quot;+ เพิ่มรายการย่อย&quot; เพื่อเพิ่มได้ทันที
-                          </td>
-                        </tr>
-                      )}
-                    </tbody>
-                  </table>
+                            );
+                          })}
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: "0.35rem", flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="v4-btn v4-btn-secondary"
+                          aria-label={`แก้ไข ${choice.name}`}
+                          onClick={() =>
+                            setChoiceModalTarget({ group, choice })
+                          }
+                        >
+                          <Edit3 size={15} /> แก้ไข
+                        </button>
+                        <button
+                          type="button"
+                          className="v4-btn v4-btn-danger v4-btn-icon"
+                          aria-label={`เก็บถาวร ${choice.name}`}
+                          onClick={() =>
+                            toggleOptionChoiceActive(
+                              group.id,
+                              choice.id,
+                              false,
+                            )
+                          }
+                        >
+                          <Archive size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {activeChoices.length === 0 && (
+                    <p style={{ color: "#68627a", fontSize: "0.88rem" }}>
+                      ยังไม่มีรายการย่อยที่เปิดใช้งาน กด &quot;+ เพิ่มรายการย่อย&quot; เพื่อเพิ่มได้ทันที
+                    </p>
+                  )}
                 </div>
 
                 {archivedChoices.length > 0 && (

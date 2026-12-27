@@ -1,9 +1,19 @@
-import { Banknote, Check, CheckCircle2, Clock, X, XCircle } from "lucide-react";
+import {
+  Banknote,
+  Check,
+  CheckCircle2,
+  Clock,
+  FileText,
+  X,
+  XCircle,
+} from "lucide-react";
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { money, orderPaymentLabel } from "../../lib";
 import type { ShopOrder } from "../../types";
 import { V4_CHANNEL_META, useV4Mockup } from "../mockContext";
 import { computeOrderCashDue } from "../reportCalc";
+import V4OrderDetailModal from "./V4OrderDetailModal";
 
 function waitMinutes(createdAt: string, nowMs: number): number {
   const diff = nowMs - new Date(createdAt).getTime();
@@ -23,16 +33,21 @@ function waitUrgencyClass(mins: number): string {
 }
 
 export default function V4QueueView() {
+  const navigate = useNavigate();
   const {
     orders,
+    products,
+    cashSettlements,
     checkedCups,
     toggleCupCheck,
     checkAllOrderCups,
     setOrderStatus,
     completeOrderWithCash,
+    startEditingOrder,
   } = useV4Mockup();
 
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [detailOrderId, setDetailOrderId] = useState<string | null>(null);
   const [cashModalOrder, setCashModalOrder] = useState<{
     order: ShopOrder;
     cashDue: number;
@@ -127,7 +142,20 @@ export default function V4QueueView() {
                 key={order.id}
                 className={`v4-kds-card ${waitUrgencyClass(mins)}`}
               >
-                <div className="v4-kds-head">
+                <div
+                  className="v4-kds-head"
+                  role="button"
+                  tabIndex={0}
+                  style={{ cursor: "pointer" }}
+                  onClick={() => setDetailOrderId(order.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setDetailOrderId(order.id);
+                    }
+                  }}
+                  aria-label={`ดูรายละเอียดคิว ${order.queueNumber}`}
+                >
                   <div>
                     <div
                       style={{
@@ -190,12 +218,13 @@ export default function V4QueueView() {
                         fontSize: "0.78rem",
                         color: "#57468f",
                       }}
-                      onClick={() =>
+                      onClick={(e) => {
+                        e.stopPropagation();
                         checkAllOrderCups(
                           order.id,
                           allCups.map((c) => c.key),
-                        )
-                      }
+                        );
+                      }}
                     >
                       {doneCount === allCups.length
                         ? "ล้างติ๊ก"
@@ -214,6 +243,12 @@ export default function V4QueueView() {
                   {allCups.map(({ key, item, cupNumber }) => {
                     const checked = Boolean(cupMap[key]);
                     const isSep = item.toppingPackaging === "separated";
+                    const product = products.find(
+                      (p) => p.id === item.productId,
+                    );
+                    const descLines = product?.description ?? [];
+                    const hasSubDetails =
+                      item.selectedOptions.length > 0 || descLines.length > 0;
                     return (
                       <button
                         key={key}
@@ -228,7 +263,7 @@ export default function V4QueueView() {
                         <span
                           className="v4-kds-cup-body"
                           style={
-                            item.selectedOptions.length === 0
+                            !hasSubDetails
                               ? {
                                   flexDirection: "row",
                                   alignItems: "center",
@@ -244,6 +279,18 @@ export default function V4QueueView() {
                               ? ` (${cupNumber}/${item.quantity})`
                               : ""}
                           </span>
+                          {descLines.length > 0 && (
+                            <span className="v4-detail-desc">
+                              {descLines.map((line, idx) => (
+                                <span
+                                  key={`${key}-desc-${idx}`}
+                                  className="v4-desc-chip"
+                                >
+                                  • {line}
+                                </span>
+                              ))}
+                            </span>
+                          )}
                           {item.selectedOptions.length > 0 && (
                             <span className="v4-kds-cup-opts">
                               {item.selectedOptions.join(" · ")}
@@ -260,7 +307,10 @@ export default function V4QueueView() {
                   })}
                 </div>
 
-                <div className="v4-kds-foot">
+                <div
+                  className="v4-kds-foot"
+                  style={{ gridTemplateColumns: "1fr auto auto" }}
+                >
                   <button
                     type="button"
                     className="v4-btn v4-btn-success"
@@ -268,6 +318,15 @@ export default function V4QueueView() {
                   >
                     {cashDue > 0 ? <Banknote /> : <CheckCircle2 />} เสร็จสิ้น ·{" "}
                     {money(order.total)}
+                  </button>
+                  <button
+                    type="button"
+                    className="v4-btn v4-btn-secondary v4-btn-icon"
+                    title="ดูรายละเอียดออเดอร์"
+                    aria-label={`เปิดรายละเอียด ${order.queueNumber}`}
+                    onClick={() => setDetailOrderId(order.id)}
+                  >
+                    <FileText size={17} />
                   </button>
                   <button
                     type="button"
@@ -283,6 +342,26 @@ export default function V4QueueView() {
           })}
         </div>
       )}
+
+      {/* Full Order Detail Modal (V3 OrderDetailPage Parity) */}
+      {detailOrderId && (() => {
+        const target = orders.find((o) => o.id === detailOrderId);
+        if (!target) return null;
+        return (
+          <V4OrderDetailModal
+            order={target}
+            products={products}
+            cashSettlement={cashSettlements[target.id]}
+            onClose={() => setDetailOrderId(null)}
+            onComplete={(ord) => handleCompleteClick(ord)}
+            onCancel={(ord) => setOrderStatus(ord.id, "cancelled")}
+            onEdit={(ord) => {
+              startEditingOrder(ord.id);
+              navigate("/v4-mockup");
+            }}
+          />
+        );
+      })()}
 
       {/* Cash Change Confirmation Modal (shown on Queue completion for cash orders) */}
       {cashModalOrder && (

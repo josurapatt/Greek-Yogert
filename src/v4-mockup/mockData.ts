@@ -160,7 +160,12 @@ export function createInitialV4Products(): Product[] {
       name: "Strawberry Biscoff",
       price: 79,
       emoji: "🍓🍪",
-      description: ["กรีกโยเกิร์ต", "สตรอว์เบอร์รี่", "บิสคอฟ"],
+      description: [
+        "กรีกโยเกิร์ต 1 สกู๊ป (65 กรัม)",
+        "สตรอว์เบอร์รี่สด",
+        "บิสคอฟ 1 ชิ้น",
+        "แถมฟรี! น้ำผึ้ง",
+      ],
       optionMode: "none",
       includedToppings: 0,
       maxSelectedOptions: 0,
@@ -229,7 +234,11 @@ export function createInitialV4Products(): Product[] {
       name: "Berry Shine",
       price: 99,
       emoji: "🍇🍓🫐",
-      description: ["กรีกโยเกิร์ต", "เบอร์รี่รวม"],
+      description: [
+        "กรีกโยเกิร์ต 1 สกู๊ป (65 กรัม)",
+        "สตรอว์เบอร์รี่ · บลูเบอร์รี่ · องุ่น",
+        "แถมฟรี! น้ำผึ้ง",
+      ],
       optionMode: "none",
       includedToppings: 0,
       maxSelectedOptions: 0,
@@ -260,7 +269,12 @@ export function createInitialV4Products(): Product[] {
       name: "Banana cream pie",
       price: 79,
       emoji: "🍪🍌",
-      description: ["กรีกโยเกิร์ต", "กล้วย", "บิสคอฟ"],
+      description: [
+        "กรีกโยเกิร์ต 1 สกู๊ป (65 กรัม)",
+        "กล้วยหอม",
+        "บิสคอฟบด",
+        "แถมฟรี! คอร์นเฟลกส์",
+      ],
       optionMode: "none",
       includedToppings: 0,
       maxSelectedOptions: 0,
@@ -325,7 +339,11 @@ export function createInitialV4Products(): Product[] {
       name: "Oh Brownie",
       price: 69,
       emoji: "🍫",
-      description: ["กรีกโยเกิร์ต", "บราวนี่", "โอริโอ้บด"],
+      description: [
+        "กรีกโยเกิร์ต 1 สกู๊ป (65 กรัม)",
+        "บราวนี่ · โอริโอ้บด",
+        "แถมฟรี! น้ำผึ้ง",
+      ],
       optionMode: "none",
       includedToppings: 0,
       maxSelectedOptions: 0,
@@ -391,9 +409,8 @@ export function createInitialV4Products(): Product[] {
       emoji: "🍧",
       description: [
         "กรีกโยเกิร์ต 1 สกู๊ป (65 กรัม)",
-        "คอร์นเฟลกส์",
-        "น้ำผึ้ง",
         "เลือกท็อปปิ้ง 3 อย่าง",
+        "แถมฟรี! คอร์นเฟลกส์ + น้ำผึ้ง",
       ],
       optionMode: "toppings",
       includedToppings: 3,
@@ -416,9 +433,8 @@ export function createInitialV4Products(): Product[] {
       emoji: "🍨",
       description: [
         "กรีกโยเกิร์ต 1 สกู๊ป (65 กรัม)",
-        "คอร์นเฟลกส์",
-        "น้ำผึ้ง",
         "เลือกท็อปปิ้ง 4 อย่าง",
+        "แถมฟรี! คอร์นเฟลกส์ + น้ำผึ้ง",
       ],
       optionMode: "toppings",
       includedToppings: 4,
@@ -439,7 +455,10 @@ export function createInitialV4Products(): Product[] {
       name: "Greek 250g. - Original",
       price: 159,
       emoji: "🥣",
-      description: ["กรีกโยเกิร์ตเปล่า รสธรรมชาติ 250 กรัม"],
+      description: [
+        "กรีกโยเกิร์ตเปล่า รสธรรมชาติ 250 กรัม",
+        "แถมฟรี! ช้อนตัก + ถุงเก็บความเย็น",
+      ],
       optionMode: "none",
       includedToppings: 0,
       maxSelectedOptions: 0,
@@ -1135,7 +1154,101 @@ export function createInitialV4Orders(): ShopOrder[] {
     };
   });
 
-  return [...active, ...history];
+  // Historical orders spanning earlier this week, earlier this month, earlier this year, and last year
+  const makeHistorical = (
+    dateStr: string,
+    seq: number,
+    hour: number,
+    minute: number,
+    name: string,
+    channel: OrderChannel,
+    pay: ShopOrder["paymentMethod"],
+    items: CartItem[],
+  ): ShopOrder => {
+    const hh = String(hour).padStart(2, "0");
+    const mm = String(minute).padStart(2, "0");
+    const ts = new Date(`${dateStr}T${hh}:${mm}:00+07:00`).toISOString();
+    const padded = String(seq).padStart(3, "0");
+    const base = createOrder(
+      { customerName: name, channel, paymentMethod: pay, items },
+      `${dateStr.replaceAll("-", "")}-${padded}`,
+      `Q${padded}`,
+      "staff-demo",
+    );
+    return {
+      ...base,
+      businessDate: dateStr,
+      status: "completed",
+      createdAt: ts,
+      updatedAt: ts,
+      completedAt: ts,
+    };
+  };
+
+  const todayStr = businessDate();
+  const [ty, tm, td] = todayStr.split("-").map(Number);
+  const shiftDate = (daysAgo: number) => {
+    const dt = new Date(Date.UTC(ty, tm - 1, td));
+    dt.setUTCDate(dt.getUTCDate() - daysAgo);
+    return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+  };
+  const currentDow = new Date(Date.UTC(ty, tm - 1, td)).getUTCDay();
+  const daysFromMon = currentDow === 0 ? 6 : currentDow - 1;
+  const historical: ShopOrder[] = [];
+
+  // Earlier this week (if today isn't Monday)
+  if (daysFromMon >= 1) {
+    const weekDate = shiftDate(Math.min(2, daysFromMon));
+    historical.push(
+      makeHistorical(weekDate, 21, 11, 15, "คุณพลอย (สัปดาห์นี้)", "หน้าร้าน", "โอน", [
+        makeItem("hw-1", "size-m", "Size M", "หน้าร้าน", 99, 89, 2, ["สตรอว์เบอร์รี่", "บิสคอฟ", "กล้วย", "กราโนล่ารสน้ำผึ้ง"], ["strawberry", "biscoff", "banana", "granola-honey"], "separated", 0, "store_default", "percent", 10),
+      ]),
+      makeHistorical(weekDate, 22, 14, 20, "LM-4510", "Lineman", "Platform", [
+        makeItem("hw-2", "apple-ohlala", "Apple Ohlala", "Lineman", 89, 81, 2, ["น้ำผึ้ง"], ["น้ำผึ้ง"], "included", 0, "store_default", "percent", 10),
+      ]),
+    );
+  }
+
+  // Earlier this month (day 05 if today > 05)
+  if (td > 5) {
+    const monthDate = `${String(ty)}-${String(tm).padStart(2, "0")}-05`;
+    historical.push(
+      makeHistorical(monthDate, 31, 10, 45, "คุณโบว์ (เดือนนี้)", "Openchat", "โอน", [
+        makeItem("hm-1", "product-1790339103606", "Set Strawberry Yogurt (3 ขวด)", "Openchat", 100, 90, 2, [], [], "included", 0, "store_default", "percent", 10),
+      ]),
+      makeHistorical(monthDate, 32, 15, 30, "GR-7720", "Grab", "Platform", [
+        makeItem("hm-2", "product-1797421881561", "Greek 250g. - Original", "Grab", 159, 143, 2, [], [], "separated", 5, "store_default", "percent", 10),
+      ]),
+    );
+  }
+
+  // Earlier this year (previous month in same year)
+  if (tm > 1) {
+    const earlierMonth = String(Math.max(1, tm - 2)).padStart(2, "0");
+    const yearDate = `${ty}-${earlierMonth}-14`;
+    historical.push(
+      makeHistorical(yearDate, 41, 12, 10, "คุณเจ (ปีนี้)", "หน้าร้าน", "สด", [
+        makeItem("hy-1", "product-1797941466320", "Berry Shine", "หน้าร้าน", 99, 84, 3, [], [], "included", 0, "item_override", "fixed_baht", 15),
+      ]),
+      makeHistorical(yearDate, 42, 16, 5, "LM-3120", "Lineman", "Platform", [
+        makeItem("hy-2", "strawberry-cream-pie", "Strawberry cream pie", "Lineman", 109, 99, 2, [], [], "separated", 5, "store_default", "percent", 10),
+      ]),
+    );
+  }
+
+  // Previous year (for All Time > This Year)
+  const prevYearDate = `${ty - 1}-11-18`;
+  historical.push(
+    makeHistorical(prevYearDate, 51, 13, 40, "คุณนัท (ปีที่แล้ว)", "หน้าร้าน", "โอน", [
+      makeItem("ha-1", "product-1797421958801", "Greek 250g. - Vanilla", "หน้าร้าน", 169, 152, 2, [], [], "included", 0, "store_default", "percent", 10),
+      makeItem("ha-2", "oreo-greek", "Oreo Greek", "หน้าร้าน", 69, 62, 2, [], [], "included", 0, "store_default", "percent", 10),
+    ]),
+    makeHistorical(prevYearDate, 52, 17, 10, "GR-5501", "Grab", "Platform", [
+      makeItem("ha-3", "product-1787417673920", "Very Berry (3 ใบเถา)", "Grab", 129, 116, 2, [], [], "separated", 5, "store_default", "percent", 10),
+    ]),
+  );
+
+  return [...active, ...history, ...historical];
 }
 
 export function createInitialV4CustomerRequests(): CustomerOrderRequest[] {

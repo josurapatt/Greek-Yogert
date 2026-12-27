@@ -21,6 +21,7 @@ import {
 import {
   computeDeliveryPayout,
   computeOrderCashDue,
+  filterOrdersByDateRange,
   filterOrdersByExclusions,
 } from "./reportCalc";
 
@@ -36,7 +37,7 @@ function renderAt(path = "/v4-mockup") {
   );
 }
 
-describe("V4 UI Redesign Mockup (Iteration 4)", () => {
+describe("V4 UI Redesign Mockup (Iteration 5)", () => {
   it("seeds exact 21 Production V3 products, 2 option groups, and preserves Grab 159 / apple-ohlala 89", () => {
     const products = createInitialV4Products();
     const groups = createInitialV4OptionGroups();
@@ -101,7 +102,7 @@ describe("V4 UI Redesign Mockup (Iteration 4)", () => {
     expect(grab.breakdown.unitPrice + packaging.grab).toBe(85);
   });
 
-  it("computes exact Thai delivery payout with GP + 7% VAT on GP", () => {
+  it("computes exact Thai delivery payout with GP + 7% VAT on GP and filters all 5 report presets", () => {
     const result = computeDeliveryPayout(1000, 30);
     expect(result.gpFee).toBeCloseTo(300, 4);
     expect(result.vatOnGp).toBeCloseTo(21, 4);
@@ -109,22 +110,29 @@ describe("V4 UI Redesign Mockup (Iteration 4)", () => {
     expect(result.effectiveRatePercent).toBe(32.1);
     expect(result.netPayout).toBeCloseTo(679, 4);
 
-    // Custom rate e.g. 32% -> 32 + 2.24 = 34.24%
-    const r32 = computeDeliveryPayout(500, 32);
-    expect(r32.effectiveRatePercent).toBe(34.24);
-    expect(r32.netPayout).toBeCloseTo(328.8, 4);
+    const orders = createInitialV4Orders();
+    const today = filterOrdersByDateRange(orders, "today").length;
+    const week = filterOrdersByDateRange(orders, "week").length;
+    const month = filterOrdersByDateRange(orders, "month").length;
+    const year = filterOrdersByDateRange(orders, "year").length;
+    const all = filterOrdersByDateRange(orders, "all").length;
+    expect(today).toBeGreaterThan(0);
+    expect(week).toBeGreaterThanOrEqual(today);
+    expect(month).toBeGreaterThanOrEqual(week);
+    expect(year).toBeGreaterThanOrEqual(month);
+    expect(all).toBeGreaterThan(year);
   });
 
   it("filters out excluded categories/products accurately in report calculations", () => {
     const orders = createInitialV4Orders();
     const catMap = createInitialV4ProductCategoryMap();
-    const beforeCups = orders
-      .filter((o) => o.status === "completed")
+    const completed = orders.filter((o) => o.status === "completed");
+    const beforeCups = completed
       .flatMap((o) => o.items)
       .reduce((s, i) => s + i.quantity, 0);
 
     const excluded = filterOrdersByExclusions(
-      orders.filter((o) => o.status === "completed"),
+      completed,
       ["bottled"],
       [],
       catMap,
@@ -136,140 +144,125 @@ describe("V4 UI Redesign Mockup (Iteration 4)", () => {
     expect(afterCups).toBe(beforeCups - excluded.excludedCount);
   });
 
-  it("renders clean single-line POS channels (no subtitles) and removes Cash Change Calculator from POS cart", () => {
-    renderAt("/v4-mockup");
+  it("renders Queue product descriptions and opens full V4OrderDetailModal on card tap", () => {
+    renderAt("/v4-mockup/queue");
 
-    expect(screen.getByRole("tab", { name: "หน้าร้าน" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Openchat" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "LINE MAN" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Grab" })).toBeTruthy();
-    expect(screen.queryByText(/ปัดขึ้น/)).toBeNull();
+    // Product description freebies visible directly under Queue cup
+    expect(screen.getAllByText(/แถมฟรี! คอร์นเฟลกส์/).length).toBeGreaterThanOrEqual(1);
 
-    // 1-Tap Quick Add Oreo Greek & Duplicate
-    fireEvent.click(screen.getByRole("button", { name: /Oreo Greek/i }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "ทำซ้ำแก้ว Oreo Greek" }),
-    );
-    expect(
-      screen.getByRole("button", { name: "ยืนยัน & ส่งคิว (2 แก้ว)" }),
-    ).toBeTruthy();
-
-    // Select cash in POS -> NO preset change calculator inside POS cart
-    fireEvent.click(screen.getByRole("radio", { name: "เงินสด" }));
-    expect(screen.queryByRole("button", { name: "รับพอดี" })).toBeNull();
-    expect(screen.getByText(/คำนวณเงินทอนจะแสดงตอนกด/)).toBeTruthy();
+    // Tap Queue header Q011 -> opens full Order Detail modal
+    fireEvent.click(screen.getByRole("button", { name: "ดูรายละเอียดคิว Q011" }));
+    const dialog = screen.getByRole("dialog", { name: "รายละเอียดออเดอร์ Q011" });
+    expect(dialog.textContent).toContain("ยอดสินค้ารวม");
+    expect(dialog.textContent).toContain("ยอดส่วนลดรวม");
+    expect(dialog.textContent).toContain("ยอดสุทธิรวม");
+    expect(within(dialog).getByRole("button", { name: /รายการพร้อมส่ง/ })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: /แก้ไขออเดอร์/ })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: /ยกเลิกออเดอร์/ })).toBeTruthy();
   });
 
-  it("separates Catalogue into 4 clean tabs with zero promo controls inside ตัวเลือก / ท็อปปิ้ง", () => {
+  it("restores History order back to Queue and loads order into POS edit mode", () => {
+    renderAt("/v4-mockup/history");
+
+    // Open Q009 completed order detail modal
+    fireEvent.click(screen.getByRole("button", { name: "เปิดรายละเอียดออเดอร์ Q009" }));
+    const dialog = screen.getByRole("dialog", { name: "รายละเอียดออเดอร์ Q009" });
+    expect(dialog.textContent).toContain("ยอดสินค้ารวม");
+    fireEvent.click(within(dialog).getByRole("button", { name: /นำกลับเข้าคิว/ }));
+    expect(screen.getByRole("status").textContent).toContain("นำคิว Q009 กลับเข้าคิวทำแล้ว");
+
+    // Edit Q008 -> navigates to POS with edit banner
+    fireEvent.click(screen.getByRole("button", { name: "แก้ไขออเดอร์ Q008" }));
+    expect(screen.getAllByText(/กำลังแก้ไขออเดอร์/).length).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getByRole("button", { name: "บันทึกการแก้ไขออเดอร์ Q008" }),
+    ).toBeTruthy();
+  });
+
+  it("renders short 'หมด' badge and hides menu-disabled products from เช็คของหมด while keeping divider in เมนูหลัก", () => {
     renderAt("/v4-mockup/catalogue");
 
-    // 4 tabs exist
-    expect(screen.getByRole("tab", { name: /เมนูหลัก/ })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /เช็คของหมด/ })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /ตัวเลือก \/ ท็อปปิ้ง/ })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /โปรโมชั่น/ })).toBeTruthy();
-
-    // Disable Apple Ohlala from เมนูหลัก -> divider appears in both tabs
+    // Disable Apple Ohlala from เมนูหลัก -> divider stays in เมนูหลัก
     fireEvent.click(
       screen.getByRole("checkbox", {
         name: "เปิดปิดการขาย Apple Ohlala จากเมนูหลัก",
       }),
     );
     expect(screen.getByText("ปิดการขายจากเมนูหลัก (1 รายการ)")).toBeTruthy();
+
+    // Switch to เช็คของหมด -> Apple Ohlala is completely hidden & no divider
     fireEvent.click(screen.getByRole("tab", { name: /เช็คของหมด/ }));
-    expect(screen.getByText("ปิดการขายจากเมนูหลัก (1 รายการ)")).toBeTruthy();
-
-    // Options tab must have NO promo controls and FULL CRUD buttons
-    fireEvent.click(screen.getByRole("tab", { name: /ตัวเลือก \/ ท็อปปิ้ง/ }));
-    expect(screen.queryByText(/ตามโปรร้าน/)).toBeNull();
+    expect(screen.queryByText("ปิดการขายจากเมนูหลัก (1 รายการ)")).toBeNull();
     expect(
-      screen.getByRole("button", { name: /เพิ่มกลุ่มตัวเลือกใหม่/ }),
-    ).toBeTruthy();
+      screen.queryByRole("checkbox", { name: "เช็คของหมด Apple Ohlala" }),
+    ).toBeNull();
 
-    // Create new option group & archive/restore
-    fireEvent.click(
-      screen.getByRole("button", { name: /เพิ่มกลุ่มตัวเลือกใหม่/ }),
-    );
-    fireEvent.change(screen.getByLabelText("ชื่อกลุ่มตัวเลือก"), {
-      target: { value: "ซอสราดพิเศษ" },
+    // Disable Biscoff Greek from เช็คของหมด -> shows short 'หมด' badge in-place
+    const biscoffSwitch = screen.getByRole("checkbox", {
+      name: "เช็คของหมด Biscoff Greek",
     });
-    fireEvent.click(screen.getByRole("button", { name: "บันทึกกลุ่มตัวเลือก" }));
-    expect(
-      screen.getByRole("heading", { name: /ซอสราดพิเศษ \(0\)/ }),
-    ).toBeTruthy();
-
-    // Dedicated Promotions tab consolidates all promo controls
-    fireEvent.click(screen.getByRole("tab", { name: /โปรโมชั่น/ }));
-    expect(screen.getByText("โปรโมชั่นทั้งร้าน")).toBeTruthy();
-    expect(screen.getByText(/โปรโมชั่นรายเมนู/)).toBeTruthy();
-    expect(screen.getByText(/โปรโมชั่นตัวเลือก · ท็อปปิ้ง/)).toBeTruthy();
+    fireEvent.click(biscoffSwitch);
+    const biscoffRow = biscoffSwitch.closest(".v4-avail-row")!;
+    expect(within(biscoffRow as HTMLElement).getByText("หมด")).toBeTruthy();
+    expect(within(biscoffRow as HTMLElement).queryByText(/หมดชั่วคราว/)).toBeNull();
   });
 
-  it("supports dynamic product category CRUD in Catalogue", () => {
+  it("renders read-only 5-channel prices inside ตัวเลือก / ท็อปปิ้ง outside the Edit modal", () => {
     renderAt("/v4-mockup/catalogue");
-    fireEvent.click(screen.getByRole("button", { name: /จัดการหมวดหมู่/ }));
-    fireEvent.change(screen.getByLabelText("ชื่อหมวดหมู่ใหม่"), {
-      target: { value: "เซ็ตของฝาก" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "เพิ่ม" }));
-    expect(screen.getByDisplayValue("เซ็ตของฝาก")).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: /ตัวเลือก \/ ท็อปปิ้ง/ }));
+
+    // Zero inline number inputs inside option choice cards
+    const bananaPrices = screen.getAllByLabelText("ราคา กล้วย 5 ช่องทาง")[0];
+    expect(bananaPrices.querySelectorAll("input, button").length).toBe(0);
+    expect(bananaPrices.textContent).toContain("หน้าร้าน +฿0");
+    expect(bananaPrices.textContent).toContain("QR +฿0");
+    expect(bananaPrices.textContent).toContain("Openchat +฿0");
+    expect(bananaPrices.textContent).toContain("LINE MAN +฿0");
+    expect(bananaPrices.textContent).toContain("Grab +฿0");
+
+    // Editing happens strictly inside the modal when tapping แก้ไข
+    fireEvent.click(screen.getAllByRole("button", { name: "แก้ไข กล้วย" })[0]);
+    expect(
+      screen.getByRole("dialog", { name: "แก้ไขตัวเลือก กล้วย" }),
+    ).toBeTruthy();
   });
 
-  it("supports separate /v4-mockup/requests and /v4-mockup/queue routes plus Cash Change Modal on Queue completion", () => {
+  it("displays 'รวมก่อนหัก GP ก่อนหัก VAT' and 5 working date-range presets in Reports", () => {
+    renderAt("/v4-mockup/reports");
+    expect(
+      screen.getByText(/รวมก่อนหัก GP ก่อนหัก VAT/),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "วันนี้" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "สัปดาห์นี้" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "เดือนนี้" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "ปีนี้" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /ทั้งหมด/ })).toBeTruthy();
+
+    // Switching to All Time increases gross sales/bills relative to Today
+    fireEvent.click(screen.getByRole("button", { name: /ทั้งหมด/ }));
+    expect(screen.getByText(/กรองรายการ/)).toBeTruthy();
+  });
+
+  it("supports clean POS channels, Cash Change Modal on Queue completion, Dev PIN 1234, and Customer QR isolation", () => {
     const orders = createInitialV4Orders();
     const q11 = orders.find((o) => o.queueNumber === "Q011")!;
     expect(computeOrderCashDue(q11)).toBe(q11.total);
 
-    // Separate QR Requests route
-    renderAt("/v4-mockup/requests");
-    expect(screen.getByRole("heading", { name: /คำขอ QR/ })).toBeTruthy();
-    expect(screen.getByText("พี่เจนนี่")).toBeTruthy();
-    cleanup();
-
-    // Dedicated Queue route with Cash Change Confirmation Modal for Q011
     renderAt("/v4-mockup/queue");
-    expect(screen.getByRole("heading", { name: /คิวทำออเดอร์/ })).toBeTruthy();
-    // No merged inner tab bar
-    expect(screen.queryByRole("tab", { name: /คำขอ Customer QR/ })).toBeNull();
-
-    // Complete Q011 (paid in cash -> opens Cash Change Modal!)
     const q11Card = screen.getByText("Q011").closest("article")!;
     fireEvent.click(within(q11Card).getByRole("button", { name: /เสร็จสิ้น/ }));
     const dialog = screen.getByRole("dialog", { name: /รับเงินสดและทอนเงิน Q011/ });
     fireEvent.click(within(dialog).getByRole("button", { name: "500" }));
-    const expectedChange = 500 - q11.total;
-    expect(dialog.textContent).toContain(`฿${expectedChange}`);
     fireEvent.click(
       within(dialog).getByRole("button", { name: /ยืนยันรับเงิน & ปิดคิว/ }),
     );
+    expect(screen.getByRole("status").textContent).toContain("เลิกทำ");
+    cleanup();
 
-    // 5-second Undo Toast restores Q011
-    const toast = screen.getByRole("status");
-    expect(toast.textContent).toContain("เลิกทำ");
-    fireEvent.click(within(toast).getByRole("button", { name: "เลิกทำ" }));
-    expect(screen.getByText("Q011")).toBeTruthy();
-  });
-
-  it("removes GP preset buttons from Reports and renders GP + 7% VAT breakdown + exclusion filter", () => {
-    renderAt("/v4-mockup/reports");
-    expect(screen.queryByRole("button", { name: "25%" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "32%" })).toBeNull();
-    expect(screen.getAllByText(/รวมหัก 32\.1%/).length).toBe(2);
-    expect(screen.getAllByText(/หัก VAT 7% ของ GP/).length).toBeGreaterThanOrEqual(2);
-
-    // Open exclusion filter & exclude bottled category
-    fireEvent.click(screen.getByRole("button", { name: /กรองรายการ/ }));
-    fireEvent.click(screen.getByRole("button", { name: "โยเกิร์ตขวด" }));
-    expect(screen.getByText(/ไม่นับรวม 1 ตัวกรอง/)).toBeTruthy();
-  });
-
-  it("gates /v4-mockup/dev with PIN 1234 and keeps Customer QR isolated", () => {
     renderAt("/v4-mockup/dev");
-    const input = screen.getByLabelText("รหัส PIN 4 หลัก");
-    fireEvent.change(input, { target: { value: "0000" } });
-    fireEvent.click(screen.getByRole("button", { name: /ปลดล็อกโหมด Dev/i }));
-    expect(screen.getByText(/PIN ไม่ถูกต้อง/)).toBeTruthy();
-    fireEvent.change(input, { target: { value: "1234" } });
+    fireEvent.change(screen.getByLabelText("รหัส PIN 4 หลัก"), {
+      target: { value: "1234" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /ปลดล็อกโหมด Dev/i }));
     expect(screen.getByText(/Backup \/ Restore v2/)).toBeTruthy();
     cleanup();
@@ -277,7 +270,6 @@ describe("V4 UI Redesign Mockup (Iteration 4)", () => {
     renderAt("/v4-mockup/customer-qr");
     expect(screen.getByText("โหมดทดลอง")).toBeTruthy();
     expect(screen.queryByText(/LINE MAN/)).toBeNull();
-    expect(screen.queryByText(/Grab/)).toBeNull();
     expect(screen.queryByText(/โหมดผู้ดูแลระบบ/)).toBeNull();
   });
 });

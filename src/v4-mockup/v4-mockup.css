@@ -647,6 +647,7 @@
 }
 
 .v4-pill-btn {
+  min-width: 48px;
   min-height: 44px;
   padding: 0 0.68rem;
   border-radius: 999px;
@@ -657,6 +658,9 @@
   font-weight: 750;
   white-space: nowrap;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .v4-pill-btn.active {
@@ -686,6 +690,67 @@
   font-size: 0.75rem;
   color: #5c566e;
   margin-top: 0.15rem;
+}
+
+.v4-detail-desc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.18rem 0.5rem;
+  font-size: 0.76rem;
+  color: #68627a;
+}
+
+.v4-desc-chip {
+  line-height: 1.3;
+}
+
+.v4-history-card {
+  background: var(--v4-surface);
+  border: 1.5px solid var(--v4-border);
+  border-radius: 16px;
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  cursor: pointer;
+  min-height: 62px;
+  transition: border-color 0.14s, box-shadow 0.14s;
+}
+
+.v4-history-card:hover {
+  border-color: var(--v4-primary);
+  box-shadow: var(--v4-shadow-sm);
+}
+
+.v4-option-choice-card {
+  background: var(--v4-surface-soft);
+  border: 1.5px solid var(--v4-border);
+  border-radius: 14px;
+  padding: 0.7rem 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.v4-readonly-prices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.v4-readonly-price-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  border-radius: 8px;
+  background: #f0ecf7;
+  color: #4b4363;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
 }
 
 .v4-mobile-label {
