@@ -17,6 +17,8 @@ interface Props {
     uploadedImageDataUrl?: string | null,
     categoryId?: string,
   ) => void;
+  onDiscontinue?: () => void;
+  onRestore?: () => void;
 }
 
 export default function V4ProductEditModal({
@@ -28,7 +30,12 @@ export default function V4ProductEditModal({
   showLegacyFields,
   onClose,
   onSave,
+  onDiscontinue,
+  onRestore,
 }: Props) {
+  const isDiscontinued = Boolean(
+    product && !product.active && product.disabledSource === "menu",
+  );
   const fileRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(product?.name ?? "");
   const [emoji, setEmoji] = useState(product?.emoji ?? "🥣");
@@ -316,6 +323,15 @@ export default function V4ProductEditModal({
             </div>
           </section>
 
+          {showLegacyFields && product && (
+            <div className="v4-notice info">
+              <strong>Legacy / Tech Fields:</strong> ID ={" "}
+              <code>{product.id}</code> · optionMode ={" "}
+              <code>{product.optionMode}</code> · disabledSource ={" "}
+              <code>{product.disabledSource ?? "null"}</code>
+            </div>
+          )}
+
           <div
             className="v4-card"
             style={{
@@ -341,13 +357,54 @@ export default function V4ProductEditModal({
             </label>
           </div>
 
-          {showLegacyFields && product && (
-            <div className="v4-notice info">
-              <strong>Legacy / Tech Fields:</strong> ID ={" "}
-              <code>{product.id}</code> · optionMode ={" "}
-              <code>{product.optionMode}</code> · disabledSource ={" "}
-              <code>{product.disabledSource ?? "null"}</code>
-            </div>
+          {product && (
+            <section
+              className={
+                isDiscontinued ? "v4-modal-restore-card" : "v4-modal-danger-card"
+              }
+              aria-label={
+                isDiscontinued ? "เปิดขายเมนูนี้อีกครั้ง" : "ยกเลิกขายเมนูนี้"
+              }
+            >
+              <div style={{ flex: "1 1 220px", minWidth: 0 }}>
+                <strong
+                  style={{
+                    color: isDiscontinued ? "#1f6b3d" : "#a8223d",
+                    display: "block",
+                  }}
+                >
+                  {isDiscontinued ? "เปิดขายเมนูนี้อีกครั้ง" : "ยกเลิกขายเมนูนี้"}
+                </strong>
+                <small style={{ color: "#5e5670" }}>
+                  {isDiscontinued
+                    ? "นำเมนูกลับขึ้นเหนือเส้นคั่นในเมนูหลัก และแสดงใน POS, QR และเช็คของหมด"
+                    : "ซ่อนจาก POS, QR และเช็คของหมด โดยย้ายไปไว้ใต้เส้นคั่นในเมนูหลัก"}
+                </small>
+              </div>
+              {isDiscontinued ? (
+                <button
+                  type="button"
+                  className="v4-btn v4-btn-success"
+                  onClick={() => {
+                    onRestore?.();
+                    onClose();
+                  }}
+                >
+                  เปิดขายอีกครั้ง
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="v4-btn v4-btn-danger-solid"
+                  onClick={() => {
+                    onDiscontinue?.();
+                    onClose();
+                  }}
+                >
+                  ยกเลิก
+                </button>
+              )}
+            </section>
           )}
         </div>
         <div className="v4-modal-foot">
@@ -356,7 +413,7 @@ export default function V4ProductEditModal({
             className="v4-btn v4-btn-secondary"
             onClick={onClose}
           >
-            ยกเลิก
+            ปิด
           </button>
           <button
             type="button"

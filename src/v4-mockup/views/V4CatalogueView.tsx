@@ -186,17 +186,6 @@ export default function V4CatalogueView() {
               </small>
             )}
           </div>
-          <label className="v4-switch" title="เปิด/ปิดการขายจากเมนูหลัก">
-            <input
-              type="checkbox"
-              checked={product.active}
-              onChange={(e) =>
-                toggleProductActive(product.id, e.target.checked, "menu")
-              }
-              aria-label={`เปิดปิดการขาย ${product.name} จากเมนูหลัก`}
-            />
-            <span />
-          </label>
         </div>
         <div className="v4-cat-actions">
           <button
@@ -518,8 +507,8 @@ export default function V4CatalogueView() {
           </div>
 
           <section
-            className="v4-card"
-            style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}
+            className="v4-card v4-option-group-card"
+            style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}
           >
             <div>
               <h2 style={{ fontSize: "1.02rem", fontWeight: 900 }}>
@@ -607,7 +596,7 @@ export default function V4CatalogueView() {
             const archivedChoices = group.choices.filter((c) => !c.active);
             return (
               <section
-                className="v4-card"
+                className="v4-card v4-option-group-card"
                 key={group.id}
                 id={`v4-group-${group.id}`}
               >
@@ -618,7 +607,7 @@ export default function V4CatalogueView() {
                     alignItems: "flex-start",
                     flexWrap: "wrap",
                     gap: "0.5rem",
-                    marginBottom: "0.75rem",
+                    marginBottom: "0.55rem",
                   }}
                 >
                   <div>
@@ -681,26 +670,20 @@ export default function V4CatalogueView() {
                   </div>
                 </div>
 
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "0.55rem",
-                  }}
-                >
+                <div className="v4-option-choice-grid">
                   {activeChoices.map((choice) => (
                     <div key={choice.id} className="v4-option-choice-card">
-                      <div style={{ flex: "1 1 260px", minWidth: 0 }}>
+                      <div className="v4-option-choice-head">
                         <div
                           style={{
                             display: "flex",
                             alignItems: "center",
-                            gap: "0.4rem",
+                            gap: "0.35rem",
                             flexWrap: "wrap",
-                            marginBottom: "0.35rem",
+                            minWidth: 0,
                           }}
                         >
-                          <strong style={{ fontSize: "0.95rem" }}>
+                          <strong style={{ fontSize: "0.93rem" }}>
                             {choice.name}
                           </strong>
                           {choice.classification === "premium" && (
@@ -709,49 +692,49 @@ export default function V4CatalogueView() {
                             </span>
                           )}
                         </div>
-                        {/* Read-only 5-channel prices — edit strictly inside Modal */}
-                        <div
-                          className="v4-readonly-prices"
-                          aria-label={`ราคา ${choice.name} 5 ช่องทาง`}
-                        >
-                          {SURCHARGE_CHANNELS.map((c) => {
-                            const fee = getChoiceSurcharge(choice, c.key);
-                            return (
-                              <span
-                                key={c.key}
-                                className="v4-readonly-price-chip"
-                              >
-                                {c.label} +฿{fee}
-                              </span>
-                            );
-                          })}
+                        <div style={{ display: "flex", gap: "0.3rem", flexShrink: 0 }}>
+                          <button
+                            type="button"
+                            className="v4-btn v4-btn-secondary v4-btn-compact"
+                            aria-label={`แก้ไข ${choice.name}`}
+                            onClick={() =>
+                              setChoiceModalTarget({ group, choice })
+                            }
+                          >
+                            <Edit3 size={14} /> แก้ไข
+                          </button>
+                          <button
+                            type="button"
+                            className="v4-btn v4-btn-danger v4-btn-icon"
+                            aria-label={`เก็บถาวร ${choice.name}`}
+                            onClick={() =>
+                              toggleOptionChoiceActive(
+                                group.id,
+                                choice.id,
+                                false,
+                              )
+                            }
+                          >
+                            <Archive size={16} />
+                          </button>
                         </div>
                       </div>
-                      <div style={{ display: "flex", gap: "0.35rem", flexShrink: 0 }}>
-                        <button
-                          type="button"
-                          className="v4-btn v4-btn-secondary"
-                          aria-label={`แก้ไข ${choice.name}`}
-                          onClick={() =>
-                            setChoiceModalTarget({ group, choice })
-                          }
-                        >
-                          <Edit3 size={15} /> แก้ไข
-                        </button>
-                        <button
-                          type="button"
-                          className="v4-btn v4-btn-danger v4-btn-icon"
-                          aria-label={`เก็บถาวร ${choice.name}`}
-                          onClick={() =>
-                            toggleOptionChoiceActive(
-                              group.id,
-                              choice.id,
-                              false,
-                            )
-                          }
-                        >
-                          <Archive size={16} />
-                        </button>
+                      {/* Read-only 5-channel prices — edit strictly inside Modal */}
+                      <div
+                        className="v4-readonly-prices"
+                        aria-label={`ราคา ${choice.name} 5 ช่องทาง`}
+                      >
+                        {SURCHARGE_CHANNELS.map((c) => {
+                          const fee = getChoiceSurcharge(choice, c.key);
+                          return (
+                            <span
+                              key={c.key}
+                              className="v4-readonly-price-chip"
+                            >
+                              {c.label} +฿{fee}
+                            </span>
+                          );
+                        })}
                       </div>
                     </div>
                   ))}
@@ -1118,6 +1101,16 @@ export default function V4CatalogueView() {
               uploadedImageDataUrl: imgUrl,
               categoryId: catId,
             })
+          }
+          onDiscontinue={
+            editingProduct !== "new"
+              ? () => toggleProductActive(editingProduct.id, false, "menu")
+              : undefined
+          }
+          onRestore={
+            editingProduct !== "new"
+              ? () => toggleProductActive(editingProduct.id, true, "menu")
+              : undefined
           }
         />
       )}

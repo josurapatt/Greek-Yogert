@@ -37,7 +37,7 @@ function renderAt(path = "/v4-mockup") {
   );
 }
 
-describe("V4 UI Redesign Mockup (Iteration 5)", () => {
+describe("V4 UI Redesign Mockup (Iteration 6)", () => {
   it("seeds exact 21 Production V3 products, 2 option groups, and preserves Grab 159 / apple-ohlala 89", () => {
     const products = createInitialV4Products();
     const groups = createInitialV4OptionGroups();
@@ -179,16 +179,37 @@ describe("V4 UI Redesign Mockup (Iteration 5)", () => {
     ).toBeTruthy();
   });
 
-  it("renders short 'หมด' badge and hides menu-disabled products from เช็คของหมด while keeping divider in เมนูหลัก", () => {
+  it("moves discontinue action into Edit Product Modal, removes switches from เมนูหลัก, and keeps short 'หมด' badge in เช็คของหมด", () => {
     renderAt("/v4-mockup/catalogue");
 
-    // Disable Apple Ohlala from เมนูหลัก -> divider stays in เมนูหลัก
-    fireEvent.click(
-      screen.getByRole("checkbox", {
+    // Zero toggle switches on เมนูหลัก product cards
+    expect(document.querySelectorAll(".v4-cat-card .v4-switch").length).toBe(0);
+    expect(
+      screen.queryByRole("checkbox", {
         name: "เปิดปิดการขาย Apple Ohlala จากเมนูหลัก",
       }),
-    );
+    ).toBeNull();
+
+    // Open Edit modal for Apple Ohlala -> bottom ยกเลิกขายเมนูนี้ card below รองรับแยกท็อปปิ้ง
+    const appleCard = screen.getByRole("heading", { name: "Apple Ohlala" }).closest("article")!;
+    fireEvent.click(within(appleCard).getByRole("button", { name: /แก้ไขเมนู/ }));
+    const editDialog = screen.getByRole("dialog", { name: "แก้ไขเมนู" });
+    const sepToggle = within(editDialog).getByRole("checkbox", {
+      name: "รองรับแยกท็อปปิ้ง",
+    });
+    const discontinueSection = within(editDialog).getByRole("region", {
+      name: "ยกเลิกขายเมนูนี้",
+    });
+    expect(
+      sepToggle.compareDocumentPosition(discontinueSection) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // Click red rectangular ยกเลิก button -> moves below divider + shows Undo toast
+    fireEvent.click(within(discontinueSection).getByRole("button", { name: "ยกเลิก" }));
+    expect(screen.queryByRole("dialog", { name: "แก้ไขเมนู" })).toBeNull();
     expect(screen.getByText("ปิดการขายจากเมนูหลัก (1 รายการ)")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("เลิกทำ");
 
     // Switch to เช็คของหมด -> Apple Ohlala is completely hidden & no divider
     fireEvent.click(screen.getByRole("tab", { name: /เช็คของหมด/ }));
@@ -197,7 +218,23 @@ describe("V4 UI Redesign Mockup (Iteration 5)", () => {
       screen.queryByRole("checkbox", { name: "เช็คของหมด Apple Ohlala" }),
     ).toBeNull();
 
-    // Disable Biscoff Greek from เช็คของหมด -> shows short 'หมด' badge in-place
+    // Return to เมนูหลัก -> reopen Apple Ohlala -> click เปิดขายอีกครั้ง restores it
+    fireEvent.click(screen.getByRole("tab", { name: /เมนูหลัก/ }));
+    const discontinuedAppleCard = screen.getByRole("heading", { name: "Apple Ohlala" }).closest("article")!;
+    fireEvent.click(within(discontinuedAppleCard).getByRole("button", { name: /แก้ไขเมนู/ }));
+    const reopenDialog = screen.getByRole("dialog", { name: "แก้ไขเมนู" });
+    const restoreSection = within(reopenDialog).getByRole("region", {
+      name: "เปิดขายเมนูนี้อีกครั้ง",
+    });
+    fireEvent.click(within(restoreSection).getByRole("button", { name: "เปิดขายอีกครั้ง" }));
+    expect(screen.queryByText("ปิดการขายจากเมนูหลัก (1 รายการ)")).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("เลิกทำ");
+
+    // Switch to เช็คของหมด -> Apple Ohlala is back & Biscoff Greek still toggles to short 'หมด'
+    fireEvent.click(screen.getByRole("tab", { name: /เช็คของหมด/ }));
+    expect(
+      screen.getByRole("checkbox", { name: "เช็คของหมด Apple Ohlala" }),
+    ).toBeTruthy();
     const biscoffSwitch = screen.getByRole("checkbox", {
       name: "เช็คของหมด Biscoff Greek",
     });

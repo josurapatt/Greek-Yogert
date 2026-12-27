@@ -884,6 +884,10 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       nextActive: boolean,
       source: ProductDisabledSource,
     ) => {
+      const target = products.find((p) => p.id === productId);
+      const prevActive = target?.active ?? true;
+      const prevDisabledSource = target?.disabledSource ?? null;
+
       setProducts((prev) =>
         prev.map((p) =>
           p.id === productId
@@ -896,13 +900,27 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
         ),
       );
       pulseSync();
-      const target = products.find((p) => p.id === productId);
       showToast(
         nextActive
-          ? `เปิดขาย "${target?.name ?? productId}" แล้ว`
+          ? `เปิดขาย "${target?.name ?? productId}" อีกครั้งแล้ว`
           : source === "menu"
-            ? `ปิดขาย "${target?.name ?? productId}" (ย้ายไปกลุ่มปิดจากเมนูหลัก)`
-            : `แจ้งหมดชั่วคราว "${target?.name ?? productId}" (คงตำแหน่งเดิม)`,
+            ? `ยกเลิกขาย "${target?.name ?? productId}" (ย้ายไปกลุ่มปิดจากเมนูหลัก)`
+            : `แจ้งหมด "${target?.name ?? productId}" (คงตำแหน่งเดิม)`,
+        "เลิกทำ",
+        () => {
+          setProducts((prev) =>
+            prev.map((p) =>
+              p.id === productId
+                ? {
+                    ...p,
+                    active: prevActive,
+                    disabledSource: prevDisabledSource,
+                  }
+                : p,
+            ),
+          );
+          pulseSync();
+        },
       );
     },
     [products, pulseSync, showToast],

@@ -137,3 +137,29 @@ Persistent autonomous iteration memory for `feat/v4-ui-redesign-mockup`. Read be
   - Inline editable 5-channel surcharge inputs directly on `ตัวเลือก / ท็อปปิ้ง` cards — causes accidental taps on iPad; display read-only chips and edit strictly inside the modal.
   - Using `completed.length` (current date-range count) as the parenthetical label on the `ทั้งหมด` range pill — misleads staff into thinking total history equals today's count.
 - **Next Cycle Improvement Plan:** Ready for Owner UAT Re-Review on Draft PR #39 (`greek-yogert-customer-uat-2026` Hosting-only preview).
+
+---
+
+## Iteration 6 — Owner Real-iPad UAT Refinements (2 Focused UX/Layout Upgrades) (2026-12-27)
+- **What was built / changed:**
+  1. **Main Menu (`เมนูหลัก`) Switch Removed → Discontinue / Restore Action Moved to Bottom of Edit Product Modal (`V4CatalogueView.tsx`, `V4ProductEditModal.tsx`, `mockStore.tsx`, `v4-mockup.css`):**
+     - Completely removed the toggle switch from every product card in `เมนูหลัก` so Staff can never confuse permanent discontinuation with temporary out-of-stock switches in `เช็คของหมด`.
+     - Added a clearly bordered bottom card directly below `รองรับ "แยกท็อปปิ้ง"` inside `V4ProductEditModal` (for existing products only, moving legacy/tech fields notice above `รองรับ "แยกท็อปปิ้ง"`):
+       - **Active or temporarily sold-out product:** Title **`ยกเลิกขายเมนูนี้`** + 1-line helper explaining it will be hidden from POS, QR, and `เช็คของหมด`, and moved below the discontinued divider in `เมนูหลัก` + rectangular solid-red button **`ยกเลิก`** (`.v4-btn-danger-solid`, `>= 44px`).
+       - **Discontinued product (`disabledSource === "menu"`):** Title **`เปิดขายเมนูนี้อีกครั้ง`** + 1-line helper + rectangular green button **`เปิดขายอีกครั้ง`** (`.v4-btn-success`).
+     - Renamed the modal footer cancel button from `ยกเลิก` to **`ปิด`** to prevent duplicate `ยกเลิก` buttons.
+     - Added 5-second **Undo Toast (`เลิกทำ`)** support to `toggleProductActive` restoring exact previous `{ active, disabledSource }` state.
+  2. **Compact, Well-Proportioned Topping Sub-Cards (`V4CatalogueView.tsx`, `v4-mockup.css`):**
+     - Tightened outer packaging pricing & Option Group cards (`.v4-option-group-card`, `0.75rem 0.85rem` padding, `0.55rem` header spacing).
+     - Replaced single-column full-width choice rows with responsive `.v4-option-choice-grid` (`repeat(auto-fill, minmax(min(100%, 375px), 1fr))`, yielding 2 compact columns on iPad landscape `1024×768` / `1180×820`, 3 columns on desktop `1440×900`, and 1 clean column on mobile `390×844`).
+     - Restructured each `.v4-option-choice-card` into a compact header row (name + optional `พรีเมียม` badge left, `>= 44px` `แก้ไข` + archive icon right) above a tight read-only 5-channel micro-chip strip (`หน้าร้าน`, `QR`, `Openchat`, `LINE MAN`, `Grab` — `font-size: 0.69rem`, `padding: 0.13rem 0.36rem`, `gap: 0.2rem`).
+- **Self-Audit Findings (Real Counter & iPad Perspective):**
+  - Playwright audited **47 route/viewport/modal scans** (`1024×768`, `1180×820`, `390×844`, `1440×900`), adding `.v4-option-choice-card` to clipping detection plus dedicated captures for `product-edit-modal-bottom-1024x768.png`, `catalogue-options-390x844.png`, and `catalogue-options-1440x900.png`: **`0` errors, `0` horizontal overflow, `0` `<44px` tap targets, `0` clipped cards** (`audit-report.json`).
+  - Visually confirmed `เมนูหลัก` has zero switches, `V4ProductEditModal` bottom shows crisp red `ยกเลิก` directly under `รองรับ "แยกท็อปปิ้ง"`, and `ตัวเลือก / ท็อปปิ้ง` fits all 5 read-only channel chips on **1 clean row** inside 2-column iPad landscape cards (`1024×768`) and a clean 3+2 micro-strip on mobile (`390×844`).
+  - Note: On `1440×900` 3-column desktop cards, the 5th chip (`Grab +฿0`) wraps neatly onto line 2 without shrinking below readable `0.69rem` counter size (zero clipping/overflow).
+  - Note: On mobile `390×844`, the `ตัวเลือก` tab test selector in `audit-v4.mjs` uses `getByRole("tab").nth(2)` because `.v4-mobile-label` uses `aria-hidden="true"` to keep desktop accessible names concise.
+- **Rejected / Already-Tried Ideas (Do Not Repeat):**
+  - Keeping toggle switches on `เมนูหลัก` product cards — blurs the line between permanent menu discontinuation and daily temporary sold-out toggles in `เช็คของหมด`.
+  - Leaving duplicate `ยกเลิก` button in `V4ProductEditModal` footer beside the red `ยกเลิก` discontinue button — creates dangerous visual and tap-target ambiguity; keep footer button labeled `ปิด`.
+  - Full-width single-column topping choice cards after switching prices to read-only — creates excessive empty horizontal space on iPad landscape and desktop.
+- **Next Cycle Improvement Plan:** Ready for Owner UAT Re-Review on Draft PR #39 (`greek-yogert-customer-uat-2026` Hosting-only preview).
