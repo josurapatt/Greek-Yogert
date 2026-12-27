@@ -27,25 +27,165 @@ import type {
 } from "../types";
 import { resolveChoicePromotion } from "../utils/discountPricing";
 
+export const V4_SCOPED_CHOICE_SEP = "::";
+
 const compareDisplayOrder = <T extends { displayOrder: number; id: string }>(
   left: T,
   right: T,
 ) => left.displayOrder - right.displayOrder || left.id.localeCompare(right.id);
 
+export function encodeScopedChoiceId(
+  groupId: string,
+  choiceId: string,
+): string {
+  return `${groupId}${V4_SCOPED_CHOICE_SEP}${choiceId}`;
+}
+
+export function decodeScopedChoiceId(id: string): {
+  groupId: string | null;
+  choiceId: string;
+} {
+  const idx = id.indexOf(V4_SCOPED_CHOICE_SEP);
+  if (idx < 0) return { groupId: null, choiceId: id };
+  return {
+    groupId: id.slice(0, idx),
+    choiceId: id.slice(idx + V4_SCOPED_CHOICE_SEP.length),
+  };
+}
+
+export function decodeCanonicalChoiceId(id: string): string {
+  return decodeScopedChoiceId(id).choiceId;
+}
+
+/**
+ * Returns the set of canonical choice IDs shared across 2+ active Option Groups.
+ * Non-shared choices keep their exact canonical IDs so V3 compatibility and
+ * seeded order snapshots remain untouched.
+ */
+export function getSharedChoiceIds(optionGroups: OptionGroup[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const group of optionGroups) {
+    if (!group.active) continue;
+    const seenInGroup = new Set<string>();
+    for (const choice of group.choices) {
+      if (seenInGroup.has(choice.id)) continue;
+      seenInGroup.add(choice.id);
+      counts.set(choice.id, (counts.get(choice.id) ?? 0) + 1);
+    }
+  }
+  const shared = new Set<string>();
+  for (const [id, count] of counts.entries()) {
+    if (count > 1) shared.add(id);
+  }
+  return shared;
+}
+
+/**
+ * Formats the selection ID written into CartItem.selectedOptionIds for a given
+ * (groupId, canonicalChoiceId). Shared choices are scoped as `${groupId}::${id}`
+ * so V3's globally-unique choice ID validator handles many-to-many groups safely.
+ */
+export function toEngineChoiceId(
+  groupId: string,
+  canonicalChoiceId: string,
+  sharedIds: Set<string>,
+): string {
+  return sharedIds.has(canonicalChoiceId)
+    ? encodeScopedChoiceId(groupId, canonicalChoiceId)
+    : canonicalChoiceId;
+}
+
+/**
+ * Builds an engine-safe view of `optionGroups` and `promotions` where any
+ * canonical choice shared across multiple active groups is assigned a unique
+ * scoped ID (`${groupId}::${choiceId}`) while preserving its canonical
+ * `availabilityId` and per-choice promotion override.
+ */
+export function buildEngineOptionContext(
+  optionGroups: OptionGroup[],
+  promotions?: PromotionsSettings,
+): {
+  sharedIds: Set<string>;
+  engineOptionGroups: OptionGroup[];
+  enginePromotions?: PromotionsSettings;
+} {
+  const sharedIds = getSharedChoiceIds(optionGroups);
+  if (sharedIds.size === 0) {
+    return {
+      sharedIds,
+      engineOptionGroups: optionGroups,
+      enginePromotions: promotions,
+    };
+  }
+
+  const engineChoicePromotions = promotions
+    ? { ...promotions.choicePromotions }
+    : undefined;
+
+  const engineOptionGroups: OptionGroup[] = optionGroups.map((group) => ({
+    ...group,
+    choices: group.choices.map((choice) => {
+      if (!sharedIds.has(choice.id)) return choice;
+      const scopedId = encodeScopedChoiceId(group.id, choice.id);
+      if (
+        engineChoicePromotions &&
+        promotions?.choicePromotions[choice.id] !== undefined
+      ) {
+        engineChoicePromotions[scopedId] =
+          promotions.choicePromotions[choice.id];
+      }
+      return {
+        ...choice,
+        id: scopedId,
+        availabilityId: choice.availabilityId ?? choice.id,
+      };
+    }),
+  }));
+
+  const enginePromotions =
+    promotions && engineChoicePromotions
+      ? { ...promotions, choicePromotions: engineChoicePromotions }
+      : promotions;
+
+  return { sharedIds, engineOptionGroups, enginePromotions };
+}
+
+/**
+ * Normalizes a list of selected IDs (raw or scoped) to match the exact IDs
+ * inside `engineOptionGroups` for a product's bound groups.
+ */
+function mapSelectionIdsForEngine(
+  selectedIds: string[],
+  effectiveGroups: EffectiveOptionGroup[],
+  sharedIds: Set<string>,
+): string[] {
+  if (sharedIds.size === 0) return selectedIds;
+  const groupChoiceLookup = new Map<string, Set<string>>();
+  for (const g of effectiveGroups) {
+    groupChoiceLookup.set(
+      g.id,
+      new Set(g.choices.map((c) => decodeCanonicalChoiceId(c.id))),
+    );
+  }
+  return selectedIds.map((rawId) => {
+    const { groupId, choiceId } = decodeScopedChoiceId(rawId);
+    if (groupId) {
+      return sharedIds.has(choiceId)
+        ? encodeScopedChoiceId(groupId, choiceId)
+        : choiceId;
+    }
+    if (!sharedIds.has(choiceId)) return choiceId;
+    const owner = effectiveGroups.find((g) =>
+      groupChoiceLookup.get(g.id)?.has(choiceId),
+    );
+    return owner ? encodeScopedChoiceId(owner.id, choiceId) : choiceId;
+  });
+}
+
 /**
  * Resolves all active Option Groups bound to a product using live `optionGroups`
- * state from `mockStore`.
- *
- * - Explicit `optionGroupAssignments`:
- *   - Empty or omitted `choiceIds` means "bind whole group" (automatically
- *     includes newly added active choices).
- *   - Non-empty `choiceIds` includes matching active choices plus any brand-new
- *     choice (`!everUsed`) so newly added sub-items are immediately selectable.
- * - Legacy products (`optionGroupAssignments === undefined`):
- *   - `optionMode === "none"` -> `[]`
- *   - `optionMode === "granola"` -> live `granola-flavour` group matching
- *     `product.granolaOptions` (by id or name) plus `!everUsed` choices
- *   - `optionMode === "toppings"` -> ALL active choices in live `toppings` group
+ * state from `mockStore`. Preserves each group's exact member choice order and
+ * group `displayOrder`.
  */
 export function resolveV4ProductOptionGroups(
   product: Product,
@@ -176,17 +316,26 @@ export function resolveV4ProductOptionGroups(
 }
 
 /**
- * Produces a shallow hydrated clone of `product` whose assignments and
- * `channelRules.allowedExtraToppingIds` stay strictly synchronized with live
- * `optionGroups`, ensuring newly added toppings and extra choices work across
- * all channels without triggering stale V3 "granola/biscoff only" errors.
+ * Produces a shallow hydrated clone of `product` synchronized with the
+ * engine-safe `engineOptionGroups` (so many-to-many shared choices and newly
+ * added toppings work seamlessly across all channels without stale V3 blocks).
  */
 export function hydrateV4ProductForOptionEngine(
   product: Product,
   optionGroups: OptionGroup[],
-): Product {
-  const effectiveGroups = resolveV4ProductOptionGroups(product, optionGroups);
-  const toppingGroup = optionGroups.find(
+): {
+  hydrated: Product;
+  effectiveGroups: EffectiveOptionGroup[];
+  engineOptionGroups: OptionGroup[];
+  sharedIds: Set<string>;
+} {
+  const { sharedIds, engineOptionGroups } =
+    buildEngineOptionContext(optionGroups);
+  const effectiveGroups = resolveV4ProductOptionGroups(
+    product,
+    engineOptionGroups,
+  );
+  const toppingGroup = engineOptionGroups.find(
     (g) => g.id === toppingsOptionGroupId && g.active,
   );
   const activeToppingChoices = toppingGroup
@@ -195,7 +344,9 @@ export function hydrateV4ProductForOptionEngine(
   const allActiveToppingIds = Array.from(
     new Set([
       ...activeToppingChoices.map((c) => c.id),
-      ...product.availableToppingIds,
+      ...product.availableToppingIds.map((id) =>
+        toEngineChoiceId(toppingsOptionGroupId, id, sharedIds),
+      ),
     ]),
   );
   const allActivePremiumToppingIds = Array.from(
@@ -203,7 +354,9 @@ export function hydrateV4ProductForOptionEngine(
       ...activeToppingChoices
         .filter((c) => c.classification === "premium")
         .map((c) => c.id),
-      ...(product.premiumToppingIds ?? []),
+      ...(product.premiumToppingIds ?? []).map((id) =>
+        toEngineChoiceId(toppingsOptionGroupId, id, sharedIds),
+      ),
     ]),
   );
 
@@ -219,7 +372,7 @@ export function hydrateV4ProductForOptionEngine(
   const existingStorefront = product.channelRules?.storefront;
   const existingPlatform = product.channelRules?.platform;
 
-  return {
+  const hydrated: Product = {
     ...product,
     optionGroupAssignments: hydratedAssignments,
     availableToppingIds: allActiveToppingIds,
@@ -248,18 +401,28 @@ export function hydrateV4ProductForOptionEngine(
       },
     },
   };
+
+  return { hydrated, effectiveGroups, engineOptionGroups, sharedIds };
 }
 
 /**
- * Formats selected option IDs into human-readable Thai labels for Cart, Queue,
- * Order Detail, and Customer QR using live `optionGroups`.
+ * Formats selected option IDs (raw or scoped) into human-readable Thai labels
+ * for Cart, Queue, Order Detail, and Customer QR using live `optionGroups`.
  */
 export function v4FormatOptionLabels(
   product: Product,
   selectedIds: string[],
   optionGroups: OptionGroup[],
 ): string[] {
-  const effectiveGroups = resolveV4ProductOptionGroups(product, optionGroups);
+  const { effectiveGroups, sharedIds } = hydrateV4ProductForOptionEngine(
+    product,
+    optionGroups,
+  );
+  const mappedIds = mapSelectionIdsForEngine(
+    selectedIds,
+    effectiveGroups,
+    sharedIds,
+  );
   const byChoiceId = new Map<
     string,
     { group: EffectiveOptionGroup; choice: OptionChoice }
@@ -269,9 +432,9 @@ export function v4FormatOptionLabels(
       byChoiceId.set(choice.id, { group, choice });
     }
   }
-  return selectedIds.map((id) => {
+  return mappedIds.map((id) => {
     const entry = byChoiceId.get(id);
-    if (!entry) return id;
+    if (!entry) return decodeCanonicalChoiceId(id);
     if (entry.group.id === toppingsOptionGroupId) return entry.choice.name;
     if (entry.group.id === granolaFlavourOptionGroupId)
       return formatGranolaOptionLabel(entry.choice.name);
@@ -287,10 +450,10 @@ export function v4FormatOptionLabels(
  */
 function computeLegacyToppingCustomSurcharges(
   effectiveGroups: EffectiveOptionGroup[],
-  selectedIds: string[],
+  engineSelectedIds: string[],
   channel: OrderChannel,
   choiceSurchargeChannel: ChoiceSurchargeChannel,
-  promotions?: PromotionsSettings,
+  enginePromotions?: PromotionsSettings,
   now: Date | string | number = new Date(),
 ): { originalExtra: number; discountedExtra: number } {
   let originalExtra = 0;
@@ -298,7 +461,7 @@ function computeLegacyToppingCustomSurcharges(
   for (const group of effectiveGroups) {
     if (group.pricingMode !== "legacy-topping") continue;
     const byId = new Map(group.choices.map((c) => [c.id, c]));
-    for (const id of selectedIds) {
+    for (const id of engineSelectedIds) {
       const choice = byId.get(id);
       if (!choice) continue;
       const surcharge = getChoiceSurcharge(choice, choiceSurchargeChannel);
@@ -308,7 +471,7 @@ function computeLegacyToppingCustomSurcharges(
         choice.id,
         surcharge,
         channel,
-        promotions,
+        enginePromotions,
         now,
       );
       discountedExtra += resolved.finalPrice;
@@ -327,24 +490,33 @@ export function v4CalculateDiscountedPriceBreakdown(
   promotions?: PromotionsSettings,
   now: Date | string | number = new Date(),
 ): DiscountedPriceBreakdownResult {
-  const hydrated = hydrateV4ProductForOptionEngine(product, optionGroups);
-  const effectiveGroups = resolveV4ProductOptionGroups(product, optionGroups);
+  const { hydrated, effectiveGroups, engineOptionGroups, sharedIds } =
+    hydrateV4ProductForOptionEngine(product, optionGroups);
+  const { enginePromotions } = buildEngineOptionContext(
+    optionGroups,
+    promotions,
+  );
+  const mappedIds = mapSelectionIdsForEngine(
+    selectedIds,
+    effectiveGroups,
+    sharedIds,
+  );
   const baseResult = calculateDiscountedPriceBreakdown(
     hydrated,
-    selectedIds,
+    mappedIds,
     available,
     channel,
-    optionGroups,
+    engineOptionGroups,
     choiceSurchargeChannel,
-    promotions,
+    enginePromotions,
     now,
   );
   const custom = computeLegacyToppingCustomSurcharges(
     effectiveGroups,
-    selectedIds,
+    mappedIds,
     channel,
     choiceSurchargeChannel,
-    promotions,
+    enginePromotions,
     now,
   );
   if (custom.originalExtra === 0 && custom.discountedExtra === 0) {
@@ -380,10 +552,16 @@ export function v4ValidateSelection(
   availability: ToppingAvailability,
   optionGroups: OptionGroup[],
 ): string | null {
-  const effectiveGroups = resolveV4ProductOptionGroups(product, optionGroups);
+  const { hydrated, effectiveGroups, engineOptionGroups, sharedIds } =
+    hydrateV4ProductForOptionEngine(product, optionGroups);
+  const mappedIds = mapSelectionIdsForEngine(
+    selectedIds,
+    effectiveGroups,
+    sharedIds,
+  );
   for (const group of effectiveGroups) {
     const idsInGroup = new Set(group.choices.map((c) => c.id));
-    const count = selectedIds.filter((id) => idsInGroup.has(id)).length;
+    const count = mappedIds.filter((id) => idsInGroup.has(id)).length;
     if (count < group.minSelections) {
       return `กรุณาเลือก "${group.displayName}" อย่างน้อย ${group.minSelections} รายการ`;
     }
@@ -391,13 +569,12 @@ export function v4ValidateSelection(
       return `เลือก "${group.displayName}" ได้ไม่เกิน ${group.maxSelections} รายการ`;
     }
   }
-  const hydrated = hydrateV4ProductForOptionEngine(product, optionGroups);
   return validateSelection(
     hydrated,
-    selectedIds,
+    mappedIds,
     channel,
     availability,
-    optionGroups,
+    engineOptionGroups,
   );
 }
 
@@ -413,52 +590,69 @@ export function v4PriceCartItem(
   now: Date | string | number = new Date(),
   packagingPricing?: SeparatedPackagingPricing,
 ): CartItem {
-  const hydrated = hydrateV4ProductForOptionEngine(product, optionGroups);
+  const { hydrated, effectiveGroups, engineOptionGroups, sharedIds } =
+    hydrateV4ProductForOptionEngine(product, optionGroups);
+  const { enginePromotions } = buildEngineOptionContext(
+    optionGroups,
+    promotions,
+  );
+  const mappedIds = mapSelectionIdsForEngine(
+    item.selectedOptionIds,
+    effectiveGroups,
+    sharedIds,
+  );
   const priced = priceCartItem(
-    item,
+    { ...item, selectedOptionIds: mappedIds },
     hydrated,
     channel,
     available,
     availability,
-    optionGroups,
+    engineOptionGroups,
     choiceSurchargeChannel,
-    promotions,
+    enginePromotions,
     now,
     packagingPricing,
   );
-  const effectiveGroups = resolveV4ProductOptionGroups(product, optionGroups);
   const custom = computeLegacyToppingCustomSurcharges(
     effectiveGroups,
-    item.selectedOptionIds,
+    mappedIds,
     channel,
     choiceSurchargeChannel,
-    promotions,
+    enginePromotions,
     now,
   );
-  if (custom.originalExtra === 0 && custom.discountedExtra === 0) {
-    return priced;
-  }
-  const nextUnit = priced.unitPrice + custom.discountedExtra;
-  const nextOrigUnit = (priced.originalUnitPrice ?? priced.unitPrice) + custom.originalExtra;
-  return {
+  const labels = v4FormatOptionLabels(product, item.selectedOptionIds, optionGroups);
+  const baseWithLabels: CartItem = {
     ...priced,
+    selectedOptions: labels,
+    selectedOptionIds: item.selectedOptionIds,
+  };
+  if (custom.originalExtra === 0 && custom.discountedExtra === 0) {
+    return baseWithLabels;
+  }
+  const nextUnit = baseWithLabels.unitPrice + custom.discountedExtra;
+  const nextOrigUnit =
+    (baseWithLabels.originalUnitPrice ?? baseWithLabels.unitPrice) +
+    custom.originalExtra;
+  return {
+    ...baseWithLabels,
     unitPrice: nextUnit,
     finalUnitPrice: nextUnit,
     originalUnitPrice: nextOrigUnit,
     discountAmount: nextOrigUnit - nextUnit,
     toppingDiscountAmount:
-      (priced.toppingDiscountAmount ?? 0) +
+      (baseWithLabels.toppingDiscountAmount ?? 0) +
       (custom.originalExtra - custom.discountedExtra),
-    lineTotal: nextUnit * priced.quantity,
-    ...(priced.priceBreakdown
+    lineTotal: nextUnit * baseWithLabels.quantity,
+    ...(baseWithLabels.priceBreakdown
       ? {
           priceBreakdown: {
-            ...priced.priceBreakdown,
+            ...baseWithLabels.priceBreakdown,
             extraToppingCharges:
-              priced.priceBreakdown.extraToppingCharges +
+              baseWithLabels.priceBreakdown.extraToppingCharges +
               custom.discountedExtra,
             unitPrice:
-              priced.priceBreakdown.unitPrice + custom.discountedExtra,
+              baseWithLabels.priceBreakdown.unitPrice + custom.discountedExtra,
           },
         }
       : {}),

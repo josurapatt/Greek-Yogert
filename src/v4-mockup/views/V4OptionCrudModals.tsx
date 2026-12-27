@@ -2,6 +2,7 @@ import {
   ArrowDown,
   ArrowUp,
   Plus,
+  Search,
   Trash2,
   X,
 } from "lucide-react";
@@ -227,7 +228,7 @@ export function V4OptionGroupModal({
 }
 
 interface ChoiceModalProps {
-  groupName: string;
+  groupName?: string;
   choice: OptionChoice | null;
   nextOrder: number;
   onClose: () => void;
@@ -280,7 +281,13 @@ export function V4OptionChoiceModal({
       className="v4-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label={choice ? `แก้ไขตัวเลือก ${choice.name}` : `เพิ่มตัวเลือกใน ${groupName}`}
+      aria-label={
+        choice
+          ? `แก้ไขตัวเลือก ${choice.name}`
+          : groupName
+            ? `เพิ่มตัวเลือกใน ${groupName}`
+            : "เพิ่มตัวเลือก / ท็อปปิ้งใหม่"
+      }
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -288,9 +295,13 @@ export function V4OptionChoiceModal({
       <div className="v4-modal">
         <div className="v4-modal-head">
           <div>
-            <p className="v4-eyebrow">{groupName}</p>
+            <p className="v4-eyebrow">
+              {groupName ?? "คลังตัวเลือก / ท็อปปิ้ง"}
+            </p>
             <h2 style={{ fontSize: "1.1rem", fontWeight: 900 }}>
-              {choice ? `แก้ไข: ${choice.name}` : "เพิ่มรายการย่อย / ท็อปปิ้งใหม่"}
+              {choice
+                ? `แก้ไข: ${choice.name}`
+                : "เพิ่มตัวเลือก / ท็อปปิ้งใหม่"}
             </h2>
           </div>
           <button
@@ -392,6 +403,203 @@ export function V4OptionChoiceModal({
             onClick={handleSave}
           >
             บันทึกรายการย่อย
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface MemberPickerModalProps {
+  group: OptionGroup;
+  choiceLibrary: OptionChoice[];
+  initialMemberIds: string[];
+  membershipLookup: Record<string, string[]>;
+  onClose: () => void;
+  onSave: (memberChoiceIds: string[]) => void;
+}
+
+export function V4GroupMemberPickerModal({
+  group,
+  choiceLibrary,
+  initialMemberIds,
+  membershipLookup,
+  onClose,
+  onSave,
+}: MemberPickerModalProps) {
+  const [selectedIds, setSelectedIds] = useState<string[]>(() => [
+    ...initialMemberIds,
+  ]);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<"all" | "floating">("all");
+
+  const activeLibrary = choiceLibrary
+    .filter((c) => c.active)
+    .sort((a, b) => a.displayOrder - b.displayOrder);
+
+  const visibleItems = activeLibrary.filter((item) => {
+    const q = search.trim().toLowerCase();
+    if (q && !item.name.toLowerCase().includes(q)) return false;
+    if (filter === "floating") {
+      return (membershipLookup[item.id] ?? []).length === 0;
+    }
+    return true;
+  });
+
+  const toggleMember = (choiceId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(choiceId)
+        ? prev.filter((id) => id !== choiceId)
+        : [...prev, choiceId],
+    );
+  };
+
+  const handleSave = () => {
+    // Preserve existing relative order for retained items, append newly selected items in library order
+    const selectedSet = new Set(selectedIds);
+    const retained = initialMemberIds.filter((id) => selectedSet.has(id));
+    const retainedSet = new Set(retained);
+    const added = activeLibrary
+      .map((c) => c.id)
+      .filter((id) => selectedSet.has(id) && !retainedSet.has(id));
+    onSave([...retained, ...added]);
+    onClose();
+  };
+
+  return (
+    <div
+      className="v4-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`เลือกสมาชิกเข้ากลุ่ม ${group.displayName}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="v4-modal">
+        <div className="v4-modal-head">
+          <div>
+            <p className="v4-eyebrow">Many-to-Many Member Picker</p>
+            <h2 style={{ fontSize: "1.1rem", fontWeight: 900 }}>
+              เลือกสมาชิกเข้ากลุ่ม: {group.displayName} ({selectedIds.length})
+            </h2>
+          </div>
+          <button
+            type="button"
+            className="v4-btn v4-btn-ghost v4-btn-icon"
+            aria-label="ปิดหน้าต่าง"
+            onClick={onClose}
+          >
+            <X />
+          </button>
+        </div>
+
+        <div className="v4-modal-body">
+          <div
+            style={{
+              display: "flex",
+              gap: "0.5rem",
+              flexWrap: "wrap",
+              alignItems: "center",
+            }}
+          >
+            <div className="v4-pos-search" style={{ flex: "1 1 200px" }}>
+              <Search aria-hidden="true" />
+              <input
+                type="text"
+                placeholder="ค้นหาตัวเลือกในคลัง…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label="ค้นหาตัวเลือกในคลัง"
+              />
+            </div>
+            <div style={{ display: "flex", gap: "0.35rem" }}>
+              <button
+                type="button"
+                className={`v4-pill-btn ${filter === "all" ? "active" : ""}`}
+                onClick={() => setFilter("all")}
+              >
+                ทั้งหมด ({activeLibrary.length})
+              </button>
+              <button
+                type="button"
+                className={`v4-pill-btn ${filter === "floating" ? "active" : ""}`}
+                onClick={() => setFilter("floating")}
+              >
+                ยังไม่ผูกกลุ่ม
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+            {visibleItems.map((item) => {
+              const checked = selectedIds.includes(item.id);
+              const groupNames = membershipLookup[item.id] ?? [];
+              return (
+                <label
+                  key={item.id}
+                  className={`v4-member-picker-row ${checked ? "checked" : ""}`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleMember(item.id)}
+                    aria-label={`เลือก ${item.name}`}
+                  />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.35rem",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <strong style={{ fontSize: "0.93rem" }}>{item.name}</strong>
+                      {item.classification === "premium" && (
+                        <span className="v4-badge v4-badge-amber">พรีเมียม</span>
+                      )}
+                    </div>
+                    <div className="v4-membership-tags" style={{ marginTop: 3 }}>
+                      {groupNames.length > 0 ? (
+                        groupNames.map((gName) => (
+                          <span key={gName} className="v4-membership-pill">
+                            {gName}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="v4-membership-pill floating">
+                          ยังไม่ผูกกลุ่ม
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </label>
+              );
+            })}
+            {visibleItems.length === 0 && (
+              <p style={{ color: "#68627a", textAlign: "center", padding: "1rem" }}>
+                ไม่พบตัวเลือกที่ตรงกับเงื่อนไข
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="v4-modal-foot">
+          <button
+            type="button"
+            className="v4-btn v4-btn-secondary"
+            onClick={onClose}
+          >
+            ปิด
+          </button>
+          <button
+            type="button"
+            className="v4-btn v4-btn-primary"
+            style={{ flex: "1 1 200px" }}
+            onClick={handleSave}
+          >
+            บันทึกสมาชิกในกลุ่ม ({selectedIds.length})
           </button>
         </div>
       </div>

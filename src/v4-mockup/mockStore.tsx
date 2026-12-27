@@ -37,15 +37,19 @@ import {
 import {
   createInitialV4Availability,
   createInitialV4Categories,
+  createInitialV4ChoiceLibrary,
   createInitialV4CustomerRequests,
-  createInitialV4OptionGroups,
+  createInitialV4OptionGroupConfigs,
   createInitialV4Orders,
   createInitialV4PackagingPricing,
   createInitialV4ProductCategoryMap,
   createInitialV4Products,
   createInitialV4Promotions,
+  materializeV4OptionGroups,
   v4DefaultToppings,
   type V4CategoryItem,
+  type V4ChoiceLibraryItem,
+  type V4OptionGroupConfig,
 } from "./mockData";
 
 function playChime() {
@@ -80,8 +84,15 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
   const [productCategoryMap, setProductCategoryMap] = useState<
     Record<string, string>
   >(createInitialV4ProductCategoryMap);
-  const [optionGroups, setOptionGroups] = useState<OptionGroup[]>(
-    createInitialV4OptionGroups,
+  const [choiceLibrary, setChoiceLibrary] = useState<V4ChoiceLibraryItem[]>(
+    createInitialV4ChoiceLibrary,
+  );
+  const [optionGroupConfigs, setOptionGroupConfigs] = useState<
+    V4OptionGroupConfig[]
+  >(createInitialV4OptionGroupConfigs);
+  const optionGroups = useMemo<OptionGroup[]>(
+    () => materializeV4OptionGroups(optionGroupConfigs, choiceLibrary),
+    [optionGroupConfigs, choiceLibrary],
   );
   const [toppingAvailability, setToppingAvailabilityState] =
     useState<ToppingAvailability>(createInitialV4Availability);
@@ -938,7 +949,16 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
 
   const addOptionGroup = useCallback(
     (group: OptionGroup) => {
-      setOptionGroups((prev) => [...prev, group]);
+      const { choices, ...rest } = group;
+      const memberChoiceIds = choices.map((c) => c.id);
+      if (choices.length > 0) {
+        setChoiceLibrary((prev) => {
+          const existing = new Set(prev.map((c) => c.id));
+          const additions = choices.filter((c) => !existing.has(c.id));
+          return additions.length ? [...prev, ...additions] : prev;
+        });
+      }
+      setOptionGroupConfigs((prev) => [...prev, { ...rest, memberChoiceIds }]);
       pulseSync();
       showToast(`เพิ่มกลุ่มตัวเลือก "${group.displayName}" แล้ว`);
     },
@@ -947,8 +967,14 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
 
   const updateOptionGroup = useCallback(
     (group: OptionGroup) => {
-      setOptionGroups((prev) =>
-        prev.map((g) => (g.id === group.id ? group : g)),
+      const { choices: _choices, ...rest } = group;
+      void _choices;
+      setOptionGroupConfigs((prev) =>
+        prev.map((g) =>
+          g.id === group.id
+            ? { ...rest, memberChoiceIds: g.memberChoiceIds }
+            : g,
+        ),
       );
       pulseSync();
       showToast(`บันทึกกลุ่มตัวเลือก "${group.displayName}" แล้ว`);
@@ -958,7 +984,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
 
   const toggleOptionGroupActive = useCallback(
     (groupId: string, active: boolean) => {
-      setOptionGroups((prev) =>
+      setOptionGroupConfigs((prev) =>
         prev.map((g) => (g.id === groupId ? { ...g, active } : g)),
       );
       pulseSync();
@@ -967,35 +993,30 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
     [pulseSync, showToast],
   );
 
-  const addOptionChoice = useCallback(
-    (groupId: string, choice: OptionChoice) => {
+  const createLibraryChoice = useCallback(
+    (choice: OptionChoice) => {
       const availId = choice.availabilityId ?? choice.id;
-      setOptionGroups((prev) =>
-        prev.map((group) =>
-          group.id === groupId
-            ? { ...group, choices: [...group.choices, choice] }
-            : group,
-        ),
-      );
+      setChoiceLibrary((prev) => [
+        ...prev,
+        {
+          ...choice,
+          displayOrder: prev.length,
+        },
+      ]);
       setToppingAvailabilityState((prev) => ({ ...prev, [availId]: true }));
       pulseSync();
-      showToast(`เพิ่มตัวเลือก "${choice.name}" แล้ว`);
+      showToast(`เพิ่ม "${choice.name}" ลงคลังตัวเลือกแล้ว`);
     },
     [pulseSync, showToast],
   );
 
-  const updateOptionChoice = useCallback(
-    (groupId: string, choice: OptionChoice) => {
-      setOptionGroups((prev) =>
-        prev.map((group) =>
-          group.id === groupId
-            ? {
-                ...group,
-                choices: group.choices.map((c) =>
-                  c.id === choice.id ? choice : c,
-                ),
-              }
-            : group,
+  const updateLibraryChoice = useCallback(
+    (choice: OptionChoice) => {
+      setChoiceLibrary((prev) =>
+        prev.map((c) =>
+          c.id === choice.id
+            ? { ...choice, displayOrder: c.displayOrder }
+            : c,
         ),
       );
       pulseSync();
@@ -1004,24 +1025,241 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
     [pulseSync, showToast],
   );
 
-  const toggleOptionChoiceActive = useCallback(
-    (groupId: string, choiceId: string, active: boolean) => {
-      setOptionGroups((prev) =>
-        prev.map((group) =>
-          group.id === groupId
-            ? {
-                ...group,
-                choices: group.choices.map((c) =>
-                  c.id === choiceId ? { ...c, active } : c,
-                ),
-              }
-            : group,
+  const toggleArchiveLibraryChoice = useCallback(
+    (choiceId: string, active: boolean) => {
+      const target = choiceLibrary.find((c) => c.id === choiceId);
+      const prevActive = target?.active ?? true;
+      setChoiceLibrary((prev) =>
+        prev.map((c) => (c.id === choiceId ? { ...c, active } : c)),
+      );
+      pulseSync();
+      showToast(
+        active
+          ? `กู้คืน "${target?.name ?? choiceId}" แล้ว`
+          : `เก็บถาวร "${target?.name ?? choiceId}" แล้ว`,
+        "เลิกทำ",
+        () => {
+          setChoiceLibrary((prev) =>
+            prev.map((c) =>
+              c.id === choiceId ? { ...c, active: prevActive } : c,
+            ),
+          );
+          pulseSync();
+        },
+      );
+    },
+    [choiceLibrary, pulseSync, showToast],
+  );
+
+  const setGroupMembers = useCallback(
+    (groupId: string, memberChoiceIds: string[]) => {
+      const group = optionGroupConfigs.find((g) => g.id === groupId);
+      if (!group) return;
+      const prevIds = [...group.memberChoiceIds];
+      const nextIds = Array.from(new Set(memberChoiceIds));
+      setOptionGroupConfigs((prev) =>
+        prev.map((g) =>
+          g.id === groupId ? { ...g, memberChoiceIds: nextIds } : g,
         ),
       );
       pulseSync();
-      showToast(active ? "กู้คืนตัวเลือกแล้ว" : "เก็บถาวรตัวเลือกแล้ว");
+      showToast(
+        `อัปเดตสมาชิกกลุ่ม "${group.displayName}" (${nextIds.length} รายการ)`,
+        "เลิกทำ",
+        () => {
+          setOptionGroupConfigs((prev) =>
+            prev.map((g) =>
+              g.id === groupId ? { ...g, memberChoiceIds: prevIds } : g,
+            ),
+          );
+          pulseSync();
+        },
+      );
     },
-    [pulseSync, showToast],
+    [optionGroupConfigs, pulseSync, showToast],
+  );
+
+  const unlinkChoiceFromGroup = useCallback(
+    (groupId: string, choiceId: string) => {
+      const group = optionGroupConfigs.find((g) => g.id === groupId);
+      const choice = choiceLibrary.find((c) => c.id === choiceId);
+      if (!group) return;
+      const prevIds = [...group.memberChoiceIds];
+      setOptionGroupConfigs((prev) =>
+        prev.map((g) =>
+          g.id === groupId
+            ? {
+                ...g,
+                memberChoiceIds: g.memberChoiceIds.filter(
+                  (id) => id !== choiceId,
+                ),
+              }
+            : g,
+        ),
+      );
+      pulseSync();
+      showToast(
+        `นำ "${choice?.name ?? choiceId}" ออกจาก "${group.displayName}" แล้ว (ยังอยู่ในคลัง)`,
+        "เลิกทำ",
+        () => {
+          setOptionGroupConfigs((prev) =>
+            prev.map((g) =>
+              g.id === groupId ? { ...g, memberChoiceIds: prevIds } : g,
+            ),
+          );
+          pulseSync();
+        },
+      );
+    },
+    [choiceLibrary, optionGroupConfigs, pulseSync, showToast],
+  );
+
+  const addOptionChoice = useCallback(
+    (groupId: string, choice: OptionChoice) => {
+      createLibraryChoice(choice);
+      setOptionGroupConfigs((prev) =>
+        prev.map((g) =>
+          g.id === groupId && !g.memberChoiceIds.includes(choice.id)
+            ? { ...g, memberChoiceIds: [...g.memberChoiceIds, choice.id] }
+            : g,
+        ),
+      );
+    },
+    [createLibraryChoice],
+  );
+
+  const updateOptionChoice = useCallback(
+    (_groupId: string, choice: OptionChoice) => {
+      updateLibraryChoice(choice);
+    },
+    [updateLibraryChoice],
+  );
+
+  const toggleOptionChoiceActive = useCallback(
+    (_groupId: string, choiceId: string, active: boolean) => {
+      toggleArchiveLibraryChoice(choiceId, active);
+    },
+    [toggleArchiveLibraryChoice],
+  );
+
+  // Part B: iPad Card Reorder Actions (all with 5s Undo Toast)
+  const reorderProducts = useCallback(
+    (orderedVisibleIds: string[]) => {
+      const prevProducts = [...products];
+      setProducts((prev) => {
+        const idSet = new Set(orderedVisibleIds);
+        const byId = new Map(prev.map((p) => [p.id, p]));
+        const slots: number[] = [];
+        prev.forEach((p, idx) => {
+          if (idSet.has(p.id)) slots.push(idx);
+        });
+        if (slots.length !== orderedVisibleIds.length) return prev;
+        const next = [...prev];
+        slots.forEach((slotIdx, orderIdx) => {
+          const item = byId.get(orderedVisibleIds[orderIdx]);
+          if (item) next[slotIdx] = item;
+        });
+        return next;
+      });
+      pulseSync();
+      showToast("บันทึกลำดับเมนูแล้ว", "เลิกทำ", () => {
+        setProducts(prevProducts);
+        pulseSync();
+      });
+    },
+    [products, pulseSync, showToast],
+  );
+
+  const reorderLibraryChoices = useCallback(
+    (orderedVisibleIds: string[]) => {
+      const prevLibrary = [...choiceLibrary];
+      setChoiceLibrary((prev) => {
+        const idSet = new Set(orderedVisibleIds);
+        const byId = new Map(prev.map((c) => [c.id, c]));
+        const slots: number[] = [];
+        prev.forEach((c, idx) => {
+          if (idSet.has(c.id)) slots.push(idx);
+        });
+        if (slots.length !== orderedVisibleIds.length) return prev;
+        const next = [...prev];
+        slots.forEach((slotIdx, orderIdx) => {
+          const item = byId.get(orderedVisibleIds[orderIdx]);
+          if (item) next[slotIdx] = item;
+        });
+        return next.map((c, idx) => ({ ...c, displayOrder: idx }));
+      });
+      pulseSync();
+      showToast("บันทึกลำดับคลังตัวเลือกแล้ว", "เลิกทำ", () => {
+        setChoiceLibrary(prevLibrary);
+        pulseSync();
+      });
+    },
+    [choiceLibrary, pulseSync, showToast],
+  );
+
+  const reorderOptionGroups = useCallback(
+    (orderedGroupIds: string[]) => {
+      const prevConfigs = [...optionGroupConfigs];
+      setOptionGroupConfigs((prev) => {
+        const idSet = new Set(orderedGroupIds);
+        const byId = new Map(prev.map((g) => [g.id, g]));
+        const slots: number[] = [];
+        prev.forEach((g, idx) => {
+          if (idSet.has(g.id)) slots.push(idx);
+        });
+        if (slots.length !== orderedGroupIds.length) return prev;
+        const next = [...prev];
+        slots.forEach((slotIdx, orderIdx) => {
+          const item = byId.get(orderedGroupIds[orderIdx]);
+          if (item) next[slotIdx] = item;
+        });
+        return next.map((g, idx) => ({ ...g, displayOrder: (idx + 1) * 10 }));
+      });
+      pulseSync();
+      showToast("บันทึกลำดับกลุ่มตัวเลือกแล้ว", "เลิกทำ", () => {
+        setOptionGroupConfigs(prevConfigs);
+        pulseSync();
+      });
+    },
+    [optionGroupConfigs, pulseSync, showToast],
+  );
+
+  const reorderGroupMembers = useCallback(
+    (groupId: string, orderedChoiceIds: string[]) => {
+      const target = optionGroupConfigs.find((g) => g.id === groupId);
+      if (!target) return;
+      const prevIds = [...target.memberChoiceIds];
+      setOptionGroupConfigs((prev) =>
+        prev.map((g) => {
+          if (g.id !== groupId) return g;
+          const idSet = new Set(orderedChoiceIds);
+          const slots: number[] = [];
+          g.memberChoiceIds.forEach((id, idx) => {
+            if (idSet.has(id)) slots.push(idx);
+          });
+          if (slots.length !== orderedChoiceIds.length) return g;
+          const next = [...g.memberChoiceIds];
+          slots.forEach((slotIdx, orderIdx) => {
+            next[slotIdx] = orderedChoiceIds[orderIdx];
+          });
+          return { ...g, memberChoiceIds: next };
+        }),
+      );
+      pulseSync();
+      showToast(
+        `บันทึกลำดับสมาชิกในกลุ่ม "${target.displayName}" แล้ว`,
+        "เลิกทำ",
+        () => {
+          setOptionGroupConfigs((prev) =>
+            prev.map((g) =>
+              g.id === groupId ? { ...g, memberChoiceIds: prevIds } : g,
+            ),
+          );
+          pulseSync();
+        },
+      );
+    },
+    [optionGroupConfigs, pulseSync, showToast],
   );
 
   const toggleExcludedCategory = useCallback((categoryId: string) => {
@@ -1101,7 +1339,20 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       }
       setProducts(data.products as Product[]);
       if (Array.isArray(data.optionGroups)) {
-        setOptionGroups(data.optionGroups as OptionGroup[]);
+        const importedGroups = data.optionGroups as OptionGroup[];
+        const byId = new Map<string, OptionChoice>();
+        for (const g of importedGroups) {
+          for (const c of g.choices) {
+            if (!byId.has(c.id)) byId.set(c.id, c);
+          }
+        }
+        setChoiceLibrary(Array.from(byId.values()));
+        setOptionGroupConfigs(
+          importedGroups.map(({ choices, ...rest }) => ({
+            ...rest,
+            memberChoiceIds: choices.map((c) => c.id),
+          })),
+        );
       }
       if (data.promotions && typeof data.promotions === "object") {
         setPromotions(data.promotions as PromotionsSettings);
@@ -1124,6 +1375,8 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       products,
       categories,
       productCategoryMap,
+      choiceLibrary,
+      optionGroupConfigs,
       optionGroups,
       toppings: v4DefaultToppings,
       toppingAvailability,
@@ -1187,6 +1440,15 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       addOptionChoice,
       updateOptionChoice,
       toggleOptionChoiceActive,
+      createLibraryChoice,
+      updateLibraryChoice,
+      toggleArchiveLibraryChoice,
+      setGroupMembers,
+      unlinkChoiceFromGroup,
+      reorderProducts,
+      reorderLibraryChoices,
+      reorderOptionGroups,
+      reorderGroupMembers,
       updatePromotions,
       updatePackagingPricing,
       excludedCategoryIds,
@@ -1222,8 +1484,10 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       channel,
       checkAllOrderCups,
       checkedCups,
+      choiceLibrary,
       clearCart,
       completeOrderWithCash,
+      createLibraryChoice,
       customerName,
       customerRequests,
       deleteCategory,
@@ -1243,6 +1507,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       linemanGpPercent,
       liveCart,
       manualDiscount,
+      optionGroupConfigs,
       optionGroups,
       orders,
       packagingPricing,
@@ -1258,10 +1523,15 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       removeCartItem,
       renameCategory,
       reorderCategory,
+      reorderGroupMembers,
+      reorderLibraryChoices,
+      reorderOptionGroups,
+      reorderProducts,
       resetReportExclusions,
       saveProduct,
       setCartItemQty,
       setChannel,
+      setGroupMembers,
       setOrderStatus,
       setToppingAvailability,
       showLegacyFields,
@@ -1273,6 +1543,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       submitPosOrder,
       syncStatus,
       toast,
+      toggleArchiveLibraryChoice,
       toggleCartItemPackaging,
       toggleCupCheck,
       toggleExcludedCategory,
@@ -1282,7 +1553,9 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       toggleProductActive,
       toppingAvailability,
       triggerUndo,
+      unlinkChoiceFromGroup,
       updateCartItem,
+      updateLibraryChoice,
       updateOptionChoice,
       updateOptionGroup,
       updatePackagingPricing,

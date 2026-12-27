@@ -190,3 +190,30 @@ Persistent autonomous iteration memory for `feat/v4-ui-redesign-mockup`. Read be
   - Falling back to static `product.availableToppingIds` / `product.granolaOptions` without hydrating against live `mockStore.optionGroups` — breaks selection and pricing for newly added toppings.
   - Computing `minSelections` as `required ? Math.max(1, group.minSelections) : group.minSelections` — mistakenly forces global `toppings` (`required: true, minSelections: 0`) to require 1 topping when bound as an optional add-on group onto `Apple Ohlala`.
 - **Next Cycle Improvement Plan:** Ready for Owner UAT Re-Review on Draft PR #39 (`greek-yogert-customer-uat-2026` Hosting-only preview).
+
+---
+
+## Iteration 8 — Standalone Choice Pool, Many-to-Many Option Groups & iPad Card Reorder Mode (2026-12-27)
+- **What was built / changed:**
+  - **Part A — Standalone Choice Pool & Many-to-Many Option Groups (`mockData.ts`, `v4OptionHelpers.ts`, `mockContext.ts`, `mockStore.tsx`, `V4OptionCrudModals.tsx`, `V4CatalogueView.tsx`, `V4OptionModal.tsx`):**
+    - Decoupled **Choices/Toppings** (`choiceLibrary`) from **Option Groups** (`optionGroupConfigs` with ordered `memberChoiceIds: string[]`), materialized cleanly into `optionGroups` for compatibility with V3/POS/QR.
+    - Added scoped engine choice ID translation (`encodeScopedChoiceId` / `decodeScopedChoiceId` / `buildEngineOptionContext` using `groupId::choiceId` strictly for choices shared across 2+ active groups) so Production V3's globally-unique choice ID validator (`src/optionCatalogue.ts`, untouched) supports many-to-many shared choices seamlessly with shared `availabilityId` and shared `choicePromotions`.
+    - Added store actions: `createLibraryChoice`, `updateLibraryChoice`, `toggleArchiveLibraryChoice`, `setGroupMembers`, and `unlinkChoiceFromGroup` (removing ONLY from that group, preserving the choice in `choiceLibrary` and other groups, with 5s Undo Toast).
+    - Redesigned `ตัวเลือก / ท็อปปิ้ง` into **2 clear sections** below `แยกท็อปปิ้ง` pricing:
+      1. **`คลังตัวเลือก / ท็อปปิ้งทั้งหมด`** (floating choice creation, filter pills `ทั้งหมด | ยังไม่ผูกกลุ่ม | เก็บถาวร`, compact multi-column cards showing membership pills or muted `ยังไม่ผูกกลุ่ม`, read-only 5-channel price strip, `แก้ไข`/`เก็บถาวร`/`กู้คืน`).
+      2. **`กลุ่มตัวเลือก`** (each group card with **`เลือกสมาชิกในกลุ่ม`** primary button opening searchable **`V4GroupMemberPickerModal`**, `แก้ไขกลุ่ม`, `จัดลำดับ`, `เก็บถาวร`, and compact member cards with **`นำออก`**).
+    - Deduplicated **`เช็คของหมด`** topping switches by canonical `availabilityId` so toggling a shared item OFF once marks it sold out across ALL groups containing it; consolidated **`โปรโมชั่น`** per-choice overrides directly from `choiceLibrary` with membership pills.
+  - **Part B — iPad-Friendly Card Reorder Mode (`V4ReorderKit.tsx`, `v4-mockup.css`, `mockStore.tsx`, `V4PosView.tsx`, `V4CatalogueView.tsx`, `V4CustomerQrView.tsx`):**
+    - Built reusable iPadOS-safe `useV4ReorderDraft`, `V4ReorderBanner`, and `V4ReorderCardControls` supporting **both** Pointer Events touch drag-and-drop (`touch-action: none`, `elementFromPoint`, drop-target highlight) **and** 1-tap `←`/`→` or `↑`/`↓` move buttons (`>= 44×44px`) with `#1`, `#2`, `#3` order badges.
+    - Added reorder triggers (`↕ จัดลำดับ`) across **POS (`รับออเดอร์`)**, **`เมนูหลัก`**, **`เช็คของหมด`**, **`คลังตัวเลือก / ท็อปปิ้งทั้งหมด`**, **`กลุ่มตัวเลือก`** (`↕ จัดลำดับกลุ่ม`), and **inside each Option Group card** (`memberChoiceIds` order), all backed by **5-second Undo Toast (`เลิกทำ`)** and accidental-action locking while reordering.
+    - Removed alphabetical overrides in `V4CatalogueView` (`เมนูหลัก` / `โปรโมชั่น`), `V4PosView`, and `V4CustomerQrView` (replacing `partitionProductsForManagement` in V4CatalogueView with order-preserving `primary`/`menuDisabled` filter) so saved product order propagates identically across POS, `เมนูหลัก`, `เช็คของหมด`, `โปรโมชั่น`, and `Customer QR`, while keeping `disabledSource === "menu"` items below the divider in `เมนูหลัก` and hidden elsewhere.
+    - Implemented **category-filter-safe slot swapping** inside `reorderProducts`, `reorderLibraryChoices`, `reorderOptionGroups`, and `reorderGroupMembers` so hidden categories/items keep their exact positions.
+- **Self-Audit Findings (Real Counter & iPad Perspective):**
+  - Playwright audited **52 route/viewport/modal scans** (`1024×768`, `1180×820`, `390×844`, `1440×900`), explicitly capturing `pos-reorder-1024x768.png`, `catalogue-options-1024x768.png`, `catalogue-options-390x844.png`, `member-picker-modal-1024x768.png`, and `group-member-reorder-1024x768.png`: **`0` errors, `0` horizontal overflow, `0` `<44px` tap targets, `0` clipped cards** (`audit-report.json`).
+  - **Real defect caught & fixed before commit:** `pos-reorder @ 1024x768` clipped `7px` horizontally (`scrollW: 187 / clientW: 180`) on POS menu cards in Reorder Mode → added `.v4-menu-grid.is-reordering` (`minmax(210px, 1fr)`) and compacted `.v4-order-badge` inside POS reorder cards (keeping all buttons `>= 44×44px`). Re-audit confirmed **0 clipping across all 52 scans**.
+  - Updated `audit-v4.mjs` checkbox target check to treat full-width `52px+` `<label class="v4-member-picker-row">` as the real tap target (matching `.v4-switch`).
+- **Rejected / Already-Tried Ideas (Do Not Repeat):**
+  - Using Production V3's alphabetical `partitionProductsForManagement` inside V4 `เมนูหลัก` — overrides Staff's custom drag/arrow card order (`Biscoff Greek` got pushed behind `คอร์นเฟลกส์`).
+  - Passing duplicate raw choice IDs across multiple Option Groups directly into V3 `normalizeOptionCatalogue` — fails V3's global uniqueness check; use `groupId::choiceId` scoping inside `v4OptionHelpers.ts` for shared choices only.
+  - Packing 4 `>=44px` reorder buttons + wide order badge inside a `180px` wide POS menu card — clips horizontally on `1024×768`; expand the grid track to `minmax(210px, 1fr)` strictly while `reorder.active`.
+- **Next Cycle Improvement Plan:** Ready for Owner UAT Re-Review on Draft PR #39 (`greek-yogert-customer-uat-2026` Hosting-only preview).

@@ -37,7 +37,7 @@ function renderAt(path = "/v4-mockup") {
   );
 }
 
-describe("V4 UI Redesign Mockup (Iteration 7)", () => {
+describe("V4 UI Redesign Mockup (Iteration 8)", () => {
   it("seeds exact 21 Production V3 products, 2 option groups, and preserves Grab 159 / apple-ohlala 89", () => {
     const products = createInitialV4Products();
     const groups = createInitialV4OptionGroups();
@@ -338,13 +338,13 @@ describe("V4 UI Redesign Mockup (Iteration 7)", () => {
     expect(within(dialog).getByRole("button", { name: /เพิ่มลงตะกร้า/ }).textContent).toContain("฿123");
   });
 
-  it("Bug 2: newly added topping in ตัวเลือก / ท็อปปิ้ง is immediately selectable in POS with channel surcharge", () => {
+  it("Bug 2 & Iter 8A: floating choice starts unassigned, can join 2 groups via Member Picker, works in POS, and unlinks cleanly", () => {
     renderAt("/v4-mockup/catalogue");
     fireEvent.click(screen.getByRole("tab", { name: /ตัวเลือก \/ ท็อปปิ้ง/ }));
 
-    const toppingsSection = document.getElementById("v4-group-toppings")!;
-    fireEvent.click(within(toppingsSection).getByRole("button", { name: /เพิ่มรายการย่อย/ }));
-    const choiceDialog = screen.getByRole("dialog", { name: /เพิ่มตัวเลือกใน ท็อปปิ้ง/ });
+    // Create floating choice มะม่วงสุก (+15฿) with NO group
+    fireEvent.click(screen.getByRole("button", { name: /เพิ่มตัวเลือก \/ ท็อปปิ้งใหม่/ }));
+    const choiceDialog = screen.getByRole("dialog", { name: "เพิ่มตัวเลือก / ท็อปปิ้งใหม่" });
     fireEvent.change(within(choiceDialog).getByLabelText("ชื่อรายการย่อย"), {
       target: { value: "มะม่วงสุก" },
     });
@@ -353,19 +353,164 @@ describe("V4 UI Redesign Mockup (Iteration 7)", () => {
     });
     fireEvent.click(within(choiceDialog).getByRole("button", { name: "บันทึกรายการย่อย" }));
 
-    // Navigate to POS via sidebar link (preserving in-memory mockStore state)
+    // Appears in Choice Pool with ยังไม่ผูกกลุ่ม and NOT inside ท็อปปิ้ง or รสกราโนล่า yet
+    const poolSection = document.getElementById("v4-choice-pool")!;
+    expect(within(poolSection).getByText("ยังไม่ผูกกลุ่ม (1)")).toBeTruthy();
+    const toppingsSection = document.getElementById("v4-group-toppings")!;
+    const granolaSection = document.getElementById("v4-group-granola-flavour")!;
+    expect(within(toppingsSection).queryByText("มะม่วงสุก")).toBeNull();
+    expect(within(granolaSection).queryByText("มะม่วงสุก")).toBeNull();
+
+    // Assign มะม่วงสุก to BOTH ท็อปปิ้ง and รสกราโนล่า via Member Picker
+    fireEvent.click(within(toppingsSection).getByRole("button", { name: /เลือกสมาชิกในกลุ่ม/ }));
+    let picker = screen.getByRole("dialog", { name: "เลือกสมาชิกเข้ากลุ่ม ท็อปปิ้ง" });
+    fireEvent.click(within(picker).getByLabelText("เลือก มะม่วงสุก"));
+    fireEvent.click(within(picker).getByRole("button", { name: /บันทึกสมาชิกในกลุ่ม/ }));
+
+    fireEvent.click(within(granolaSection).getByRole("button", { name: /เลือกสมาชิกในกลุ่ม/ }));
+    picker = screen.getByRole("dialog", { name: "เลือกสมาชิกเข้ากลุ่ม รสกราโนล่า" });
+    fireEvent.click(within(picker).getByLabelText("เลือก มะม่วงสุก"));
+    fireEvent.click(within(picker).getByRole("button", { name: /บันทึกสมาชิกในกลุ่ม/ }));
+
+    expect(within(toppingsSection).getByText("มะม่วงสุก")).toBeTruthy();
+    expect(within(granolaSection).getByText("มะม่วงสุก")).toBeTruthy();
+    expect(within(poolSection).getByText("ยังไม่ผูกกลุ่ม (0)")).toBeTruthy();
+
+    // Bind ท็อปปิ้ง onto Apple Ohlala too so POS modal renders BOTH groups with shared มะม่วงสุก
+    fireEvent.click(screen.getByRole("tab", { name: /เมนูหลัก/ }));
+    const appleCard = screen.getByRole("heading", { name: "Apple Ohlala" }).closest("article")!;
+    fireEvent.click(within(appleCard).getByRole("button", { name: /แก้ไขเมนู/ }));
+    const editDialog = screen.getByRole("dialog", { name: "แก้ไขเมนู" });
+    fireEvent.click(within(editDialog).getByRole("button", { name: /ท็อปปิ้ง \(15\)/ }));
+    fireEvent.click(within(editDialog).getByRole("button", { name: "บันทึกเมนู" }));
+
+    // Open Apple Ohlala in POS and select มะม่วงสุก independently in BOTH separate boxes
     fireEvent.click(screen.getAllByRole("link", { name: /รับออเดอร์/ })[0]);
-    fireEvent.click(screen.getByRole("button", { name: /^Size S \(1 scoop\)/i }));
-    const modal = screen.getByRole("dialog", { name: "ปรับแต่ง Size S (1 scoop)" });
-    const addMango = within(modal).getByRole("button", { name: "เพิ่ม มะม่วงสุก" }) as HTMLButtonElement;
-    expect(addMango.disabled).toBe(false);
-    fireEvent.click(addMango);
-    // Size S (1 scoop): round(59*0.9)=53 + extraNormal(10) + customSurcharge(15) = 78
+    fireEvent.click(screen.getByRole("button", { name: /^Apple Ohlala/i }));
+    const modal = screen.getByRole("dialog", { name: "ปรับแต่ง Apple Ohlala" });
+    const toppingBox = within(modal).getByRole("region", { name: "ท็อปปิ้ง" });
+    const granolaBox = within(modal).getByRole("region", { name: "รสกราโนล่า" });
+    fireEvent.click(within(toppingBox).getByRole("button", { name: "เพิ่ม มะม่วงสุก" }));
+    fireEvent.click(within(granolaBox).getByRole("button", { name: /มะม่วงสุก/ }));
     fireEvent.click(within(modal).getByRole("button", { name: /เพิ่มลงตะกร้า/ }));
-    expect(screen.queryByRole("dialog", { name: "ปรับแต่ง Size S (1 scoop)" })).toBeNull();
-    expect(screen.getByText(/มะม่วงสุก/)).toBeTruthy();
-    expect(screen.getAllByText(/฿78/).length).toBeGreaterThanOrEqual(1);
-  });
+    expect(screen.getAllByText(/มะม่วงสุก/).length).toBeGreaterThanOrEqual(1);
+
+    // Go back and toggle มะม่วงสุก OFF ONCE in deduplicated เช็คของหมด -> marks unavailable in BOTH groups
+    fireEvent.click(screen.getAllByRole("link", { name: /เมนู/ })[0]);
+    fireEvent.click(screen.getByRole("tab", { name: /เช็คของหมด/ }));
+    const mangoSwitch = screen.getByRole("checkbox", { name: "เปิดปิด มะม่วงสุก" });
+    fireEvent.click(mangoSwitch);
+
+    fireEvent.click(screen.getAllByRole("link", { name: /รับออเดอร์/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /^Apple Ohlala/i }));
+    const modalAfterSoldOut = screen.getByRole("dialog", { name: "ปรับแต่ง Apple Ohlala" });
+    expect(
+      (within(within(modalAfterSoldOut).getByRole("region", { name: "ท็อปปิ้ง" })).getByRole("button", { name: "เพิ่ม มะม่วงสุก" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (within(within(modalAfterSoldOut).getByRole("region", { name: "รสกราโนล่า" })).getByRole("button", { name: /มะม่วงสุก/ }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    fireEvent.click(within(modalAfterSoldOut).getByRole("button", { name: "ปิดหน้าต่าง" }));
+
+    // Unlink มะม่วงสุก from รสกราโนล่า -> remains in ท็อปปิ้ง and in Choice Pool
+    fireEvent.click(screen.getAllByRole("link", { name: /เมนู/ })[0]);
+    fireEvent.click(screen.getByRole("tab", { name: /ตัวเลือก \/ ท็อปปิ้ง/ }));
+    fireEvent.click(screen.getByRole("button", { name: "นำ มะม่วงสุก ออกจาก รสกราโนล่า" }));
+    expect(within(document.getElementById("v4-group-granola-flavour")!).queryByText("มะม่วงสุก")).toBeNull();
+    expect(within(document.getElementById("v4-group-toppings")!).getByText("มะม่วงสุก")).toBeTruthy();
+    expect(within(document.getElementById("v4-choice-pool")!).getByText("มะม่วงสุก")).toBeTruthy();
+  }, 15000);
+
+  it("Iter 8B: POS Reorder Mode locks clicks, cancels cleanly, and propagates saved order to เมนูหลัก, เช็คของหมด & Customer QR", () => {
+    renderAt("/v4-mockup");
+
+    const getPosNames = () =>
+      Array.from(document.querySelectorAll(".v4-menu-card-title")).map(
+        (el) => el.textContent?.trim(),
+      );
+    const initial = getPosNames();
+    expect(initial[0]).toBe("Oreo Greek");
+    expect(initial[1]).toBe("Biscoff Greek");
+
+    // Enter Reorder Mode -> move Oreo Greek right -> cancel reverts
+    fireEvent.click(screen.getByRole("button", { name: "จัดลำดับการ์ดเมนู POS" }));
+    expect(screen.getByRole("region", { name: "โหมดจัดลำดับการ์ดเมนู" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "เลื่อน Oreo Greek ไปถัดไป" }));
+    expect(getPosNames()[0]).toBe("Biscoff Greek");
+    fireEvent.click(screen.getByRole("button", { name: /ยกเลิก/ }));
+    expect(getPosNames()[0]).toBe("Oreo Greek");
+
+    // Re-enter -> move Oreo Greek right -> บันทึกลำดับ
+    fireEvent.click(screen.getByRole("button", { name: "จัดลำดับการ์ดเมนู POS" }));
+    fireEvent.click(screen.getByRole("button", { name: "เลื่อน Oreo Greek ไปถัดไป" }));
+    fireEvent.click(screen.getByRole("button", { name: /บันทึกลำดับ/ }));
+    expect(getPosNames()[0]).toBe("Biscoff Greek");
+    expect(getPosNames()[1]).toBe("Oreo Greek");
+    expect(screen.getByRole("status").textContent).toContain("เลิกทำ");
+
+    // Propagates to เมนูหลัก
+    fireEvent.click(screen.getAllByRole("link", { name: /เมนู/ })[0]);
+    const catHeadings = Array.from(document.querySelectorAll(".v4-cat-info h3")).map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(catHeadings[0]).toBe("Biscoff Greek");
+    expect(catHeadings[1]).toBe("Oreo Greek");
+
+    // Propagates to เช็คของหมด
+    fireEvent.click(screen.getByRole("tab", { name: /เช็คของหมด/ }));
+    const availNames = Array.from(document.querySelectorAll(".v4-avail-label strong")).map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(availNames[0]).toBe("Biscoff Greek");
+    expect(availNames[1]).toBe("Oreo Greek");
+
+    // Propagates to Customer QR preview
+    fireEvent.click(screen.getAllByRole("link", { name: /QR ลูกค้า/ })[0]);
+    const qrNames = Array.from(document.querySelectorAll(".v4-qr-menu-card strong")).map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(qrNames[0]).toBe("Biscoff Greek");
+    expect(qrNames[1]).toBe("Oreo Greek");
+  }, 15000);
+
+  it("Iter 8B: reordering Option Groups and group members immediately updates POS V4OptionModal order", () => {
+    renderAt("/v4-mockup/catalogue");
+
+    // Bind ท็อปปิ้ง onto Apple Ohlala so both groups show in modal
+    const appleCard = screen.getByRole("heading", { name: "Apple Ohlala" }).closest("article")!;
+    fireEvent.click(within(appleCard).getByRole("button", { name: /แก้ไขเมนู/ }));
+    const editDialog = screen.getByRole("dialog", { name: "แก้ไขเมนู" });
+    fireEvent.click(within(editDialog).getByRole("button", { name: /ท็อปปิ้ง \(14\)/ }));
+    fireEvent.click(within(editDialog).getByRole("button", { name: "บันทึกเมนู" }));
+
+    // Reorder Option Groups: move ท็อปปิ้ง down so รสกราโนล่า appears first
+    fireEvent.click(screen.getByRole("tab", { name: /ตัวเลือก \/ ท็อปปิ้ง/ }));
+    fireEvent.click(screen.getByRole("button", { name: /จัดลำดับกลุ่ม/ }));
+    fireEvent.click(screen.getByRole("button", { name: "เลื่อน ท็อปปิ้ง ลง" }));
+    fireEvent.click(screen.getByRole("button", { name: /บันทึกลำดับ/ }));
+
+    // Reorder members inside ท็อปปิ้ง: move ส้ม before กล้วย
+    fireEvent.click(screen.getByRole("button", { name: "จัดลำดับสมาชิกใน ท็อปปิ้ง" }));
+    fireEvent.click(screen.getByRole("button", { name: "เลื่อน ส้ม ไปก่อนหน้า" }));
+    fireEvent.click(screen.getByRole("button", { name: /บันทึกลำดับ/ }));
+
+    // Verify new group order & member order in POS V4OptionModal
+    fireEvent.click(screen.getAllByRole("link", { name: /รับออเดอร์/ })[0]);
+    fireEvent.click(screen.getByRole("button", { name: /^Apple Ohlala/i }));
+    const modal = screen.getByRole("dialog", { name: "ปรับแต่ง Apple Ohlala" });
+    const groupTitles = Array.from(modal.querySelectorAll(".v4-option-group-box h3")).map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(groupTitles[0]).toBe("รสกราโนล่า");
+    expect(groupTitles[1]).toBe("ท็อปปิ้ง");
+
+    const toppingBox = within(modal).getByRole("region", { name: "ท็อปปิ้ง" });
+    const toppingNames = Array.from(toppingBox.querySelectorAll(".v4-topping-row strong")).map(
+      (el) => el.textContent?.trim(),
+    );
+    expect(toppingNames[0]).toBe("ส้ม");
+    expect(toppingNames[1]).toBe("กล้วย");
+  }, 15000);
 
   it("Bug 3: bound Option Groups (รสกราโนล่า & ท็อปปิ้ง) render in TWO separate sections inside V4OptionModal", () => {
     renderAt("/v4-mockup/catalogue");

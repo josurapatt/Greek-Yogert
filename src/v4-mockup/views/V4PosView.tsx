@@ -1,4 +1,5 @@
 import {
+  ArrowUpDown,
   Copy,
   Edit3,
   Minus,
@@ -22,6 +23,8 @@ import { resolveProductPromotion } from "../../utils/discountPricing";
 import { V4_CHANNEL_META, useV4Mockup } from "../mockContext";
 import { resolveV4ProductOptionGroups } from "../v4OptionHelpers";
 import V4OptionModal from "./V4OptionModal";
+import { useV4ReorderDraft } from "../useV4ReorderDraft";
+import { V4ReorderBanner, V4ReorderCardControls } from "./V4ReorderKit";
 import V4Thumb from "./V4Thumb";
 
 function cartItemIsZeroPlatform(
@@ -69,6 +72,8 @@ export default function V4PosView() {
     editingOrderId,
     editingOrderQueueNumber,
     cancelEditingOrder,
+    reorderProducts,
+    showNotice,
   } = useV4Mockup();
 
   const [categoryId, setCategoryId] = useState<string>("all");
@@ -77,6 +82,7 @@ export default function V4PosView() {
   const [editingItem, setEditingItem] = useState<CartItem | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [showDiscountInput, setShowDiscountInput] = useState(false);
+  const reorder = useV4ReorderDraft();
 
   const meta = V4_CHANNEL_META[channel];
   const allowedPayments = paymentMethodsForChannel(channel);
@@ -89,21 +95,46 @@ export default function V4PosView() {
 
   const visibleProducts = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return products
-      .filter((p) => {
-        if (categoryId !== "all" && productCategoryMap[p.id] !== categoryId)
-          return false;
-        if (q && !p.name.toLowerCase().includes(q)) return false;
-        return true;
-      })
-      .sort((a, b) => {
-        if (a.active !== b.active) return a.active ? -1 : 1;
-        return a.name.localeCompare(b.name);
-      });
+    return products.filter((p) => {
+      if (p.disabledSource === "menu") return false;
+      if (categoryId !== "all" && productCategoryMap[p.id] !== categoryId)
+        return false;
+      if (q && !p.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
   }, [categoryId, productCategoryMap, products, query]);
 
+  const orderedVisibleProducts = useMemo(() => {
+    if (!reorder.active) return visibleProducts;
+    const byId = new Map(visibleProducts.map((p) => [p.id, p]));
+    return reorder.draftIds
+      .map((id) => byId.get(id))
+      .filter((p): p is Product => Boolean(p));
+  }, [reorder.active, reorder.draftIds, visibleProducts]);
+
+  const handleStartReorder = () => {
+    if (query.trim()) {
+      setQuery("");
+      showNotice("ล้างคำค้นหาชั่วคราวก่อนจัดลำดับเมนู");
+    }
+    const baseIds = products
+      .filter((p) => {
+        if (p.disabledSource === "menu") return false;
+        if (categoryId !== "all" && productCategoryMap[p.id] !== categoryId)
+          return false;
+        return true;
+      })
+      .map((p) => p.id);
+    reorder.start(baseIds);
+  };
+
+  const handleSaveReorder = () => {
+    reorderProducts(reorder.draftIds);
+    reorder.cancel();
+  };
+
   const handleProductTap = (product: Product) => {
-    if (!product.active) return;
+    if (reorder.active || !product.active) return;
     const effectiveGroups = resolveV4ProductOptionGroups(product, optionGroups);
     // 1-Tap Quick Add only when NO active option group is bound
     if (effectiveGroups.length === 0) {
@@ -209,6 +240,7 @@ export default function V4PosView() {
                 type="button"
                 role="tab"
                 aria-selected={categoryId === "all"}
+                disabled={reorder.active}
                 className={`v4-pill-btn ${categoryId === "all" ? "active" : ""}`}
                 onClick={() => setCategoryId("all")}
               >
@@ -220,6 +252,7 @@ export default function V4PosView() {
                   type="button"
                   role="tab"
                   aria-selected={categoryId === cat.id}
+                  disabled={reorder.active}
                   className={`v4-pill-btn ${categoryId === cat.id ? "active" : ""}`}
                   onClick={() => setCategoryId(cat.id)}
                 >
@@ -227,21 +260,42 @@ export default function V4PosView() {
                 </button>
               ))}
             </div>
-            <div className="v4-pos-search">
-              <Search aria-hidden="true" />
-              <input
-                type="text"
-                placeholder="ค้นหาเมนู…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                aria-label="ค้นหาเมนู"
-              />
+            <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
+              <div className="v4-pos-search">
+                <Search aria-hidden="true" />
+                <input
+                  type="text"
+                  placeholder="ค้นหาเมนู…"
+                  value={query}
+                  disabled={reorder.active}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="ค้นหาเมนู"
+                />
+              </div>
+              {!reorder.active && (
+                <button
+                  type="button"
+                  className="v4-btn v4-btn-secondary v4-btn-compact"
+                  onClick={handleStartReorder}
+                  aria-label="จัดลำดับการ์ดเมนู POS"
+                >
+                  <ArrowUpDown size={15} /> จัดลำดับ
+                </button>
+              )}
             </div>
           </div>
         </div>
 
-        <div className="v4-menu-grid">
-          {visibleProducts.map((product) => {
+        {reorder.active && (
+          <V4ReorderBanner
+            title="โหมดจัดลำดับการ์ดเมนู"
+            onSave={handleSaveReorder}
+            onCancel={reorder.cancel}
+          />
+        )}
+
+        <div className={`v4-menu-grid ${reorder.active ? "is-reordering" : ""}`}>
+          {orderedVisibleProducts.map((product, index) => {
             const promo = resolveProductPromotion(product, channel, promotions);
             const hasDiscount = promo.discountAmount > 0;
             const channelMissingPrice =
@@ -252,103 +306,148 @@ export default function V4PosView() {
               optionGroups,
             );
             const isQuickAdd = effectiveGroups.length === 0;
+            const isDragging = reorder.draggingId === product.id;
+            const isDropTarget =
+              reorder.overId === product.id &&
+              reorder.draggingId !== product.id;
             return (
-              <button
+              <div
                 key={product.id}
-                type="button"
-                className={`v4-menu-card ${!product.active ? "sold-out" : ""}`}
-                disabled={!product.active || channelMissingPrice}
-                onClick={() => handleProductTap(product)}
+                data-reorder-id={product.id}
+                className={`v4-menu-card ${!product.active ? "sold-out" : ""} ${
+                  reorder.active ? "v4-reorder-card" : ""
+                } ${isDragging ? "dragging" : ""} ${
+                  isDropTarget ? "drop-target" : ""
+                }`}
+                style={{ display: "flex", flexDirection: "column" }}
               >
-                <div className="v4-menu-card-media">
-                  <V4Thumb
-                    product={product}
-                    uploadedUrl={productImages[product.id]}
+                {reorder.active && (
+                  <V4ReorderCardControls
+                    index={index}
+                    total={orderedVisibleProducts.length}
+                    label={product.name}
+                    axis="horizontal"
+                    onMovePrev={() => reorder.moveBy(index, -1)}
+                    onMoveNext={() => reorder.moveBy(index, 1)}
+                    dragHandleProps={reorder.handleProps(
+                      product.id,
+                      product.name,
+                    )}
                   />
-                  {product.active && hasDiscount && (
-                    <span
-                      className={`v4-badge v4-menu-card-flag ${
-                        promo.appliedPromotion.source === "item_override"
-                          ? "v4-badge-override"
-                          : "v4-badge-promo"
-                      }`}
-                    >
-                      ลด{" "}
-                      {promo.appliedPromotion.type === "percent"
-                        ? `${promo.appliedPromotion.value}%`
-                        : `${promo.discountAmount}฿`}
-                    </span>
-                  )}
-                  {!product.active && (
-                    <div className="v4-menu-card-soldout">
-                      {product.disabledSource === "menu" ? "ปิดการขาย" : "หมด"}
-                    </div>
-                  )}
-                  {product.active && channelMissingPrice && (
-                    <div className="v4-menu-card-soldout">
-                      ไม่ขายบน {channel}
-                    </div>
-                  )}
-                </div>
-                <div className="v4-menu-card-body">
-                  <span className="v4-menu-card-title">{product.name}</span>
-                  <span className="v4-menu-card-meta">
-                    {effectiveGroups.length > 1
-                      ? `ตัวเลือก ${effectiveGroups.length} กลุ่ม`
-                      : effectiveGroups.length === 1 &&
-                          product.optionMode === "none"
-                        ? `เลือก ${effectiveGroups[0].displayName}`
-                        : product.optionMode === "toppings"
-                          ? `D.I.Y. รวม ${product.includedToppings} ท็อปปิ้ง`
-                          : product.optionMode === "granola"
-                            ? "เลือกรสกราโนล่า 1 รส"
-                            : product.supportsSeparatedToppingPackaging !==
-                                false
-                              ? `แยกท็อปปิ้งได้ ${sepFeePreview > 0 ? `+${sepFeePreview}฿` : "ฟรี"}`
-                              : "พร้อมเสิร์ฟ"}
-                  </span>
-                </div>
-                <div className="v4-menu-card-foot">
-                  <div className="v4-price-group">
-                    {hasDiscount && (
-                      <span className="v4-price-orig">
-                        {money(promo.originalPrice)}
+                )}
+                <button
+                  type="button"
+                  style={{
+                    border: 0,
+                    background: "transparent",
+                    padding: 0,
+                    margin: 0,
+                    width: "100%",
+                    height: "100%",
+                    textAlign: "left",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.35rem",
+                    flex: 1,
+                    color: "inherit",
+                  }}
+                  disabled={
+                    reorder.active || !product.active || channelMissingPrice
+                  }
+                  onClick={() => handleProductTap(product)}
+                >
+                  <div className="v4-menu-card-media">
+                    <V4Thumb
+                      product={product}
+                      uploadedUrl={productImages[product.id]}
+                    />
+                    {product.active && hasDiscount && (
+                      <span
+                        className={`v4-badge v4-menu-card-flag ${
+                          promo.appliedPromotion.source === "item_override"
+                            ? "v4-badge-override"
+                            : "v4-badge-promo"
+                        }`}
+                      >
+                        ลด{" "}
+                        {promo.appliedPromotion.type === "percent"
+                          ? `${promo.appliedPromotion.value}%`
+                          : `${promo.discountAmount}฿`}
                       </span>
                     )}
-                    <span
-                      className={`v4-price-final ${hasDiscount ? "discounted" : ""}`}
-                    >
-                      {channelMissingPrice ? "-" : money(promo.finalPrice)}
+                    {!product.active && (
+                      <div className="v4-menu-card-soldout">
+                        {product.disabledSource === "menu"
+                          ? "ปิดการขาย"
+                          : "หมด"}
+                      </div>
+                    )}
+                    {product.active && channelMissingPrice && (
+                      <div className="v4-menu-card-soldout">
+                        ไม่ขายบน {channel}
+                      </div>
+                    )}
+                  </div>
+                  <div className="v4-menu-card-body">
+                    <span className="v4-menu-card-title">{product.name}</span>
+                    <span className="v4-menu-card-meta">
+                      {effectiveGroups.length > 1
+                        ? `ตัวเลือก ${effectiveGroups.length} กลุ่ม`
+                        : effectiveGroups.length === 1 &&
+                            product.optionMode === "none"
+                          ? `เลือก ${effectiveGroups[0].displayName}`
+                          : product.optionMode === "toppings"
+                            ? `D.I.Y. รวม ${product.includedToppings} ท็อปปิ้ง`
+                            : product.optionMode === "granola"
+                              ? "เลือกรสกราโนล่า 1 รส"
+                              : product.supportsSeparatedToppingPackaging !==
+                                  false
+                                ? `แยกท็อปปิ้งได้ ${sepFeePreview > 0 ? `+${sepFeePreview}฿` : "ฟรี"}`
+                                : "พร้อมเสิร์ฟ"}
                     </span>
                   </div>
-                  <span
-                    style={{
-                      width: 28,
-                      height: 28,
-                      borderRadius: 9,
-                      background: isQuickAdd ? "#7161ad" : "#ebe6f6",
-                      color: isQuickAdd ? "#ffffff" : "#57468f",
-                      display: "grid",
-                      placeItems: "center",
-                      fontWeight: 900,
-                      fontSize: "1.1rem",
-                      flexShrink: 0,
-                    }}
-                    title={
-                      isQuickAdd
-                        ? "แตะ 1 ครั้งเพิ่มลงตะกร้าทันที"
-                        : "แตะเพื่อเลือกตัวเลือก"
-                    }
-                    aria-hidden="true"
-                  >
-                    {isQuickAdd ? (
-                      "+"
-                    ) : (
-                      <SlidersHorizontal size={14} strokeWidth={2.5} />
-                    )}
-                  </span>
-                </div>
-              </button>
+                  <div className="v4-menu-card-foot">
+                    <div className="v4-price-group">
+                      {hasDiscount && (
+                        <span className="v4-price-orig">
+                          {money(promo.originalPrice)}
+                        </span>
+                      )}
+                      <span
+                        className={`v4-price-final ${hasDiscount ? "discounted" : ""}`}
+                      >
+                        {channelMissingPrice ? "-" : money(promo.finalPrice)}
+                      </span>
+                    </div>
+                    <span
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 9,
+                        background: isQuickAdd ? "#7161ad" : "#ebe6f6",
+                        color: isQuickAdd ? "#ffffff" : "#57468f",
+                        display: "grid",
+                        placeItems: "center",
+                        fontWeight: 900,
+                        fontSize: "1.1rem",
+                        flexShrink: 0,
+                      }}
+                      title={
+                        isQuickAdd
+                          ? "แตะ 1 ครั้งเพิ่มลงตะกร้าทันที"
+                          : "แตะเพื่อเลือกตัวเลือก"
+                      }
+                      aria-hidden="true"
+                    >
+                      {isQuickAdd ? (
+                        "+"
+                      ) : (
+                        <SlidersHorizontal size={14} strokeWidth={2.5} />
+                      )}
+                    </span>
+                  </div>
+                </button>
+              </div>
             );
           })}
         </div>

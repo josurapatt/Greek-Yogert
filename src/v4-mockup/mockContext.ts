@@ -16,7 +16,11 @@ import type {
   ToppingAvailability,
 } from "../types";
 
-import type { V4CategoryItem } from "./mockData";
+import type {
+  V4CategoryItem,
+  V4ChoiceLibraryItem,
+  V4OptionGroupConfig,
+} from "./mockData";
 
 export interface CashSettlementRecord {
   cashDue: number;
@@ -85,6 +89,8 @@ export interface V4MockupContextValue {
   products: Product[];
   categories: V4CategoryItem[];
   productCategoryMap: Record<string, string>;
+  choiceLibrary: V4ChoiceLibraryItem[];
+  optionGroupConfigs: V4OptionGroupConfig[];
   optionGroups: OptionGroup[];
   toppings: Topping[];
   toppingAvailability: ToppingAvailability;
@@ -184,6 +190,17 @@ export interface V4MockupContextValue {
     choiceId: string,
     active: boolean,
   ) => void;
+  // Standalone Choice Pool & Many-to-Many Group Membership (Iteration 8)
+  createLibraryChoice: (choice: OptionChoice) => void;
+  updateLibraryChoice: (choice: OptionChoice) => void;
+  toggleArchiveLibraryChoice: (choiceId: string, active: boolean) => void;
+  setGroupMembers: (groupId: string, memberChoiceIds: string[]) => void;
+  unlinkChoiceFromGroup: (groupId: string, choiceId: string) => void;
+  // iPad Card Reorder Mode (Iteration 8)
+  reorderProducts: (orderedVisibleIds: string[]) => void;
+  reorderLibraryChoices: (orderedVisibleIds: string[]) => void;
+  reorderOptionGroups: (orderedGroupIds: string[]) => void;
+  reorderGroupMembers: (groupId: string, orderedChoiceIds: string[]) => void;
   updatePromotions: (next: PromotionsSettings) => void;
   updatePackagingPricing: (next: SeparatedPackagingPricing) => void;
 

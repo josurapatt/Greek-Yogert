@@ -190,7 +190,9 @@ export default function V4CustomerQrView() {
         </div>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-          {products.map((product) => {
+          {products
+            .filter((p) => p.disabledSource !== "menu")
+            .map((product) => {
             const promo = resolveProductPromotion(product, "หน้าร้าน", promotions);
             const hasDiscount = promo.discountAmount > 0;
             return (

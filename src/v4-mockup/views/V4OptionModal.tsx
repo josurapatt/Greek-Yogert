@@ -23,7 +23,11 @@ import type {
 } from "../../types";
 import { resolveChoicePromotion } from "../../utils/discountPricing";
 import {
+  decodeCanonicalChoiceId,
+  decodeScopedChoiceId,
+  getSharedChoiceIds,
   resolveV4ProductOptionGroups,
+  toEngineChoiceId,
   v4CalculateDiscountedPriceBreakdown,
   v4FormatOptionLabels,
   v4ValidateSelection,
@@ -64,7 +68,12 @@ export default function V4OptionModal({
     [product, optionGroups],
   );
 
-  // Track selections strictly per Option Group so bound groups never mix
+  const sharedIds = useMemo(
+    () => getSharedChoiceIds(optionGroups),
+    [optionGroups],
+  );
+
+  // Track selections strictly per Option Group so bound groups (even with shared choices) never mix
   const [selectionsByGroup, setSelectionsByGroup] = useState<
     Record<string, string[]>
   >(() => {
@@ -72,7 +81,15 @@ export default function V4OptionModal({
     const initialIds = initialItem?.selectedOptionIds ?? [];
     for (const group of effectiveGroups) {
       const choiceIds = new Set(group.choices.map((c) => c.id));
-      initial[group.id] = initialIds.filter((id) => choiceIds.has(id));
+      initial[group.id] = initialIds.flatMap((rawId) => {
+        const decoded = decodeScopedChoiceId(rawId);
+        if (decoded.groupId) {
+          return decoded.groupId === group.id && choiceIds.has(decoded.choiceId)
+            ? [decoded.choiceId]
+            : [];
+        }
+        return choiceIds.has(decoded.choiceId) ? [decoded.choiceId] : [];
+      });
     }
     return initial;
   });
@@ -88,8 +105,13 @@ export default function V4OptionModal({
   const choiceChannel = customerQrMode ? "customerQr" : channel;
 
   const flatSelectedIds = useMemo(
-    () => effectiveGroups.flatMap((g) => selectionsByGroup[g.id] ?? []),
-    [effectiveGroups, selectionsByGroup],
+    () =>
+      effectiveGroups.flatMap((g) =>
+        (selectionsByGroup[g.id] ?? []).map((cid) =>
+          toEngineChoiceId(g.id, decodeCanonicalChoiceId(cid), sharedIds),
+        ),
+      ),
+    [effectiveGroups, selectionsByGroup, sharedIds],
   );
   const totalSelected = flatSelectedIds.length;
 

@@ -2,6 +2,7 @@ import type {
   CartItem,
   ChannelToppingRules,
   CustomerOrderRequest,
+  OptionChoice,
   OptionGroup,
   OrderChannel,
   Product,
@@ -633,7 +634,64 @@ export function createInitialV4ProductCategoryMap(): Record<string, string> {
   return map;
 }
 
-export function createInitialV4OptionGroups(): OptionGroup[] {
+export type V4ChoiceLibraryItem = OptionChoice;
+
+export interface V4OptionGroupConfig extends Omit<OptionGroup, "choices"> {
+  memberChoiceIds: string[];
+}
+
+export function createInitialV4ChoiceLibrary(): V4ChoiceLibraryItem[] {
+  const toppingChoices: V4ChoiceLibraryItem[] = v4DefaultToppings.map(
+    (t, index) => ({
+      id: t.id,
+      name: t.name,
+      active: true,
+      displayOrder: index,
+      classification: t.premium ? "premium" : "normal",
+      surcharge: 0,
+      availabilityId: t.id,
+      everUsed: true,
+    }),
+  );
+
+  const granolaChoices: V4ChoiceLibraryItem[] = [
+    { id: "กล้วย", name: "กล้วย", availabilityId: "granola-banana" },
+    { id: "เบอร์รี่รวม", name: "เบอร์รี่รวม", availabilityId: "granola-berry" },
+    { id: "ช็อกโกแลต", name: "ช็อกโกแลต", availabilityId: "granola-chocolate" },
+    { id: "น้ำผึ้ง", name: "น้ำผึ้ง", availabilityId: "granola-honey" },
+    {
+      id: "กราโนล่าน้ำผึ้ง",
+      name: "กราโนล่าน้ำผึ้ง",
+      availabilityId: "granola-honey",
+    },
+    {
+      id: "กราโนล่าเบอร์รี่รวม",
+      name: "กราโนล่าเบอร์รี่รวม",
+      availabilityId: "granola-berry",
+    },
+    {
+      id: "กราโนล่าชอคโกแลต",
+      name: "กราโนล่าชอคโกแลต",
+      availabilityId: "granola-chocolate",
+    },
+    { id: "น้ำผึ้งเปล่า", name: "น้ำผึ้งเปล่า", availabilityId: "granola-honey" },
+    { id: "บราวนี่", name: "บราวนี่", availabilityId: "biscoff" },
+    { id: "โอริโอ้บด", name: "โอริโอ้บด", availabilityId: "oreo" },
+    { id: "บิสคอฟ(ชิ้น)", name: "บิสคอฟ(ชิ้น)", availabilityId: "biscoff" },
+    { id: "บิสคอฟ(บด)", name: "บิสคอฟ(บด)", availabilityId: "biscoff" },
+  ].map((c, index) => ({
+    ...c,
+    active: true,
+    displayOrder: toppingChoices.length + index,
+    classification: "normal" as const,
+    surcharge: 0,
+    everUsed: true,
+  }));
+
+  return [...toppingChoices, ...granolaChoices];
+}
+
+export function createInitialV4OptionGroupConfigs(): V4OptionGroupConfig[] {
   return [
     {
       id: "toppings",
@@ -645,16 +703,7 @@ export function createInitialV4OptionGroups(): OptionGroup[] {
       maxSelections: 10,
       allowDuplicates: true,
       pricingMode: "legacy-topping",
-      choices: v4DefaultToppings.map((t, index) => ({
-        id: t.id,
-        name: t.name,
-        active: true,
-        displayOrder: index,
-        classification: t.premium ? "premium" : "normal",
-        surcharge: 0,
-        availabilityId: t.id,
-        everUsed: true,
-      })),
+      memberChoiceIds: v4DefaultToppings.map((t) => t.id),
     },
     {
       id: "granola-flavour",
@@ -666,41 +715,52 @@ export function createInitialV4OptionGroups(): OptionGroup[] {
       maxSelections: 1,
       allowDuplicates: false,
       pricingMode: "choice-surcharge",
-      choices: [
-        { id: "กล้วย", name: "กล้วย", availabilityId: "granola-banana" },
-        { id: "เบอร์รี่รวม", name: "เบอร์รี่รวม", availabilityId: "granola-berry" },
-        { id: "ช็อกโกแลต", name: "ช็อกโกแลต", availabilityId: "granola-chocolate" },
-        { id: "น้ำผึ้ง", name: "น้ำผึ้ง", availabilityId: "granola-honey" },
-        {
-          id: "กราโนล่าน้ำผึ้ง",
-          name: "กราโนล่าน้ำผึ้ง",
-          availabilityId: "granola-honey",
-        },
-        {
-          id: "กราโนล่าเบอร์รี่รวม",
-          name: "กราโนล่าเบอร์รี่รวม",
-          availabilityId: "granola-berry",
-        },
-        {
-          id: "กราโนล่าชอคโกแลต",
-          name: "กราโนล่าชอคโกแลต",
-          availabilityId: "granola-chocolate",
-        },
-        { id: "น้ำผึ้งเปล่า", name: "น้ำผึ้งเปล่า", availabilityId: "granola-honey" },
-        { id: "บราวนี่", name: "บราวนี่", availabilityId: "biscoff" },
-        { id: "โอริโอ้บด", name: "โอริโอ้บด", availabilityId: "oreo" },
-        { id: "บิสคอฟ(ชิ้น)", name: "บิสคอฟ(ชิ้น)", availabilityId: "biscoff" },
-        { id: "บิสคอฟ(บด)", name: "บิสคอฟ(บด)", availabilityId: "biscoff" },
-      ].map((c, index) => ({
-        ...c,
-        active: true,
-        displayOrder: index,
-        classification: "normal" as const,
-        surcharge: 0,
-        everUsed: true,
-      })),
+      memberChoiceIds: [
+        "กล้วย",
+        "เบอร์รี่รวม",
+        "ช็อกโกแลต",
+        "น้ำผึ้ง",
+        "กราโนล่าน้ำผึ้ง",
+        "กราโนล่าเบอร์รี่รวม",
+        "กราโนล่าชอคโกแลต",
+        "น้ำผึ้งเปล่า",
+        "บราวนี่",
+        "โอริโอ้บด",
+        "บิสคอฟ(ชิ้น)",
+        "บิสคอฟ(บด)",
+      ],
     },
   ];
+}
+
+export function materializeV4OptionGroups(
+  configs: V4OptionGroupConfig[],
+  library: V4ChoiceLibraryItem[],
+): OptionGroup[] {
+  const byChoiceId = new Map(library.map((c) => [c.id, c]));
+  return [...configs]
+    .sort((a, b) => a.displayOrder - b.displayOrder || a.id.localeCompare(b.id))
+    .map((cfg) => {
+      const seen = new Set<string>();
+      const choices: OptionChoice[] = [];
+      for (const cid of cfg.memberChoiceIds) {
+        if (seen.has(cid)) continue;
+        seen.add(cid);
+        const found = byChoiceId.get(cid);
+        if (!found) continue;
+        choices.push({ ...found, displayOrder: choices.length });
+      }
+      const { memberChoiceIds: _memberChoiceIds, ...rest } = cfg;
+      void _memberChoiceIds;
+      return { ...rest, choices };
+    });
+}
+
+export function createInitialV4OptionGroups(): OptionGroup[] {
+  return materializeV4OptionGroups(
+    createInitialV4OptionGroupConfigs(),
+    createInitialV4ChoiceLibrary(),
+  );
 }
 
 export function createInitialV4Promotions(): PromotionsSettings {

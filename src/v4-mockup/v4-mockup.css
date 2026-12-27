@@ -1810,6 +1810,153 @@
   gap: 0.2rem;
 }
 
+/* ===== Iteration 8: Choice Pool Membership & iPad Reorder Mode ===== */
+.v4-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.v4-membership-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.v4-membership-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: #ebe6f6;
+  color: #4b3a80;
+  font-size: 0.7rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.v4-membership-pill.floating {
+  background: #f0eef4;
+  color: #6b647d;
+  border: 1px dashed #c7bed6;
+}
+
+.v4-member-picker-row {
+  min-height: 52px;
+  padding: 0.5rem 0.75rem;
+  border-radius: 13px;
+  border: 1.5px solid var(--v4-border);
+  background: var(--v4-surface);
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  cursor: pointer;
+}
+
+.v4-member-picker-row.checked {
+  border-color: var(--v4-primary);
+  background: #f4f0fb;
+}
+
+.v4-member-picker-row input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  accent-color: var(--v4-primary);
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.v4-reorder-banner {
+  background: linear-gradient(135deg, #ede8fa 0%, #e5f0fb 100%);
+  border: 2px solid var(--v4-primary);
+  border-radius: 16px;
+  padding: 0.65rem 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.v4-reorder-card {
+  border: 2px dashed var(--v4-primary) !important;
+  background: #fbf9ff !important;
+  box-shadow: 0 6px 16px rgba(113, 97, 173, 0.14);
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
+}
+
+.v4-reorder-card.dragging {
+  opacity: 0.72;
+  transform: scale(0.985);
+  border-style: solid !important;
+}
+
+.v4-reorder-card.drop-target {
+  border: 2px solid #4d3b8c !important;
+  background: #eee8fc !important;
+}
+
+.v4-reorder-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  width: 100%;
+  padding-bottom: 0.35rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px dashed #cfc5e6;
+}
+
+.v4-drag-handle {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 11px;
+  border: 1.5px solid var(--v4-border-strong);
+  background: var(--v4-lavender);
+  color: var(--v4-primary-dark);
+  display: inline-grid;
+  place-items: center;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.v4-drag-handle:active {
+  cursor: grabbing;
+}
+
+.v4-menu-grid.is-reordering {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+}
+
+.v4-menu-card.v4-reorder-card .v4-reorder-controls {
+  gap: 0.2rem;
+}
+
+.v4-menu-card.v4-reorder-card .v4-order-badge {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 0.3rem;
+  font-size: 0.7rem;
+}
+
+.v4-order-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 28px;
+  padding: 0 0.45rem;
+  border-radius: 999px;
+  background: var(--v4-primary);
+  color: #fff;
+  font-size: 0.76rem;
+  font-weight: 900;
+}
+
 .v4-topping-row {
   display: flex;
   align-items: center;
