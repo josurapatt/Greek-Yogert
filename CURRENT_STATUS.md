@@ -6,8 +6,8 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 - Last verified: 2026-12-27 (Asia/Bangkok)
 - Repository: `josurapatt/Greek-Yogert`
-- Integrated branch: `main` (`efd6f672` — PR #40 V4-0 CSS Foundation & PR #41 V4-1 Staff POS Core merged into `main`, no Production deploy yet; PR #35 & PR #37 promoted and live; PR #38 `feat/promotional-discount-system` rules promoted)
-- Active Phase V4-2 (`feat/v4-2-catalogue-settings-dev`): 4-tab Catalogue (`เช็คของหมด | เมนูหลัก | ตัวเลือก / ท็อปปิ้ง | โปรโมชั่น`), modal red `ยกเลิก`, hidden discontinued items in `เช็คของหมด`, dynamic managed categories synced with POS & Reports, standalone Choice Pool + many-to-many assignment, read-only 5-channel prices, reorder mode, and Settings/Dev `>= 44px` touch polish. Draft PR #39 (`feat/v4-ui-redesign-mockup`) remains open strictly as V4 blueprint.
+- Integrated branch: `main` (`e36e686b` — PR #40 V4-0 CSS Foundation, PR #41 V4-1 Staff POS Core, & PR #42 V4-2 Catalogue/Settings/Dev merged into `main`, no Production deploy yet; PR #35 & PR #37 promoted and live; PR #38 `feat/promotional-discount-system` rules promoted)
+- Active Phase V4-3 (`feat/v4-3-customer-qr`): Isolated Customer QR storefront redesign (`CustomerOrderPage`, `CustomerStatusPage`, `CustomerUnavailablePage`, `.customer-*`-scoped `src/customer.css`) with category pills, `ProductImage` poster previews, promo strikethrough, `>= 44px` controls, and zero Staff/Dev/channel/payment leaks. Draft PR #39 (`feat/v4-ui-redesign-mockup`) remains open strictly as V4 blueprint. Final Consolidated UAT Preview targets `greek-yogert-customer-uat-2026` (Hosting-only, channel `v4-final-consolidated-preview`).
 - Closed Draft PR #14: `feature/light-purple-ui-refresh` (`b36f8a8`) — **Closed** (superseded by PR #31)
 - Configurable Catalogue workstream: **Closed** (WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 complete / signed off; **WP-CC-04 dropped — won't do** per owner decision)
 

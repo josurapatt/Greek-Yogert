@@ -1,3 +1,4 @@
+import { CheckCircle2, Clock, XCircle } from "lucide-react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -19,6 +20,7 @@ export default function CustomerStatusPage() {
   const { uid, loading } = useCustomer();
   const [request, setRequest] = useState<CustomerOrderRequest | null>(null);
   const [error, setError] = useState("");
+
   useEffect(() => {
     if (!db || !uid || !requestId) return;
     let active = true;
@@ -54,61 +56,117 @@ export default function CustomerStatusPage() {
       stop();
     };
   }, [uid, requestId]);
+
   if (loading)
     return (
       <main className="customer-page">
-        <p>กำลังเปิดสถานะ…</p>
+        <div className="customer-loading-card">
+          <div className="customer-brand-mark">G&amp;M</div>
+          <p>กำลังเปิดสถานะ…</p>
+        </div>
       </main>
     );
+
   if (error)
     return (
       <main className="customer-page">
-        <p className="validation">{error}</p>
-        <p>
-          ระบบยังเก็บรหัสคำขอเดิมไว้และจะไม่สร้างคำขอใหม่
-          กรุณาลองเปิดสถานะอีกครั้งด้วยเบราว์เซอร์เดิม
-        </p>
-        <button className="secondary" onClick={() => window.location.reload()}>
-          ลองเปิดสถานะอีกครั้ง
-        </button>
+        <section className="customer-status-card">
+          <p className="validation">{error}</p>
+          <p>
+            ระบบยังเก็บรหัสคำขอเดิมไว้และจะไม่สร้างคำขอใหม่
+            กรุณาลองเปิดสถานะอีกครั้งด้วยเบราว์เซอร์เดิม
+          </p>
+          <button
+            type="button"
+            className="customer-btn-secondary"
+            onClick={() => window.location.reload()}
+          >
+            ลองเปิดสถานะอีกครั้ง
+          </button>
+        </section>
       </main>
     );
+
   if (!request)
     return (
       <main className="customer-page">
-        <p>กำลังอัปเดตสถานะ…</p>
+        <div className="customer-loading-card">
+          <div className="customer-brand-mark">G&amp;M</div>
+          <p>กำลังอัปเดตสถานะ…</p>
+        </div>
       </main>
     );
+
+  const isRejected =
+    request.status === "ปฏิเสธ" || request.status === "ยกเลิก";
+  const isWaiting = request.status === waitingForShop;
+
   return (
     <main className="customer-page">
-      {runtimeConfig.isCustomerQrUat && (
-        <span className="demo-pill">โหมดทดลอง</span>
-      )}
-      <h1>{request.status}</h1>
-      {request.queueNumber ? (
-        <p>
-          เลขคิวของคุณ: <strong>{request.queueNumber}</strong>
-        </p>
-      ) : (
-        <p>ร้านได้รับคำขอแล้ว และจะกำหนดเลขคิวหลังยืนยัน</p>
-      )}
-      <p>อัปเดตล่าสุด {formatThaiDateTime(request.updatedAt)}</p>
-      <section className="customer-cart">
-        {request.items.map((item) => (
-          <OrderItemSummary item={item} key={item.id} />
-        ))}
-        <strong>{money(request.total)}</strong>
-        {request.rejectionReason && <p>เหตุผล: {request.rejectionReason}</p>}
+      <header className="customer-header">
+        <div className="customer-header-brand">
+          <div className="customer-brand-mark" aria-hidden="true">
+            G&amp;M
+          </div>
+          <div>
+            <strong>Greek &amp; More</strong>
+            <p>ติดตามสถานะคำสั่งซื้อ</p>
+          </div>
+        </div>
+        {runtimeConfig.isCustomerQrUat && (
+          <span className="customer-uat-pill">โหมดทดลอง</span>
+        )}
+      </header>
+
+      <section className="customer-status-card">
+        <div className="customer-status-hero">
+          {isRejected ? (
+            <XCircle size={48} color="#b42318" aria-hidden="true" />
+          ) : isWaiting ? (
+            <Clock size={48} color="#7161ad" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 size={48} color="#1f7a44" aria-hidden="true" />
+          )}
+          <h1>{request.status}</h1>
+          {request.queueNumber ? (
+            <p className="customer-queue-pill">
+              เลขคิวของคุณ: <strong>{request.queueNumber}</strong>
+            </p>
+          ) : (
+            <p className="customer-status-sub">
+              ร้านได้รับคำขอแล้ว และจะกำหนดเลขคิวหลังยืนยัน
+            </p>
+          )}
+          <small className="customer-status-time">
+            อัปเดตล่าสุด {formatThaiDateTime(request.updatedAt)}
+          </small>
+        </div>
+
+        <div className="customer-cart">
+          {request.items.map((item) => (
+            <OrderItemSummary item={item} key={item.id} />
+          ))}
+          <div className="customer-cart-total-row">
+            <span>ยอดรวม (ชำระที่หน้าร้าน)</span>
+            <strong>{money(request.total)}</strong>
+          </div>
+          {request.rejectionReason && (
+            <p className="customer-rejection-note">
+              เหตุผล: {request.rejectionReason}
+            </p>
+          )}
+        </div>
+
+        {isWaiting ? (
+          <p className="customer-waiting-note">
+            คำขอนี้ยังรอร้านยืนยัน กรุณาเก็บหน้านี้ไว้ดูสถานะ
+          </p>
+        ) : (
+          <Link className="customer-btn-secondary" to="/order">
+            สั่งรายการใหม่
+          </Link>
+        )}
       </section>
-      {request.status === waitingForShop ? (
-        <p className="notice">
-          คำขอนี้ยังรอร้านยืนยัน กรุณาเก็บหน้านี้ไว้ดูสถานะ
-        </p>
-      ) : (
-        <Link className="secondary" to="/order">
-          สั่งรายการใหม่
-        </Link>
-      )}
     </main>
   );
 }

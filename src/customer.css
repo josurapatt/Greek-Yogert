@@ -1,120 +1,486 @@
+/*
+ * Greek & More — Isolated Customer QR Storefront (Phase V4-3)
+ * STRICT RULE: Every class selector MUST start with `.customer-`
+ */
+
 .customer-page {
-  max-width: 760px;
+  max-width: 820px;
   margin: 0 auto;
-  padding: 24px 16px 48px;
-  color: #342040;
+  padding: 16px 14px 56px;
+  color: var(--text-primary, #29263b);
+  min-height: 100vh;
 }
-.customer-page header {
-  margin-bottom: 20px;
+
+.customer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 1px solid #e7e3ed;
+  box-shadow: 0 4px 16px rgba(79, 61, 112, 0.06);
 }
-.customer-page h1 {
-  margin: 10px 0 6px;
+
+.customer-header-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
 }
+
+.customer-brand-mark {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #7161ad, #57468f);
+  color: #ffffff;
+  display: inline-grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 0.95rem;
+  letter-spacing: -1px;
+  box-shadow: 0 6px 14px rgba(113, 97, 173, 0.24);
+}
+
+.customer-header h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.customer-header p {
+  margin: 2px 0 0;
+  font-size: 0.84rem;
+  color: #6b617a;
+}
+
+.customer-uat-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.76rem;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.customer-loading-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 48px 16px;
+  text-align: center;
+  color: #6b617a;
+}
+
+.customer-notice-card {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
 .customer-unavailable {
   min-height: 100vh;
   display: grid;
   place-content: center;
-  justify-items: center;
+  padding: 20px;
+}
+
+.customer-unavailable-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: 460px;
+  padding: 36px 24px;
+  border-radius: 24px;
+  background: #ffffff;
+  border: 1px solid #e7e3ed;
+  box-shadow: 0 12px 32px rgba(79, 61, 112, 0.1);
   text-align: center;
 }
-.customer-unavailable p {
-  max-width: 520px;
+
+.customer-unavailable-card h1 {
+  margin: 0;
+  font-size: 1.35rem;
 }
+
+.customer-unavailable-card p {
+  margin: 0;
+  color: #6b617a;
+  line-height: 1.5;
+}
+
+.customer-category-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.customer-cat-pill {
+  min-height: 44px;
+  min-width: 56px;
+  padding: 0.45rem 0.95rem;
+  border-radius: 999px;
+  border: 1.5px solid #e7e3ed;
+  background: #ffffff;
+  color: #6b617a;
+  font-weight: 700;
+  font-size: 0.88rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.customer-cat-pill-active {
+  background: #57468f;
+  border-color: #57468f;
+  color: #ffffff;
+}
+
+.customer-menu-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (min-width: 720px) {
+  .customer-menu-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.customer-product-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  padding: 10px;
+  border-radius: 18px;
+  border: 1.5px solid #e7e3ed;
+  background: #ffffff;
+  box-shadow: 0 3px 12px rgba(79, 61, 112, 0.06);
+  cursor: pointer;
+  touch-action: manipulation;
+  min-width: 0;
+}
+
+.customer-product-card:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.customer-product-thumb {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 12px;
+  background: #f5f2fa;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+.customer-product-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.customer-product-emoji {
+  font-size: 2.3rem;
+}
+
+.customer-thumb-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
+.customer-product-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+}
+
+.customer-product-body h2 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #29263b;
+  line-height: 1.25;
+}
+
+.customer-product-desc {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #6b617a;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.customer-product-foot {
+  margin-top: auto;
+  padding-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.customer-price-regular {
+  font-size: 1rem;
+  color: #57468f;
+}
+
+.customer-add-chip {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #ebe6f6;
+  color: #57468f;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .customer-cart {
   display: grid;
   gap: 10px;
-  margin-top: 22px;
+  margin-top: 20px;
   padding: 16px;
-  border-radius: 18px;
-  background: #fff;
-  box-shadow: 0 6px 24px #32134c16;
+  border-radius: 20px;
+  background: #ffffff;
+  border: 1px solid #e7e3ed;
+  box-shadow: 0 6px 24px rgba(50, 19, 76, 0.08);
 }
+
 .customer-cart h2 {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
+  font-size: 1.08rem;
 }
+
 .customer-cart p {
   margin: 0;
 }
+
 .customer-cart em {
   display: block;
   color: #b42318;
   font-style: normal;
 }
+
 .customer-cart input,
 .customer-cart textarea {
   width: 100%;
+  min-height: 44px;
   box-sizing: border-box;
-  padding: 11px;
-  border: 1px solid #d8cce1;
-  border-radius: 10px;
+  padding: 11px 12px;
+  border: 1.5px solid #d8cce1;
+  border-radius: 12px;
   font: inherit;
+  color: #29263b;
 }
+
 .customer-cart textarea {
   min-height: 76px;
   resize: vertical;
 }
+
 .customer-cart-line {
   display: grid;
   gap: 8px;
   padding: 12px 0;
   border-bottom: 1px solid #eee7f3;
 }
+
 .customer-cart-line-heading {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
 }
+
 .customer-cart-actions,
 .customer-cart-quantity {
   display: flex;
   align-items: center;
   gap: 8px;
 }
+
 .customer-cart-actions button,
 .customer-cart-quantity button {
   display: inline-grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   padding: 0;
-  border: 1px solid #d8cce1;
-  border-radius: 10px;
-  background: #fff;
-  color: #5f3a70;
+  border: 1.5px solid #d8cce1;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #57468f;
   cursor: pointer;
+  touch-action: manipulation;
 }
-.customer-cart-actions svg,
-.customer-cart-quantity svg {
-  width: 17px;
-  height: 17px;
-}
+
 .customer-cart-quantity button:disabled {
   cursor: not-allowed;
   opacity: 0.45;
 }
+
 .customer-cart-quantity b {
-  min-width: 24px;
+  min-width: 26px;
   text-align: center;
+  font-size: 1rem;
 }
+
 .customer-cart-empty {
-  padding: 12px 0;
+  padding: 14px 0;
   color: #775e80;
   text-align: center;
 }
+
 .customer-cart-options {
   color: #775e80;
   font-size: 0.9rem;
 }
+
 .customer-field-helper {
   display: block;
   margin-top: -4px;
   color: #775e80;
   text-align: right;
 }
+
+.customer-cart-total-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #d8cce1;
+  font-size: 1rem;
+}
+
+.customer-cart-total-row strong {
+  font-size: 1.35rem;
+  color: #57468f;
+}
+
+.customer-submit-btn {
+  min-height: 48px;
+  width: 100%;
+  border: none;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #7161ad, #57468f);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1rem;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 8px 18px rgba(113, 97, 173, 0.28);
+}
+
+.customer-submit-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.customer-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 1rem;
+  border-radius: 12px;
+  border: 1.5px solid #d8cce1;
+  background: #ffffff;
+  color: #57468f;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.customer-status-card {
+  display: grid;
+  gap: 14px;
+  padding: 20px 16px;
+  border-radius: 22px;
+  background: #ffffff;
+  border: 1px solid #e7e3ed;
+  box-shadow: 0 8px 24px rgba(79, 61, 112, 0.08);
+}
+
+.customer-status-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+
+.customer-status-hero h1 {
+  margin: 4px 0 0;
+  font-size: 1.45rem;
+}
+
+.customer-queue-pill {
+  margin: 4px 0 0;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: #ebe6f6;
+  color: #57468f;
+  font-size: 1.1rem;
+}
+
+.customer-status-sub {
+  margin: 0;
+  color: #6b617a;
+}
+
+.customer-status-time {
+  color: #775e80;
+}
+
+.customer-waiting-note {
+  margin: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: #faf7ff;
+  color: #57468f;
+  font-weight: 700;
+  text-align: center;
+}
+
+.customer-rejection-note {
+  color: #b42318;
+  font-weight: 700;
+}
+
 .customer-price-group {
   display: flex;
   flex-wrap: wrap;
@@ -122,21 +488,24 @@
   gap: 0.35rem;
   min-width: 0;
 }
+
 .customer-price-original {
   color: #8b7b95;
   font-size: 0.85rem;
   text-decoration: line-through;
   white-space: nowrap;
 }
+
 .customer-price-discounted {
   color: #b42318;
   font-weight: 800;
   white-space: nowrap;
 }
+
 .customer-promo-badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.1rem 0.45rem;
+  padding: 0.14rem 0.48rem;
   border-radius: 999px;
   background: #fde8e8;
   color: #b42318;
@@ -145,6 +514,7 @@
   line-height: 1.3;
   white-space: nowrap;
 }
+
 .customer-promo-saving {
   color: #2f7d44;
   font-size: 0.85rem;
