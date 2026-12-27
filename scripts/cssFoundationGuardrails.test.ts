@@ -118,4 +118,20 @@ describe("Phase V4-0 CSS foundation guardrails", () => {
       );
     }
   });
+
+  it("loads unified IBM Plex Sans Thai webfont and fixes Thai eyebrow spacing", () => {
+    const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
+    expect(html).toContain("fonts.gstatic.com");
+    expect(html).toContain("IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap");
+
+    const tokens = readFileSync(resolve(process.cwd(), "src/tokens.css"), "utf8");
+    expect(tokens).toMatch(/--font-sans:\s*"IBM Plex Sans Thai"/);
+
+    const styles = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8");
+    const eyebrowMatch = styles.match(/(?:^|\n)\.eyebrow\s*\{([^}]+)\}/);
+    expect(eyebrowMatch, "Missing .eyebrow rule in src/styles.css").not.toBeNull();
+    const eyebrowBody = eyebrowMatch?.[1] ?? "";
+    expect(eyebrowBody).toMatch(/letter-spacing:\s*0(?:\s|;|px|$)/);
+    expect(eyebrowBody).not.toMatch(/letter-spacing:\s*\.?\d+(\.\d+)?em/);
+  });
 });
