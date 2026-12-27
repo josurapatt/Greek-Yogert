@@ -1,7 +1,17 @@
-import { Copy, Plus, Save, Tag } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUpDown,
+  Copy,
+  FolderCog,
+  Plus,
+  Save,
+  Search,
+  Tag,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import CategoryManagerModal from "../components/CategoryManagerModal";
 import GlobalPackagingAvailabilityToggle from "../components/GlobalPackagingAvailabilityToggle";
 import OptionGroupManager from "../components/OptionGroupManager";
+import { ReorderBanner, ReorderCardControls } from "../components/PosReorderKit";
 import ProductImage from "../components/ProductImage";
 import ProductImageUploadField from "../components/ProductImageUploadField";
 import ProductOptionAssignmentsField from "../components/ProductOptionAssignmentsField";
@@ -10,7 +20,12 @@ import StorePromotionModal from "../components/StorePromotionModal";
 import { catalogueAdminErrorMessage } from "../catalogueAdmin";
 import { normalizeProduct, toppings } from "../data";
 import { useShowLegacyFields } from "../devMode";
-import { getChannelRules, getProductPrice, money } from "../lib";
+import {
+  getChannelRules,
+  getChoiceSurcharge,
+  getProductPrice,
+  money,
+} from "../lib";
 import { productSelectedOptionLimits } from "../customerRequestPolicy";
 import {
   fallbackOptionGroups,
@@ -29,24 +44,40 @@ import {
   formatScheduleSummary,
   isScheduleActive,
   resolveProductPromotion,
+  validateChoicePromotion,
   validateProductPromotion,
 } from "../utils/discountPricing";
+import {
+  applyProductOrder,
+  getProductCategoryName,
+  loadManagedCategories,
+  loadProductCategoryOverrides,
+  loadProductOrder,
+  saveManagedCategories,
+  saveProductCategoryOverrides,
+  saveProductOrder,
+  type ManagedCategory,
+} from "../utils/posPreferences";
 import {
   partitionProductsForManagement,
   type OptimisticProductState,
 } from "../utils/productSorting";
+import { showStaffToast } from "../utils/staffToastBus";
 import { createToggleCoalescer } from "../utils/toggleCoalescer";
+import { useReorderDraft } from "../utils/useReorderDraft";
 import type {
   ChannelGroup,
   ChannelToppingRules,
+  ChoicePromotionConfig,
   OptionChoice,
   OptionGroup,
   OrderChannel,
   Product,
   ProductDisabledSource,
+  ProductPromotionConfig,
 } from "../types";
 
-type ProductsTab = "availability" | "products" | "groups";
+type ProductsTab = "availability" | "products" | "groups" | "promotions";
 
 const blankProduct = (catalogueToppings: OptionChoice[]) =>
   normalizeProduct({
@@ -128,6 +159,7 @@ export default function ProductsPage() {
 
   const [activeTab, setActiveTab] = useState<ProductsTab>("availability");
   const [editing, setEditing] = useState<Product | null>(null);
+  const [editingCategory, setEditingCategory] = useState<string>("");
   const [saved, setSaved] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -144,8 +176,39 @@ export default function ProductsPage() {
       product: Product;
     }>(),
   );
-  const { primary: primaryProducts, menuDisabled: menuDisabledProducts } =
+
+  // Managed categories & shared card ordering (localStorage-backed)
+  const [managedCategories, setManagedCategories] = useState<ManagedCategory[]>(
+    () => loadManagedCategories(),
+  );
+  const [categoryOverrides, setCategoryOverrides] = useState<
+    Record<string, string>
+  >(() => loadProductCategoryOverrides());
+  const [productOrderIds, setProductOrderIds] = useState<string[]>(() =>
+    loadProductOrder(),
+  );
+  const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const reorder = useReorderDraft();
+
+  const { primary: rawPrimary, menuDisabled: rawMenuDisabled } =
     partitionProductsForManagement(storedProducts, optimisticProductState);
+  const primaryProducts = useMemo(
+    () => applyProductOrder(rawPrimary, productOrderIds),
+    [rawPrimary, productOrderIds],
+  );
+  const menuDisabledProducts = useMemo(
+    () => applyProductOrder(rawMenuDisabled, productOrderIds),
+    [rawMenuDisabled, productOrderIds],
+  );
+
+  const displayedPrimary = useMemo(() => {
+    if (!reorder.active) return primaryProducts;
+    const byId = new Map(primaryProducts.map((p) => [p.id, p]));
+    return reorder.draftIds
+      .map((id) => byId.get(id))
+      .filter((p): p is Product => Boolean(p));
+  }, [reorder.active, reorder.draftIds, primaryProducts]);
+
   const [productStatusError, setProductStatusError] = useState("");
   const [pendingChoiceIds, setPendingChoiceIds] = useState<Set<string>>(
     () => new Set(),
@@ -154,12 +217,19 @@ export default function ProductsPage() {
     Record<string, boolean>
   >({});
   const [choiceError, setChoiceError] = useState("");
+
+  // Promotions Tab state
   const [storePromoOpen, setStorePromoOpen] = useState(false);
   const [itemPromoModalOpen, setItemPromoModalOpen] = useState(false);
+  const [promoSearch, setPromoSearch] = useState("");
+  const [promoProductTarget, setPromoProductTarget] = useState<Product | null>(
+    null,
+  );
+  const [promoChoiceTarget, setPromoChoiceTarget] =
+    useState<OptionChoice | null>(null);
+  const [promoError, setPromoError] = useState("");
+  const toppingPromoSectionRef = useRef<HTMLDivElement | null>(null);
 
-  // Clear optimistic overrides ONLY when no write is in flight for that ID,
-  // the committed revision matches, and stored state equals expected state.
-  // This prevents delayed snapshots or earlier completions from bouncing toggles.
   useEffect(() => {
     setOptimisticProductState((current) => {
       const entries = Object.entries(current);
@@ -174,7 +244,10 @@ export default function ProductsPage() {
           stored.active === false ? (stored.disabledSource ?? null) : null;
         const expectedSource =
           expected.active === false ? (expected.disabledSource ?? null) : null;
-        if (stored.active === expected.active && storedSource === expectedSource) {
+        if (
+          stored.active === expected.active &&
+          storedSource === expectedSource
+        ) {
           delete next[id];
           changed = true;
         }
@@ -234,6 +307,21 @@ export default function ProductsPage() {
       };
     });
 
+  const openEditor = (product: Product) => {
+    setSaveError("");
+    setEditing(normalizeProduct(product));
+    setEditingCategory(
+      getProductCategoryName(product, categoryOverrides, managedCategories),
+    );
+  };
+
+  const openNewProduct = () => {
+    setSaveError("");
+    const blank = blankProduct(catalogueToppings);
+    setEditing(blank);
+    setEditingCategory(managedCategories[0]?.name ?? "เมนูแนะนำ");
+  };
+
   const save = async () => {
     if (!editing?.name.trim() || editing.price < 0) return;
     const promoErrors = validateProductPromotion(editing.promotion, editing);
@@ -249,6 +337,14 @@ export default function ProductsPage() {
         ? { ...editing, disabledSource: undefined }
         : editing;
       await saveProduct(productToSave);
+      if (editingCategory) {
+        const nextOverrides = {
+          ...categoryOverrides,
+          [editing.id]: editingCategory,
+        };
+        setCategoryOverrides(nextOverrides);
+        saveProductCategoryOverrides(nextOverrides);
+      }
       setSaved(editing.id);
       setEditing(null);
       setItemPromoModalOpen(false);
@@ -265,9 +361,73 @@ export default function ProductsPage() {
     }
   };
 
-  const openEditor = (product: Product) => {
-    setSaveError("");
-    setEditing(normalizeProduct(product));
+  // Discontinue / Restore actions strictly inside Edit Product Modal
+  const handleDiscontinueFromModal = async () => {
+    if (!editing || saving) return;
+    const snapshot = structuredClone(editing);
+    try {
+      setSaving(true);
+      setSaveError("");
+      await saveProduct({
+        ...editing,
+        active: false,
+        disabledSource: "menu",
+      });
+      setEditing(null);
+      showStaffToast({
+        message: `ยกเลิกขาย "${snapshot.name}" แล้ว (ย้ายลงด้านล่างในเมนูหลัก)`,
+        onUndo: async () => {
+          await saveProduct({
+            ...snapshot,
+            active: true,
+            disabledSource: undefined,
+          });
+        },
+      });
+    } catch (cause) {
+      setSaveError(
+        catalogueAdminErrorMessage(
+          cause,
+          "ไม่สามารถยกเลิกขายเมนูได้ กรุณาลองใหม่",
+        ),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRestoreFromModal = async () => {
+    if (!editing || saving) return;
+    const snapshot = structuredClone(editing);
+    try {
+      setSaving(true);
+      setSaveError("");
+      await saveProduct({
+        ...editing,
+        active: true,
+        disabledSource: undefined,
+      });
+      setEditing(null);
+      showStaffToast({
+        message: `เปิดขาย "${snapshot.name}" อีกครั้งแล้ว`,
+        onUndo: async () => {
+          await saveProduct({
+            ...snapshot,
+            active: false,
+            disabledSource: "menu",
+          });
+        },
+      });
+    } catch (cause) {
+      setSaveError(
+        catalogueAdminErrorMessage(
+          cause,
+          "ไม่สามารถเปิดขายเมนูได้ กรุณาลองใหม่",
+        ),
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   const toggleProductActive = async (
@@ -304,8 +464,6 @@ export default function ProductsPage() {
     });
     setProductStatusError("");
 
-    // If a flush loop is already active for this product, it will pick up the
-    // latest coalesced intent right after the current write completes.
     if (!shouldStartFlush) return;
 
     while (true) {
@@ -402,39 +560,181 @@ export default function ProductsPage() {
     }
   };
 
-  const activeChoices = optionGroups
-    .filter((group) => group.active)
-    .flatMap((group) =>
-      group.choices
-        .filter((choice) => choice.active)
-        .map((choice) => ({ group, choice })),
-    )
-    .sort(
-      (left, right) =>
-        left.group.displayOrder - right.group.displayOrder ||
-        left.choice.displayOrder - right.choice.displayOrder ||
-        left.choice.id.localeCompare(right.choice.id),
+  const handleSaveCategories = (
+    nextCategories: ManagedCategory[],
+    renames: Array<{ oldName: string; newName: string }>,
+  ) => {
+    setManagedCategories(nextCategories);
+    saveManagedCategories(nextCategories);
+    if (renames.length > 0) {
+      const renameMap = new Map(renames.map((r) => [r.oldName, r.newName]));
+      const nextOverrides = { ...categoryOverrides };
+      let changed = false;
+      for (const product of storedProducts) {
+        const current = getProductCategoryName(
+          product,
+          categoryOverrides,
+          managedCategories,
+        );
+        const renamed = renameMap.get(current);
+        if (renamed) {
+          nextOverrides[product.id] = renamed;
+          changed = true;
+        }
+      }
+      if (changed) {
+        setCategoryOverrides(nextOverrides);
+        saveProductCategoryOverrides(nextOverrides);
+      }
+    }
+    setCategoryModalOpen(false);
+    showStaffToast({
+      message: "บันทึกหมวดหมู่เมนูแล้ว (ซิงก์กับ POS เรียบร้อย)",
+      durationMs: 3000,
+    });
+  };
+
+  const categoryUsageCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const p of storedProducts) {
+      const name = getProductCategoryName(
+        p,
+        categoryOverrides,
+        managedCategories,
+      );
+      counts[name] = (counts[name] ?? 0) + 1;
+    }
+    return counts;
+  }, [storedProducts, categoryOverrides, managedCategories]);
+
+  const handleSaveProductReorder = () => {
+    const prevOrder = [...productOrderIds];
+    const hiddenIds = menuDisabledProducts.map((p) => p.id);
+    const finalOrder = [...reorder.draftIds, ...hiddenIds];
+    setProductOrderIds(finalOrder);
+    saveProductOrder(finalOrder);
+    reorder.cancel();
+    showStaffToast({
+      message: "บันทึกลำดับเมนูแล้ว (ซิงก์ POS / เมนูหลัก / เช็คของหมด)",
+      onUndo: () => {
+        setProductOrderIds(prevOrder);
+        saveProductOrder(prevOrder);
+      },
+    });
+  };
+
+  // Deduplicate active choices by availabilityId so shared choices (like กล้วย) toggle once across all groups
+  const deduplicatedActiveChoices = useMemo(() => {
+    const map = new Map<
+      string,
+      { choice: OptionChoice; groupNames: string[]; minOrder: number }
+    >();
+    for (const group of optionGroups.filter((g) => g.active)) {
+      for (const choice of group.choices.filter((c) => c.active)) {
+        const key = choice.availabilityId ?? choice.id;
+        const existing = map.get(key);
+        if (!existing) {
+          map.set(key, {
+            choice,
+            groupNames: [group.displayName],
+            minOrder: group.displayOrder * 1000 + choice.displayOrder,
+          });
+        } else {
+          if (!existing.groupNames.includes(group.displayName)) {
+            existing.groupNames.push(group.displayName);
+          }
+        }
+      }
+    }
+    return [...map.entries()]
+      .sort(([, a], [, b]) => a.minOrder - b.minOrder)
+      .map(([availabilityId, data]) => ({ availabilityId, ...data }));
+  }, [optionGroups]);
+
+  const saveQuickProductPromo = async (
+    product: Product,
+    nextConfig: ProductPromotionConfig,
+  ) => {
+    const errors = validateProductPromotion(nextConfig, product);
+    if (errors.length > 0) {
+      setPromoError(errors.join(" • "));
+      return;
+    }
+    setPromoError("");
+    await saveProduct({ ...product, promotion: nextConfig });
+    setPromoProductTarget(null);
+    showStaffToast({
+      message: `บันทึกโปรโมชั่นสำหรับ "${product.name}" แล้ว`,
+      durationMs: 2500,
+    });
+  };
+
+  const saveQuickChoicePromo = async (
+    choice: OptionChoice,
+    nextConfig: ChoicePromotionConfig,
+  ) => {
+    const errors = validateChoicePromotion(
+      nextConfig,
+      choice,
+      getChoiceSurcharge,
     );
+    if (errors.length > 0) {
+      setPromoError(errors.join(" • "));
+      return;
+    }
+    setPromoError("");
+    await savePromotions?.({
+      ...promotions,
+      choicePromotions: {
+        ...promotions.choicePromotions,
+        [choice.id]: nextConfig,
+      },
+    });
+    setPromoChoiceTarget(null);
+    showStaffToast({
+      message: `บันทึกโปรโมชั่นตัวเลือก "${choice.name}" แล้ว`,
+      durationMs: 2500,
+    });
+  };
+
+  const isEditingExisting = Boolean(
+    editing && storedProducts.some((p) => p.id === editing.id),
+  );
+
+  const filteredPromoProducts = useMemo(() => {
+    const q = promoSearch.trim().toLocaleLowerCase("th");
+    return primaryProducts.filter(
+      (p) => !q || p.name.toLocaleLowerCase("th").includes(q),
+    );
+  }, [primaryProducts, promoSearch]);
 
   return (
-    <div className="page">
-      <div className="page-heading">
+    <div className="page v4-catalogue-page">
+      <div className="page-heading v4-page-heading">
         <div>
-          <p className="eyebrow">เมนู ราคา และสถานะขาย</p>
+          <p className="eyebrow">เมนู ราคา ตัวเลือก และโปรโมชั่น</p>
           <h1>จัดการสินค้า</h1>
-          <p>เช็กของหมด แก้ไขเมนูหลัก และจัดการกลุ่มตัวเลือกได้ในหน้าเดียว</p>
+          <p>เช็กของหมด จัดการเมนูหลัก คลังตัวเลือก และโปรโมชั่นใน 4 แท็บแยกชัด</p>
         </div>
         {activeTab === "products" && (
-          <button
-            className="primary"
-            type="button"
-            onClick={() => {
-              setSaveError("");
-              setEditing(blankProduct(catalogueToppings));
-            }}
-          >
-            <Plus /> เพิ่มสินค้า
-          </button>
+          <div className="v4-section-actions">
+            <button
+              type="button"
+              className="v4-btn v4-btn-secondary"
+              disabled={reorder.active}
+              onClick={() => setCategoryModalOpen(true)}
+            >
+              <FolderCog size={16} /> จัดการหมวดหมู่
+            </button>
+            <button
+              className="primary v4-btn v4-btn-primary"
+              type="button"
+              disabled={reorder.active}
+              onClick={openNewProduct}
+            >
+              <Plus size={16} /> เพิ่มสินค้า
+            </button>
+          </div>
         )}
       </div>
 
@@ -445,22 +745,33 @@ export default function ProductsPage() {
         </div>
       )}
 
-      <div className="page-tabs" role="tablist" aria-label="หมวดจัดการสินค้า">
+      {/* 4 Clean Tabs */}
+      <div
+        className="page-tabs v4-four-tabs"
+        role="tablist"
+        aria-label="หมวดจัดการสินค้า"
+      >
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === "availability"}
           className={activeTab === "availability" ? "tab active" : "tab"}
-          onClick={() => setActiveTab("availability")}
+          onClick={() => {
+            reorder.cancel();
+            setActiveTab("availability");
+          }}
         >
-          เช็กของหมด
+          เช็คของหมด
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === "products"}
           className={activeTab === "products" ? "tab active" : "tab"}
-          onClick={() => setActiveTab("products")}
+          onClick={() => {
+            reorder.cancel();
+            setActiveTab("products");
+          }}
         >
           เมนูหลัก
         </button>
@@ -469,9 +780,24 @@ export default function ProductsPage() {
           role="tab"
           aria-selected={activeTab === "groups"}
           className={activeTab === "groups" ? "tab active" : "tab"}
-          onClick={() => setActiveTab("groups")}
+          onClick={() => {
+            reorder.cancel();
+            setActiveTab("groups");
+          }}
         >
-          กลุ่มตัวเลือก &amp; ท็อปปิ้ง
+          ตัวเลือก / ท็อปปิ้ง
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "promotions"}
+          className={activeTab === "promotions" ? "tab active" : "tab"}
+          onClick={() => {
+            reorder.cancel();
+            setActiveTab("promotions");
+          }}
+        >
+          โปรโมชั่น
         </button>
       </div>
 
@@ -495,99 +821,125 @@ export default function ProductsPage() {
         </div>
       )}
 
-      {activeTab === "availability" && (() => {
-        const renderAvailabilityCard = (product: Product) => {
-          const optState = optimisticProductState[product.id];
-          const isActive = optState ? optState.active : product.active;
-          const disabledSource = optState
-            ? optState.disabledSource
-            : product.disabledSource;
-          const isPending = pendingProductIds.has(product.id);
-          return (
-            <article
-              className={`availability-card availability-product-card ${isActive ? "available" : "sold-out"}`}
-              key={product.id}
-            >
-              <div className="availability-product-info">
-                <ProductImage
-                  product={product}
-                  emojiClassName="availability-emoji"
-                />
-                <div>
-                  <strong>{product.name}</strong>
-                  <small>{money(getProductPrice(product, "หน้าร้าน"))}</small>
-                  {!isActive && disabledSource === "menu" && (
-                    <span className="source-status-pill from-menu">
-                      ปิดจากเมนูหลัก
-                    </span>
-                  )}
-                  {!isActive && disabledSource === "availability" && (
-                    <span className="source-status-pill from-availability">
-                      ของหมดชั่วคราว
-                    </span>
-                  )}
-                </div>
-              </div>
-              <div className="availability-product-action">
-                <span
-                  className={`status ${isActive ? "completed" : "cancelled"}`}
-                >
-                  {isActive ? "เปิดขาย" : "ปิดขาย"}
-                </span>
-                <label className="switch" data-pending={isPending || undefined}>
-                  <input
-                    aria-label={`เปิดขาย ${product.name}`}
-                    aria-busy={isPending || undefined}
-                    type="checkbox"
-                    checked={isActive}
-                    onChange={() =>
-                      void toggleProductActive(product, "availability")
-                    }
-                  />
-                  <span />
-                </label>
-              </div>
-            </article>
-          );
-        };
-        return (
-          <section className="availability-panel" role="tabpanel">
-            <GlobalPackagingAvailabilityToggle className="global-packaging-summary" />
+      {/* TAB 1: เช็คของหมด */}
+      {activeTab === "availability" && (
+        <section className="availability-panel" role="tabpanel">
+          <GlobalPackagingAvailabilityToggle className="global-packaging-summary" />
 
-            <div className="section-heading">
+          <div className="v4-section-head">
+            <div>
               <h2>สถานะเมนูหลัก</h2>
-              <p>เปิดหรือปิดขายเมนูหลักได้อย่างรวดเร็ว มีผลทั้งหน้าร้านและ QR</p>
-            </div>
-            <div className="availability-grid availability-products-grid">
-              {primaryProducts.map(renderAvailabilityCard)}
-            </div>
-            {menuDisabledProducts.length > 0 && (
-              <>
-                <div
-                  className="disabled-section-divider"
-                  role="separator"
-                  aria-label={`ปิดการขายจากเมนูหลัก (${menuDisabledProducts.length} รายการ)`}
-                >
-                  <span>
-                    ปิดการขายจากเมนูหลัก ({menuDisabledProducts.length} รายการ)
-                  </span>
-                </div>
-                <div className="availability-grid availability-products-grid">
-                  {menuDisabledProducts.map(renderAvailabilityCard)}
-                </div>
-              </>
-            )}
-
-            <div className="section-heading">
-              <h2>สถานะตัวเลือก ท็อปปิ้ง และรสชาติ</h2>
               <p>
-                ใช้ร่วมกันทุกช่องทาง หากต้องการแก้ประเภทหรือราคาเพิ่มไปที่แท็บ
-                “กลุ่มตัวเลือก &amp; ท็อปปิ้ง”
+                เปิดหรือปิดขายชั่วคราว มีผลทั้งหน้าร้านและ QR
+                {menuDisabledProducts.length > 0 && (
+                  <span className="v4-hidden-note">
+                    {" "}
+                    · ซ่อนเมนูที่ปิดขายจากเมนูหลัก {menuDisabledProducts.length} รายการ
+                  </span>
+                )}
               </p>
             </div>
-            <div className="availability-grid">
-              {activeChoices.map(({ group, choice }) => {
-                const availabilityId = choice.availabilityId ?? choice.id;
+            {!reorder.active && (
+              <button
+                type="button"
+                className="v4-btn v4-btn-secondary"
+                onClick={() => reorder.start(primaryProducts.map((p) => p.id))}
+              >
+                <ArrowUpDown size={16} /> จัดลำดับ
+              </button>
+            )}
+          </div>
+
+          {reorder.active && (
+            <ReorderBanner
+              label="เมนูหลัก (เช็คของหมด)"
+              onSave={handleSaveProductReorder}
+              onCancel={reorder.cancel}
+            />
+          )}
+
+          <div
+            className={`availability-grid availability-products-grid ${reorder.active ? "is-reordering" : ""}`}
+          >
+            {displayedPrimary.map((product, idx) => {
+              const optState = optimisticProductState[product.id];
+              const isActive = optState ? optState.active : product.active;
+              const disabledSource = optState
+                ? optState.disabledSource
+                : product.disabledSource;
+              const isPending = pendingProductIds.has(product.id);
+              return (
+                <article
+                  data-reorder-id={reorder.active ? product.id : undefined}
+                  className={`availability-card availability-product-card ${isActive ? "available" : "sold-out"} ${reorder.active ? "is-reordering" : ""}`}
+                  key={product.id}
+                >
+                  {reorder.active && (
+                    <ReorderCardControls
+                      index={idx}
+                      total={displayedPrimary.length}
+                      label={product.name}
+                      axis="horizontal"
+                      handleProps={reorder.handleProps(
+                        product.id,
+                        product.name,
+                      )}
+                      onMovePrev={() => reorder.moveBy(idx, -1)}
+                      onMoveNext={() => reorder.moveBy(idx, 1)}
+                    />
+                  )}
+                  <div className="availability-product-info">
+                    <ProductImage
+                      product={product}
+                      emojiClassName="availability-emoji"
+                    />
+                    <div>
+                      <strong>{product.name}</strong>
+                      <small>{money(getProductPrice(product, "หน้าร้าน"))}</small>
+                      {!isActive && disabledSource === "availability" && (
+                        <span className="source-status-pill from-availability">
+                          หมด
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="availability-product-action">
+                    <span
+                      className={`status ${isActive ? "completed" : "cancelled"}`}
+                    >
+                      {isActive ? "เปิดขาย" : "หมด"}
+                    </span>
+                    <label
+                      className="switch"
+                      data-pending={isPending || undefined}
+                    >
+                      <input
+                        aria-label={`เปิดขาย ${product.name}`}
+                        aria-busy={isPending || undefined}
+                        type="checkbox"
+                        disabled={reorder.active}
+                        checked={isActive}
+                        onChange={() =>
+                          void toggleProductActive(product, "availability")
+                        }
+                      />
+                      <span />
+                    </label>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          <div className="section-heading">
+            <h2>สถานะตัวเลือก ท็อปปิ้ง และรสชาติ</h2>
+            <p>
+              รวมรายการซ้ำอัตโนมัติ — ปิดของหมด 1 ครั้งมีผลกับทุกกลุ่มที่ผูกตัวเลือกนั้น
+            </p>
+          </div>
+          <div className="availability-grid">
+            {deduplicatedActiveChoices.map(
+              ({ availabilityId, choice, groupNames }) => {
                 const available =
                   optimisticChoiceAvailable[availabilityId] ??
                   toppingAvailability[availabilityId] !== false;
@@ -595,12 +947,12 @@ export default function ProductsPage() {
                 return (
                   <article
                     className={`availability-card ${available ? "available" : "sold-out"}`}
-                    key={`${group.id}/${choice.id}`}
+                    key={availabilityId}
                   >
                     <div className="availability-choice-info">
                       <strong>{choice.name}</strong>
                       <small>
-                        {group.displayName} ·{" "}
+                        {groupNames.join(", ")} ·{" "}
                         {choice.classification === "premium"
                           ? "พรีเมียม"
                           : "ปกติ"}
@@ -615,7 +967,7 @@ export default function ProductsPage() {
                       </b>
                       <button
                         type="button"
-                        className="secondary availability-card-toggle"
+                        className="secondary availability-card-toggle v4-btn v4-btn-secondary"
                         disabled={isPending}
                         onClick={() =>
                           void changeChoiceAvailability(
@@ -633,82 +985,53 @@ export default function ProductsPage() {
                     </div>
                   </article>
                 );
-              })}
-            </div>
-          </section>
-        );
-      })()}
+              },
+            )}
+          </div>
+        </section>
+      )}
 
+      {/* TAB 2: เมนูหลัก (NO outer toggle switch!) */}
       {activeTab === "products" && (
         <section role="tabpanel">
-          {(() => {
-            const storePromo = promotions.storePromotion;
-            const storeScheduleActive = isScheduleActive(storePromo.schedule);
-            const isStoreLive = storePromo.enabled && storeScheduleActive;
-            return (
-              <article
-                className={`store-promo-banner ${isStoreLive ? "active" : ""}`}
+          <div className="v4-section-head">
+            <div>
+              <h2>เมนูหลักทั้งหมด ({primaryProducts.length} เมนูที่เปิดขาย/หมดชั่วคราว)</h2>
+              <p className="muted">
+                หากต้องการยกเลิกขายถาวรให้กด “แก้ไข” แล้วใช้ปุ่มสีแดงด้านล่างของหน้าต่าง
+              </p>
+            </div>
+            {!reorder.active && (
+              <button
+                type="button"
+                className="v4-btn v4-btn-secondary"
+                onClick={() => reorder.start(primaryProducts.map((p) => p.id))}
               >
-                <div className="store-promo-banner-info">
-                  <div className="store-promo-banner-title">
-                    <Tag />
-                    <h2>โปรโมชั่นเริ่มต้นทั้งร้าน</h2>
-                    <span
-                      className={`status ${isStoreLive ? "completed" : "cancelled"}`}
-                    >
-                      {isStoreLive
-                        ? "กำลังลดราคา"
-                        : storePromo.enabled
-                          ? "นอกช่วงวันที่"
-                          : "ปิดอยู่"}
-                    </span>
-                  </div>
-                  <p>
-                    {storePromo.enabled ? (
-                      <>
-                        หน้าร้าน/QR:{" "}
-                        {formatChannelRuleSummary(storePromo.channels.walkInQr)}{" "}
-                        • LINE MAN:{" "}
-                        {formatChannelRuleSummary(storePromo.channels.lineman)} •
-                        Grab:{" "}
-                        {formatChannelRuleSummary(storePromo.channels.grab)} •{" "}
-                        {formatScheduleSummary(storePromo.schedule)}
-                        {storePromo.applyToToppings
-                          ? " • รวมท็อปปิ้ง"
-                          : " • เฉพาะเมนูหลัก"}
-                      </>
-                    ) : (
-                      "ยังไม่ได้เปิดใช้โปรโมชั่นทั้งร้าน กดตั้งค่าเพื่อกำหนดส่วนลดรายช่องทางหรือช่วงวันที่"
-                    )}
-                  </p>
-                </div>
-                <div className="store-promo-banner-actions">
-                  <button
-                    className="secondary"
-                    type="button"
-                    onClick={() => setActiveTab("groups")}
-                  >
-                    ส่วนลดท็อปปิ้ง
-                  </button>
-                  <button
-                    className="primary"
-                    type="button"
-                    onClick={() => setStorePromoOpen(true)}
-                  >
-                    ตั้งค่าโปรโมชั่นทั้งร้าน
-                  </button>
-                </div>
-              </article>
-            );
-          })()}
+                <ArrowUpDown size={16} /> จัดลำดับ
+              </button>
+            )}
+          </div>
+
+          {reorder.active && (
+            <ReorderBanner
+              label="เมนูหลัก"
+              onSave={handleSaveProductReorder}
+              onCancel={reorder.cancel}
+            />
+          )}
+
           {(() => {
-            const renderManageCard = (product: Product) => {
+            const renderManageCard = (product: Product, index?: number) => {
               const optState = optimisticProductState[product.id];
               const isActive = optState ? optState.active : product.active;
               const disabledSource = optState
                 ? optState.disabledSource
                 : product.disabledSource;
-              const isPending = pendingProductIds.has(product.id);
+              const categoryName = getProductCategoryName(
+                product,
+                categoryOverrides,
+                managedCategories,
+              );
               const walkInPromo = resolveProductPromotion(
                 product,
                 "หน้าร้าน",
@@ -727,12 +1050,6 @@ export default function ProductsPage() {
               const walkInBadge = formatPromotionBadge(
                 walkInPromo.appliedPromotion,
               );
-              const optedOut =
-                product.promotion?.inheritStoreDiscount === false &&
-                product.promotion?.overrideMode !== "custom";
-              const hasCustomOverride =
-                product.promotion?.inheritStoreDiscount === false &&
-                product.promotion?.overrideMode === "custom";
               const renderPrice = (
                 label: string,
                 promo: ReturnType<typeof resolveProductPromotion>,
@@ -747,83 +1064,86 @@ export default function ProductsPage() {
                     {label} {money(promo.originalPrice)}
                   </span>
                 );
+              const showReorder = reorder.active && index !== undefined;
+
               return (
                 <article
-                  className={`manage-card ${!isActive ? "disabled" : ""}`}
+                  data-reorder-id={showReorder ? product.id : undefined}
+                  className={`manage-card v4-manage-card-clean ${!isActive ? "disabled" : ""} ${showReorder ? "is-reordering" : ""}`}
                   key={product.id}
                 >
-                  <ProductImage
-                    product={product}
-                    emojiClassName="manage-emoji"
-                  />
-                  <div>
-                    <h2>{product.name}</h2>
-                    <div className="manage-card-prices">
-                      {renderPrice("หน้าร้าน/QR", walkInPromo)}
-                      {renderPrice("LINE MAN", linemanPromo)}
-                      {renderPrice("Grab", grabPromo)}
-                    </div>
-                    <div className="manage-card-meta">
-                      <strong>
-                        {productOptionSummary(product, optionGroups)}
-                      </strong>
-                      {walkInBadge && (
-                        <span className="promo-pill">
-                          {walkInPromo.appliedPromotion.source ===
-                          "item_override"
-                            ? `ลดเฉพาะเมนู ${walkInBadge}`
-                            : `ลดทั้งร้าน ${walkInBadge}`}
-                        </span>
+                  {showReorder && (
+                    <ReorderCardControls
+                      index={index}
+                      total={displayedPrimary.length}
+                      label={product.name}
+                      axis="horizontal"
+                      handleProps={reorder.handleProps(
+                        product.id,
+                        product.name,
                       )}
-                      {optedOut && (
-                        <span className="promo-pill muted-pill">
-                          ไม่ร่วมโปรฯ
-                        </span>
-                      )}
-                      {!walkInBadge && hasCustomOverride && (
-                        <span className="promo-pill muted-pill">
-                          ตั้งค่าโปรเฉพาะเมนู
-                        </span>
-                      )}
-                      {!isActive && disabledSource === "menu" && (
-                        <span className="source-status-pill from-menu">
-                          ปิดจากเมนูหลัก
-                        </span>
-                      )}
-                      {!isActive && disabledSource === "availability" && (
-                        <span className="source-status-pill from-availability">
-                          ของหมดชั่วคราว
-                        </span>
-                      )}
-                    </div>
-                    {saved === product.id && (
-                      <small className="saved">บันทึกแล้ว</small>
-                    )}
-                  </div>
-                  <label className="switch" data-pending={isPending || undefined}>
-                    <input
-                      aria-label={`สถานะเปิดขาย ${product.name}`}
-                      aria-busy={isPending || undefined}
-                      type="checkbox"
-                      checked={isActive}
-                      onChange={() => void toggleProductActive(product, "menu")}
+                      onMovePrev={() => reorder.moveBy(index, -1)}
+                      onMoveNext={() => reorder.moveBy(index, 1)}
                     />
-                    <span />
-                  </label>
-                  <button
-                    className="secondary"
-                    type="button"
-                    onClick={() => openEditor(product)}
-                  >
-                    แก้ไข
-                  </button>
+                  )}
+                  <div className="v4-manage-card-row">
+                    <ProductImage
+                      product={product}
+                      emojiClassName="manage-emoji"
+                    />
+                    <div className="v4-manage-card-info">
+                      <h2>{product.name}</h2>
+                      <div className="manage-card-prices">
+                        {renderPrice("หน้าร้าน/QR", walkInPromo)}
+                        {renderPrice("LINE MAN", linemanPromo)}
+                        {renderPrice("Grab", grabPromo)}
+                      </div>
+                      <div className="manage-card-meta">
+                        <span className="v4-member-pill">{categoryName}</span>
+                        <strong>
+                          {productOptionSummary(product, optionGroups)}
+                        </strong>
+                        {walkInBadge && (
+                          <span className="promo-pill">
+                            {walkInPromo.appliedPromotion.source ===
+                            "item_override"
+                              ? `ลดเฉพาะเมนู ${walkInBadge}`
+                              : `ลดทั้งร้าน ${walkInBadge}`}
+                          </span>
+                        )}
+                        {!isActive && disabledSource === "menu" && (
+                          <span className="source-status-pill from-menu">
+                            ปิดจากเมนูหลัก
+                          </span>
+                        )}
+                        {!isActive && disabledSource === "availability" && (
+                          <span className="source-status-pill from-availability">
+                            หมด
+                          </span>
+                        )}
+                      </div>
+                      {saved === product.id && (
+                        <small className="saved">บันทึกแล้ว</small>
+                      )}
+                    </div>
+                    <button
+                      className="secondary v4-btn v4-btn-secondary"
+                      type="button"
+                      disabled={reorder.active}
+                      onClick={() => openEditor(product)}
+                    >
+                      แก้ไข
+                    </button>
+                  </div>
                 </article>
               );
             };
             return (
               <>
-                <div className="manage-grid">
-                  {primaryProducts.map(renderManageCard)}
+                <div className={`manage-grid ${reorder.active ? "is-reordering" : ""}`}>
+                  {displayedPrimary.map((product, idx) =>
+                    renderManageCard(product, idx),
+                  )}
                 </div>
                 {menuDisabledProducts.length > 0 && (
                   <>
@@ -838,7 +1158,9 @@ export default function ProductsPage() {
                       </span>
                     </div>
                     <div className="manage-grid">
-                      {menuDisabledProducts.map(renderManageCard)}
+                      {menuDisabledProducts.map((product) =>
+                        renderManageCard(product),
+                      )}
                     </div>
                   </>
                 )}
@@ -848,26 +1170,230 @@ export default function ProductsPage() {
         </section>
       )}
 
+      {/* TAB 3: ตัวเลือก / ท็อปปิ้ง (NO promo controls!) */}
       {activeTab === "groups" && (
         <section role="tabpanel">
-          <OptionGroupManager
-            showLegacyFields={showLegacyFields}
-            onOpenStorePromo={() => setStorePromoOpen(true)}
-          />
+          <OptionGroupManager showLegacyFields={showLegacyFields} />
         </section>
       )}
 
+      {/* TAB 4: โปรโมชั่น (Dedicated Promo Workspace) */}
+      {activeTab === "promotions" && (() => {
+        const storePromo = promotions.storePromotion;
+        const storeScheduleActive = isScheduleActive(storePromo.schedule);
+        const isStoreLive = storePromo.enabled && storeScheduleActive;
+        return (
+          <section className="v4-promo-tab" role="tabpanel">
+            <article
+              className={`store-promo-banner ${isStoreLive ? "active" : ""}`}
+            >
+              <div className="store-promo-banner-info">
+                <div className="store-promo-banner-title">
+                  <Tag />
+                  <h2>โปรโมชั่นเริ่มต้นทั้งร้าน</h2>
+                  <span
+                    className={`status ${isStoreLive ? "completed" : "cancelled"}`}
+                  >
+                    {isStoreLive
+                      ? "กำลังลดราคา"
+                      : storePromo.enabled
+                        ? "นอกช่วงวันที่"
+                        : "ปิดอยู่"}
+                  </span>
+                </div>
+                <p>
+                  {storePromo.enabled ? (
+                    <>
+                      หน้าร้าน/QR:{" "}
+                      {formatChannelRuleSummary(storePromo.channels.walkInQr)} •
+                      LINE MAN:{" "}
+                      {formatChannelRuleSummary(storePromo.channels.lineman)} •
+                      Grab:{" "}
+                      {formatChannelRuleSummary(storePromo.channels.grab)} •{" "}
+                      {formatScheduleSummary(storePromo.schedule)}
+                      {storePromo.applyToToppings
+                        ? " • รวมท็อปปิ้ง"
+                        : " • เฉพาะเมนูหลัก"}
+                    </>
+                  ) : (
+                    "ยังไม่ได้เปิดใช้โปรโมชั่นทั้งร้าน กดตั้งค่าเพื่อกำหนดส่วนลดรายช่องทางหรือช่วงวันที่"
+                  )}
+                </p>
+              </div>
+              <div className="store-promo-banner-actions">
+                <button
+                  className="primary v4-btn v4-btn-primary"
+                  type="button"
+                  onClick={() => setStorePromoOpen(true)}
+                >
+                  ตั้งค่าโปรโมชั่นทั้งร้าน
+                </button>
+              </div>
+            </article>
+
+            {promoError && (
+              <p className="validation" role="alert">
+                {promoError}
+              </p>
+            )}
+
+            {/* Per-product promo overrides */}
+            <div className="v4-promo-section">
+              <div className="v4-section-head">
+                <div>
+                  <h2>ส่วนลดเฉพาะเมนู</h2>
+                  <p className="muted">
+                    แต่ละเมนูสืบทอดโปรโมชั่นทั้งร้านเป็นค่าเริ่มต้น หรือตั้งค่าไม่ร่วมโปรฯ / ลดเฉพาะเมนูได้
+                  </p>
+                </div>
+                <label className="v4-search-box is-compact">
+                  <Search size={16} aria-hidden="true" />
+                  <input
+                    type="text"
+                    aria-label="ค้นหาเมนูเพื่อตั้งค่าโปรโมชั่น"
+                    placeholder="ค้นหาเมนู..."
+                    value={promoSearch}
+                    onChange={(e) => setPromoSearch(e.target.value)}
+                  />
+                </label>
+              </div>
+              <div className="v4-promo-list-grid">
+                {filteredPromoProducts.map((product) => {
+                  const promoCfg = product.promotion;
+                  const optedOut =
+                    promoCfg?.inheritStoreDiscount === false &&
+                    promoCfg.overrideMode !== "custom";
+                  const custom =
+                    promoCfg?.inheritStoreDiscount === false &&
+                    promoCfg.overrideMode === "custom";
+                  const resolved = resolveProductPromotion(
+                    product,
+                    "หน้าร้าน",
+                    promotions,
+                  );
+                  const badge = formatPromotionBadge(resolved.appliedPromotion);
+                  return (
+                    <article className="v4-promo-row-card" key={product.id}>
+                      <div className="v4-promo-row-info">
+                        <strong>{product.name}</strong>
+                        <small>
+                          หน้าร้าน {money(getProductPrice(product, "หน้าร้าน"))}
+                          {resolved.discountAmount > 0 &&
+                            ` → ${money(resolved.finalPrice)}`}
+                        </small>
+                        <div className="v4-membership-tags">
+                          {optedOut ? (
+                            <span className="promo-pill muted-pill">
+                              ไม่ร่วมโปรฯ
+                            </span>
+                          ) : custom ? (
+                            <span className="promo-pill">
+                              เฉพาะ:{" "}
+                              {formatChannelRuleSummary(
+                                promoCfg.channels?.walkInQr,
+                              )}
+                            </span>
+                          ) : badge ? (
+                            <span className="promo-pill">
+                              ตามโปรทั้งร้าน {badge}
+                            </span>
+                          ) : (
+                            <span className="v4-member-pill is-floating">
+                              ตามโปรทั้งร้าน
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="v4-btn v4-btn-secondary"
+                        onClick={() => {
+                          setPromoError("");
+                          setPromoProductTarget(product);
+                        }}
+                      >
+                        ตั้งค่า
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Per-topping/choice promo overrides */}
+            <div className="v4-promo-section" ref={toppingPromoSectionRef}>
+              <div className="v4-section-head">
+                <div>
+                  <h2>ส่วนลดเฉพาะท็อปปิ้ง / ตัวเลือก</h2>
+                  <p className="muted">
+                    {storePromo.enabled && storePromo.applyToToppings
+                      ? "ขณะนี้เปิดใช้โปรโมชั่นทั้งร้านกับท็อปปิ้งด้วย"
+                      : "ค่าเริ่มต้นท็อปปิ้งจะไม่ถูกหักส่วนลดตามโปรทั้งร้าน"}
+                  </p>
+                </div>
+              </div>
+              <div className="v4-promo-list-grid">
+                {deduplicatedActiveChoices.map(({ availabilityId, choice, groupNames }) => {
+                  const cfg = promotions.choicePromotions[choice.id];
+                  const optedOut =
+                    cfg?.inheritStoreDiscount === false &&
+                    cfg.overrideMode !== "custom";
+                  const custom =
+                    cfg?.inheritStoreDiscount === false &&
+                    cfg.overrideMode === "custom";
+                  return (
+                    <article className="v4-promo-row-card" key={availabilityId}>
+                      <div className="v4-promo-row-info">
+                        <strong>{choice.name}</strong>
+                        <small>{groupNames.join(", ")}</small>
+                        <div className="v4-membership-tags">
+                          {optedOut ? (
+                            <span className="promo-pill muted-pill">
+                              ไม่ร่วมโปรฯ
+                            </span>
+                          ) : custom ? (
+                            <span className="promo-pill">
+                              เฉพาะ:{" "}
+                              {formatChannelRuleSummary(cfg.channels?.walkInQr)}
+                            </span>
+                          ) : (
+                            <span className="v4-member-pill is-floating">
+                              ตามค่าเริ่มต้น
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="v4-btn v4-btn-secondary"
+                        onClick={() => {
+                          setPromoError("");
+                          setPromoChoiceTarget(choice);
+                        }}
+                      >
+                        ตั้งค่า
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* Edit / Add Product Modal */}
       {editing &&
         (() => {
           const storefrontRules = getChannelRules(editing, "หน้าร้าน");
           const platformRules = getChannelRules(editing, "Lineman");
+          const isDiscontinued =
+            !editing.active && editing.disabledSource === "menu";
           return (
             <div className="modal-backdrop">
               <section className="modal-card product-editor">
                 <h2>
-                  {editing.name === "สินค้าใหม่"
-                    ? "เพิ่มสินค้า"
-                    : `แก้ไข ${editing.name}`}
+                  {isEditingExisting ? `แก้ไข ${editing.name}` : "เพิ่มสินค้า"}
                 </h2>
                 <div className="form-grid">
                   <ProductImageUploadField
@@ -880,6 +1406,22 @@ export default function ProductsPage() {
                       value={editing.name}
                       onChange={(event) => change("name", event.target.value)}
                     />
+                  </label>
+                  <label>
+                    หมวดหมู่เมนู
+                    <select
+                      aria-label="หมวดหมู่เมนู"
+                      value={editingCategory}
+                      onChange={(event) =>
+                        setEditingCategory(event.target.value)
+                      }
+                    >
+                      {managedCategories.map((cat) => (
+                        <option key={cat.id} value={cat.name}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </select>
                   </label>
                   <label>
                     อีโมจิ
@@ -942,21 +1484,6 @@ export default function ProductsPage() {
                       <Copy /> คัดลอก LINE MAN → Grab
                     </button>
                   </label>
-                  <label className="inline-check wide">
-                    <input
-                      type="checkbox"
-                      checked={
-                        editing.supportsSeparatedToppingPackaging !== false
-                      }
-                      onChange={(event) =>
-                        change(
-                          "supportsSeparatedToppingPackaging",
-                          event.target.checked,
-                        )
-                      }
-                    />{" "}
-                    รองรับแยกท็อปปิ้ง
-                  </label>
                   <ProductOptionAssignmentsField
                     onChange={(assignments) =>
                       change("optionGroupAssignments", assignments)
@@ -969,9 +1496,6 @@ export default function ProductsPage() {
                     editing.optionGroupAssignments === undefined && (
                       <details className="wide legacy-product-settings">
                         <summary>การตั้งค่าตัวเลือกแบบเดิม</summary>
-                        <p className="hint">
-                          ใช้สำหรับสินค้าเก่าที่ยังไม่ได้เปลี่ยนมาใช้กลุ่มตัวเลือก
-                        </p>
                         <div className="form-grid">
                           <label>
                             รูปแบบตัวเลือกเดิม
@@ -1169,7 +1693,62 @@ export default function ProductsPage() {
                       </p>
                     )}
                   </fieldset>
+                  <label className="inline-check wide v4-sep-packaging-row">
+                    <input
+                      type="checkbox"
+                      checked={
+                        editing.supportsSeparatedToppingPackaging !== false
+                      }
+                      onChange={(event) =>
+                        change(
+                          "supportsSeparatedToppingPackaging",
+                          event.target.checked,
+                        )
+                      }
+                    />{" "}
+                    รองรับแยกท็อปปิ้ง
+                  </label>
                 </div>
+
+                {/* Discontinue / Restore card directly below รองรับแยกท็อปปิ้ง */}
+                {isEditingExisting && (
+                  <div
+                    className={`v4-discontinue-card ${isDiscontinued ? "is-restore" : "is-danger"}`}
+                  >
+                    <div>
+                      <strong>
+                        {isDiscontinued
+                          ? "เปิดขายเมนูนี้อีกครั้ง"
+                          : "ยกเลิกขายเมนูนี้"}
+                      </strong>
+                      <small>
+                        {isDiscontinued
+                          ? "เมนูจะกลับไปแสดงบน POS, Customer QR และแท็บเช็คของหมด"
+                          : "เมนูจะถูกซ่อนจาก POS, QR และเช็คของหมด และย้ายลงด้านล่างในเมนูหลัก"}
+                      </small>
+                    </div>
+                    {isDiscontinued ? (
+                      <button
+                        type="button"
+                        className="v4-btn v4-btn-restore"
+                        disabled={saving}
+                        onClick={() => void handleRestoreFromModal()}
+                      >
+                        เปิดขายอีกครั้ง
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="v4-btn v4-btn-danger-solid"
+                        disabled={saving}
+                        onClick={() => void handleDiscontinueFromModal()}
+                      >
+                        ยกเลิก
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {showLegacyFields &&
                   editing.optionGroupAssignments === undefined &&
                   editing.optionMode === "toppings" && (
@@ -1285,133 +1864,44 @@ export default function ProductsPage() {
                             อนุญาตเลือกซ้ำ
                           </label>
                         </div>
-                        <p className="hint">ท็อปปิ้งที่อนุญาตให้เพิ่มพิเศษ</p>
-                        <div className="check-grid">
-                          {catalogueToppings.map((topping) => {
-                            const selected =
-                              platformRules.allowedExtraToppingIds.includes(
-                                topping.id,
-                              );
-                            return (
-                              <label
-                                className={topping.active ? "" : "disabled"}
-                                key={topping.id}
-                              >
-                                <input
-                                  disabled={!topping.active && !selected}
-                                  type="checkbox"
-                                  checked={selected}
-                                  onChange={() =>
-                                    setRule(
-                                      "platform",
-                                      "allowedExtraToppingIds",
-                                      platformRules.allowedExtraToppingIds.includes(
-                                        topping.id,
-                                      )
-                                        ? platformRules.allowedExtraToppingIds.filter(
-                                            (id) => id !== topping.id,
-                                          )
-                                        : [
-                                            ...platformRules.allowedExtraToppingIds,
-                                            topping.id,
-                                          ],
-                                    )
-                                  }
-                                />
-                                <span>{topping.name}</span>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </fieldset>
-                      <fieldset>
-                        <legend>
-                          ท็อปปิ้งที่ขายกับสินค้านี้ (ขาย / พรีเมียม)
-                        </legend>
-                        <div className="check-grid">
-                          {catalogueToppings.map((topping) => {
-                            const selected =
-                              editing.availableToppingIds.includes(topping.id);
-                            return (
-                              <label
-                                className={topping.active ? "" : "disabled"}
-                                key={topping.id}
-                              >
-                                <input
-                                  disabled={!topping.active && !selected}
-                                  type="checkbox"
-                                  checked={selected}
-                                  onChange={() =>
-                                    change(
-                                      "availableToppingIds",
-                                      editing.availableToppingIds.includes(
-                                        topping.id,
-                                      )
-                                        ? editing.availableToppingIds.filter(
-                                            (id) => id !== topping.id,
-                                          )
-                                        : [
-                                            ...editing.availableToppingIds,
-                                            topping.id,
-                                          ],
-                                    )
-                                  }
-                                />
-                                <span>{topping.name}</span>
-                                <input
-                                  title="พรีเมียม"
-                                  type="checkbox"
-                                  checked={editing.premiumToppingIds?.includes(
-                                    topping.id,
-                                  )}
-                                  onChange={() =>
-                                    change(
-                                      "premiumToppingIds",
-                                      editing.premiumToppingIds?.includes(
-                                        topping.id,
-                                      )
-                                        ? editing.premiumToppingIds.filter(
-                                            (id) => id !== topping.id,
-                                          )
-                                        : [
-                                            ...(editing.premiumToppingIds ??
-                                              []),
-                                            topping.id,
-                                          ],
-                                    )
-                                  }
-                                />
-                                <small>พรีเมียม</small>
-                              </label>
-                            );
-                          })}
-                        </div>
                       </fieldset>
                     </details>
                   )}
+
                 {saveError && <p className="validation">{saveError}</p>}
                 <div className="modal-footer">
                   <button
-                    className="secondary"
+                    className="secondary v4-btn v4-btn-secondary"
                     type="button"
                     disabled={saving}
                     onClick={() => setEditing(null)}
                   >
-                    ยกเลิก
+                    ปิด
                   </button>
                   <button
-                    className="primary"
+                    className="primary v4-btn v4-btn-primary"
                     type="button"
                     disabled={saving}
                     onClick={() => void save()}
                   >
-                    <Save /> {saving ? "กำลังบันทึก…" : "บันทึกสินค้า"}
+                    <Save size={16} />{" "}
+                    {saving ? "กำลังบันทึก…" : "บันทึกสินค้า"}
                   </button>
                 </div>
               </section>
             </div>
           );
         })()}
+
+      {categoryModalOpen && (
+        <CategoryManagerModal
+          categories={managedCategories}
+          usageCounts={categoryUsageCounts}
+          onClose={() => setCategoryModalOpen(false)}
+          onSave={handleSaveCategories}
+        />
+      )}
+
       {storePromoOpen && (
         <StorePromotionModal
           initial={promotions.storePromotion}
@@ -1419,7 +1909,12 @@ export default function ProductsPage() {
           onClose={() => setStorePromoOpen(false)}
           onManageToppingPromos={() => {
             setStorePromoOpen(false);
-            setActiveTab("groups");
+            setActiveTab("promotions");
+            setTimeout(() => {
+              toppingPromoSectionRef.current?.scrollIntoView({
+                behavior: "smooth",
+              });
+            }, 60);
           }}
           onSave={async (nextStorePromotion) => {
             await savePromotions({
@@ -1429,6 +1924,7 @@ export default function ProductsPage() {
           }}
         />
       )}
+
       {itemPromoModalOpen && editing && (
         <PromotionOverrideModal
           title={`ส่วนลดเฉพาะเมนู ${editing.name}`}
@@ -1445,6 +1941,41 @@ export default function ProductsPage() {
             setSaveError("");
             setItemPromoModalOpen(false);
           }}
+        />
+      )}
+
+      {promoProductTarget && (
+        <PromotionOverrideModal
+          title={`ส่วนลดเฉพาะเมนู ${promoProductTarget.name}`}
+          subtitle="กำหนดส่วนลดแยกตามช่องทาง และระยะเวลาเป็นเวลาไทย (UTC+7)"
+          initial={promoProductTarget.promotion}
+          basePrices={{
+            walkInQr: getProductPrice(promoProductTarget, "หน้าร้าน"),
+            lineman: getProductPrice(promoProductTarget, "Lineman"),
+            grab: getProductPrice(promoProductTarget, "Grab"),
+          }}
+          onClose={() => setPromoProductTarget(null)}
+          onSave={(nextConfig) =>
+            void saveQuickProductPromo(promoProductTarget, nextConfig)
+          }
+        />
+      )}
+
+      {promoChoiceTarget && (
+        <PromotionOverrideModal
+          title={`ส่วนลดเฉพาะตัวเลือก ${promoChoiceTarget.name}`}
+          subtitle="ใช้กับราคาเพิ่มของตัวเลือกนี้เท่านั้น (สามารถลดเหลือ 0 บาทได้)"
+          initial={promotions.choicePromotions[promoChoiceTarget.id]}
+          allowZero
+          basePrices={{
+            walkInQr: getChoiceSurcharge(promoChoiceTarget, "หน้าร้าน"),
+            lineman: getChoiceSurcharge(promoChoiceTarget, "Lineman"),
+            grab: getChoiceSurcharge(promoChoiceTarget, "Grab"),
+          }}
+          onClose={() => setPromoChoiceTarget(null)}
+          onSave={(nextConfig) =>
+            void saveQuickChoicePromo(promoChoiceTarget, nextConfig)
+          }
         />
       )}
     </div>

@@ -1,5 +1,14 @@
-import { Archive, Pencil, Plus, RotateCcw, Save, Tag } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  Archive,
+  ArrowUpDown,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Save,
+  Unlink,
+  Users,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import {
   catalogueAdminErrorMessage,
   resolveCatalogueDraftIds,
@@ -15,25 +24,30 @@ import {
 } from "../lib";
 import { fallbackOptionGroups } from "../optionCatalogue";
 import { useData } from "../store";
-import PromotionOverrideModal from "./PromotionOverrideModal";
 import {
-  createDefaultCustomOverride,
-  DEFAULT_PROMOTIONS_SETTINGS,
-  formatChannelRuleSummary,
-  formatScheduleSummary,
-  validateChoicePromotion,
-} from "../utils/discountPricing";
+  applyIdOrder,
+  loadChoicePoolOrder,
+  loadFloatingChoices,
+  loadOptionGroupOrder,
+  saveChoicePoolOrder,
+  saveFloatingChoices,
+  saveOptionGroupOrder,
+} from "../utils/posPreferences";
+import { showStaffToast } from "../utils/staffToastBus";
+import { useReorderDraft } from "../utils/useReorderDraft";
 import type {
-  ChoicePromotionConfig,
   ChoiceSurchargeChannel,
   OptionChoice,
   OptionGroup,
   SeparatedPackagingPricing,
 } from "../types";
+import GroupMemberPickerModal, {
+  type PoolChoiceEntry,
+} from "./GroupMemberPickerModal";
+import { ReorderBanner, ReorderCardControls } from "./PosReorderKit";
 
 interface Props {
   showLegacyFields?: boolean;
-  onOpenStorePromo?(): void;
 }
 
 interface GroupEditor {
@@ -43,8 +57,9 @@ interface GroupEditor {
 }
 
 interface ChoiceEditorState {
-  source: "card" | "group-draft";
-  group: OptionGroup;
+  source: "pool" | "card" | "group-draft" | "new-floating";
+  group?: OptionGroup;
+  choiceKey?: string;
   choice: OptionChoice;
 }
 
@@ -79,37 +94,57 @@ const newChoice = (index: number): OptionChoice => ({
   everUsed: false,
 });
 
-function formatChoiceBadge(choice: OptionChoice): string {
-  const parts = [choice.classification === "premium" ? "พรีเมียม" : "ปกติ"];
-  if (choice.surcharge > 0) parts.push(`+${money(choice.surcharge)}`);
-  return parts.join(" · ");
+function createStableFloatingId(name: string): string {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  return slug ? `choice-${slug}-${Date.now().toString(36)}` : `choice-${Date.now().toString(36)}`;
+}
+
+function ReadOnlyChannelStrip({ choice }: { choice: OptionChoice }) {
+  const summary = [
+    `หน้าร้าน +${money(getChoiceSurcharge(choice, "หน้าร้าน"))}`,
+    `OpenChat +${money(getChoiceSurcharge(choice, "Openchat"))}`,
+    `LINE MAN +${money(getChoiceSurcharge(choice, "Lineman"))}`,
+    `Grab +${money(getChoiceSurcharge(choice, "Grab"))}`,
+    `QR +${money(getChoiceSurcharge(choice, "customerQr"))}`,
+  ].join(" · ");
+  return (
+    <div
+      className="v4-readonly-price-strip"
+      aria-label={`ราคา 5 ช่องทางของ ${choice.name}`}
+    >
+      {summary}
+    </div>
+  );
 }
 
 export default function OptionGroupManager({
   showLegacyFields: showLegacyFieldsProp,
-  onOpenStorePromo,
 }: Props) {
   const sessionLegacyFields = useShowLegacyFields();
   const showLegacyFields = showLegacyFieldsProp ?? sessionLegacyFields;
   const {
     optionGroups: storedOptionGroups,
-    promotions: storedPromotions,
     packagingPricing: storedPackagingPricing,
     catalogueError,
     saveOptionGroup,
-    savePromotions,
     savePackagingPricing,
   } = useData();
-  const promotions = storedPromotions ?? DEFAULT_PROMOTIONS_SETTINGS;
+  const optionGroups = storedOptionGroups ?? fallbackOptionGroups;
   const currentPackagingPricing = normalizePackagingPricing(
     storedPackagingPricing ?? DEFAULT_PACKAGING_PRICING,
   );
-  const optionGroups = storedOptionGroups ?? fallbackOptionGroups;
+
+  // Packaging pricing state
   const [packagingDraft, setPackagingDraft] =
     useState<SeparatedPackagingPricing>(() => ({ ...currentPackagingPricing }));
   const [packagingSaving, setPackagingSaving] = useState(false);
   const [packagingSaved, setPackagingSaved] = useState(false);
   const [packagingError, setPackagingError] = useState("");
+
   useEffect(() => {
     setPackagingDraft({
       walkInQr: currentPackagingPricing.walkInQr,
@@ -121,6 +156,143 @@ export default function OptionGroupManager({
     currentPackagingPricing.lineman,
     currentPackagingPricing.grab,
   ]);
+
+  // Standalone Choice Pool & ordering (localStorage-backed to keep firestore.production.rules untouched)
+  const [floatingChoices, setFloatingChoices] = useState<OptionChoice[]>(() =>
+    loadFloatingChoices(),
+  );
+  const [poolOrderIds, setPoolOrderIds] = useState<string[]>(() =>
+    loadChoicePoolOrder(),
+  );
+  const [groupOrderIds, setGroupOrderIds] = useState<string[]>(() =>
+    loadOptionGroupOrder(),
+  );
+  const [poolFilter, setPoolFilter] = useState<"all" | "floating" | "archived">(
+    "all",
+  );
+
+  const [editor, setEditor] = useState<GroupEditor | null>(null);
+  const [choiceEditor, setChoiceEditor] = useState<ChoiceEditorState | null>(
+    null,
+  );
+  const [pickerGroup, setPickerGroup] = useState<OptionGroup | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [choiceSaving, setChoiceSaving] = useState(false);
+  const [pickerSaving, setPickerSaving] = useState(false);
+  const [restoringGroupId, setRestoringGroupId] = useState("");
+  const [error, setError] = useState("");
+  const [choiceError, setChoiceError] = useState("");
+
+  const poolReorder = useReorderDraft();
+  const groupReorder = useReorderDraft();
+  const [memberReorderGroupId, setMemberReorderGroupId] = useState<
+    string | null
+  >(null);
+  const memberReorder = useReorderDraft();
+
+  const updateFloatingChoices = (next: OptionChoice[]) => {
+    setFloatingChoices(next);
+    saveFloatingChoices(next);
+  };
+
+  // Unified Choice Pool: deduplicate across all groups by availabilityId ?? id + floating pool
+  const choicePool = useMemo<PoolChoiceEntry[]>(() => {
+    const map = new Map<string, PoolChoiceEntry>();
+
+    for (const group of optionGroups) {
+      for (const choice of group.choices) {
+        const key = choice.availabilityId ?? choice.id;
+        const existing = map.get(key);
+        if (!existing) {
+          map.set(key, {
+            key,
+            choice,
+            groupNames: group.active && choice.active ? [group.displayName] : [],
+            activeGroupIds: group.active && choice.active ? [group.id] : [],
+          });
+        } else {
+          if (group.active && choice.active) {
+            if (!existing.groupNames.includes(group.displayName)) {
+              existing.groupNames.push(group.displayName);
+            }
+            if (!existing.activeGroupIds.includes(group.id)) {
+              existing.activeGroupIds.push(group.id);
+            }
+            if (!existing.choice.active) {
+              existing.choice = choice;
+            }
+          }
+        }
+      }
+    }
+
+    for (const floating of floatingChoices) {
+      const key = floating.availabilityId ?? floating.id;
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, {
+          key,
+          choice: floating,
+          groupNames: [],
+          activeGroupIds: [],
+        });
+      } else if (existing.activeGroupIds.length === 0) {
+        // Keep floating metadata authoritative when unassigned
+        existing.choice = floating;
+      }
+    }
+
+    return applyIdOrder([...map.values()], poolOrderIds, (e) => e.key);
+  }, [optionGroups, floatingChoices, poolOrderIds]);
+
+  const filteredPool = useMemo(() => {
+    const base = choicePool.filter((entry) => {
+      if (poolFilter === "archived") return !entry.choice.active;
+      if (poolFilter === "floating")
+        return entry.choice.active && entry.activeGroupIds.length === 0;
+      return entry.choice.active;
+    });
+    if (!poolReorder.active) return base;
+    const byKey = new Map(base.map((e) => [e.key, e]));
+    return poolReorder.draftIds
+      .map((k) => byKey.get(k))
+      .filter((e): e is PoolChoiceEntry => Boolean(e));
+  }, [choicePool, poolFilter, poolReorder.active, poolReorder.draftIds]);
+
+  const sortedGroups = useMemo(() => {
+    const defaultSorted = [...optionGroups].sort(
+      (left, right) =>
+        left.displayOrder - right.displayOrder ||
+        left.id.localeCompare(right.id),
+    );
+    return applyIdOrder(defaultSorted, groupOrderIds, (g) => g.id);
+  }, [optionGroups, groupOrderIds]);
+
+  const visibleGroups = useMemo(() => {
+    const base = showArchived
+      ? sortedGroups
+      : sortedGroups.filter((group) => group.active);
+    if (!groupReorder.active) return base;
+    const byId = new Map(base.map((g) => [g.id, g]));
+    return groupReorder.draftIds
+      .map((id) => byId.get(id))
+      .filter((g): g is OptionGroup => Boolean(g));
+  }, [
+    sortedGroups,
+    showArchived,
+    groupReorder.active,
+    groupReorder.draftIds,
+  ]);
+
+  const archivedGroupCount = optionGroups.filter(
+    (group) => !group.active,
+  ).length;
+  const archivedChoiceCount = choicePool.filter(
+    (entry) => !entry.choice.active,
+  ).length;
+  const totalArchivedCount = archivedGroupCount + archivedChoiceCount;
+
   const handleSavePackagingPricing = async () => {
     const errors = validatePackagingPricing(packagingDraft);
     if (errors.length > 0) {
@@ -144,36 +316,6 @@ export default function OptionGroupManager({
       setPackagingSaving(false);
     }
   };
-  const customChoicePromoCount = Object.values(
-    promotions.choicePromotions,
-  ).filter((entry) => entry.inheritStoreDiscount === false).length;
-  const [editor, setEditor] = useState<GroupEditor | null>(null);
-  const [choiceEditor, setChoiceEditor] = useState<ChoiceEditorState | null>(
-    null,
-  );
-  const [choicePromoDraft, setChoicePromoDraft] =
-    useState<ChoicePromotionConfig | null>(null);
-  const [choicePromoModalOpen, setChoicePromoModalOpen] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [choiceSaving, setChoiceSaving] = useState(false);
-  const [restoringGroupId, setRestoringGroupId] = useState("");
-  const [error, setError] = useState("");
-  const [choiceError, setChoiceError] = useState("");
-
-  const sortedGroups = [...optionGroups].sort(
-    (left, right) =>
-      left.displayOrder - right.displayOrder || left.id.localeCompare(right.id),
-  );
-  const archivedGroupCount = optionGroups.filter((group) => !group.active).length;
-  const archivedChoiceCount = optionGroups.reduce(
-    (sum, group) => sum + group.choices.filter((choice) => !choice.active).length,
-    0,
-  );
-  const totalArchivedCount = archivedGroupCount + archivedChoiceCount;
-  const visibleGroups = showArchived
-    ? sortedGroups
-    : sortedGroups.filter((group) => group.active);
 
   const changeGroup = <Key extends keyof OptionGroup>(
     key: Key,
@@ -234,7 +376,7 @@ export default function OptionGroupManager({
     }
   };
 
-  const save = async () => {
+  const saveGroupEditor = async () => {
     if (!editor) return;
     const archivesGroup = editor.original?.active && !editor.draft.active;
     const archivesChoices = editor.original?.choices.some(
@@ -302,6 +444,12 @@ export default function OptionGroupManager({
 
   const saveChoiceEditor = async () => {
     if (!choiceEditor) return;
+    const trimmedName = choiceEditor.choice.name.trim();
+    if (!trimmedName) {
+      setChoiceError("กรุณากรอกชื่อตัวเลือก");
+      return;
+    }
+
     if (choiceEditor.source === "group-draft") {
       setEditor((current) =>
         current
@@ -319,7 +467,7 @@ export default function OptionGroupManager({
                 ...current.draft,
                 choices: current.draft.choices.map((choice) =>
                   choice.id === choiceEditor.choice.id
-                    ? choiceEditor.choice
+                    ? { ...choiceEditor.choice, name: trimmedName }
                     : choice,
                 ),
               },
@@ -330,42 +478,98 @@ export default function OptionGroupManager({
       return;
     }
 
-    if (choiceEditor.source === "card" && choicePromoDraft) {
-      const promoErrors = validateChoicePromotion(
-        choicePromoDraft,
-        choiceEditor.choice,
-        getChoiceSurcharge,
-      );
-      if (promoErrors.length > 0) {
-        setChoiceError(promoErrors.join(" • "));
-        return;
-      }
+    if (choiceEditor.source === "new-floating") {
+      const stableId = createStableFloatingId(trimmedName);
+      const created: OptionChoice = {
+        ...choiceEditor.choice,
+        id: stableId,
+        availabilityId: stableId,
+        name: trimmedName,
+        active: true,
+        displayOrder: floatingChoices.length,
+        everUsed: false,
+      };
+      updateFloatingChoices([...floatingChoices, created]);
+      setChoiceEditor(null);
+      showStaffToast({
+        message: `เพิ่ม "${created.name}" ในคลังตัวเลือกแล้ว (ยังไม่ผูกกลุ่ม)`,
+        durationMs: 3500,
+      });
+      return;
     }
+
+    const key =
+      choiceEditor.choiceKey ??
+      choiceEditor.choice.availabilityId ??
+      choiceEditor.choice.id;
+    const patchedChoice: OptionChoice = {
+      ...choiceEditor.choice,
+      name: trimmedName,
+    };
 
     try {
       setChoiceSaving(true);
       setChoiceError("");
-      await saveOptionGroup(
-        {
-          ...choiceEditor.group,
-          choices: choiceEditor.group.choices.map((choice) =>
-            choice.id === choiceEditor.choice.id ? choiceEditor.choice : choice,
-          ),
-        },
-        choiceEditor.group,
+
+      // Update floating pool copy if present
+      const existsInFloating = floatingChoices.some(
+        (c) => (c.availabilityId ?? c.id) === key,
       );
-      if (choicePromoDraft && savePromotions) {
-        await savePromotions({
-          ...promotions,
-          choicePromotions: {
-            ...promotions.choicePromotions,
-            [choiceEditor.choice.id]: choicePromoDraft,
-          },
-        });
+      if (existsInFloating) {
+        updateFloatingChoices(
+          floatingChoices.map((c) =>
+            (c.availabilityId ?? c.id) === key
+              ? { ...c, ...patchedChoice, id: c.id, availabilityId: key }
+              : c,
+          ),
+        );
       }
-      setChoicePromoDraft(null);
-      setChoicePromoModalOpen(false);
+
+      // Propagate updates to every Firestore group containing this availabilityId,
+      // saving the directly edited group first.
+      const matchedGroups = optionGroups.filter((g) =>
+        g.choices.some(
+          (c) =>
+            (choiceEditor.source === "card" &&
+              g.id === choiceEditor.group?.id &&
+              c.id === choiceEditor.choice.id) ||
+            (c.availabilityId ?? c.id) === key,
+        ),
+      );
+      const targetGroups =
+        choiceEditor.source === "card" && choiceEditor.group
+          ? [
+              ...matchedGroups.filter((g) => g.id === choiceEditor.group?.id),
+              ...matchedGroups.filter((g) => g.id !== choiceEditor.group?.id),
+            ]
+          : matchedGroups;
+
+      for (const grp of targetGroups) {
+        const nextChoices = grp.choices.map((c) => {
+          const matches =
+            c.id === choiceEditor.choice.id ||
+            (c.availabilityId ?? c.id) === key;
+          if (!matches) return c;
+          return {
+            ...c,
+            name: patchedChoice.name,
+            classification: patchedChoice.classification,
+            surcharge: patchedChoice.surcharge,
+            channelSurcharges: patchedChoice.channelSurcharges,
+            active:
+              choiceEditor.source === "card" && grp.id !== choiceEditor.group?.id
+                ? c.active
+                : patchedChoice.active,
+          };
+        });
+        await saveOptionGroup({ ...grp, choices: nextChoices }, grp);
+      }
+
       setChoiceEditor(null);
+      showStaffToast({
+        message: `บันทึก "${patchedChoice.name}" แล้ว`,
+        durationMs: 2500,
+      });
     } catch (cause) {
       setChoiceError(
         catalogueAdminErrorMessage(
@@ -378,15 +582,284 @@ export default function OptionGroupManager({
     }
   };
 
+  const handleToggleArchivePoolChoice = async (entry: PoolChoiceEntry) => {
+    const nextActive = !entry.choice.active;
+    if (
+      !nextActive &&
+      !window.confirm(`ยืนยันการเก็บ “${entry.choice.name}” เป็นรายการถาวรหรือไม่?`)
+    ) {
+      return;
+    }
+    try {
+      setError("");
+      const existsInFloating = floatingChoices.some(
+        (c) => (c.availabilityId ?? c.id) === entry.key,
+      );
+      if (existsInFloating) {
+        updateFloatingChoices(
+          floatingChoices.map((c) =>
+            (c.availabilityId ?? c.id) === entry.key
+              ? { ...c, active: nextActive }
+              : c,
+          ),
+        );
+      }
+      for (const grp of optionGroups) {
+        const hasChoice = grp.choices.some(
+          (c) => (c.availabilityId ?? c.id) === entry.key,
+        );
+        if (!hasChoice) continue;
+        const nextChoices = grp.choices.map((c) =>
+          (c.availabilityId ?? c.id) === entry.key
+            ? { ...c, active: nextActive }
+            : c,
+        );
+        await saveOptionGroup({ ...grp, choices: nextChoices }, grp);
+      }
+      showStaffToast({
+        message: nextActive
+          ? `กู้คืน "${entry.choice.name}" แล้ว`
+          : `เก็บถาวร "${entry.choice.name}" แล้ว`,
+        durationMs: 2500,
+      });
+    } catch (cause) {
+      setError(
+        catalogueAdminErrorMessage(
+          cause,
+          "ไม่สามารถเปลี่ยนสถานะตัวเลือกได้ กรุณาลองใหม่",
+        ),
+      );
+    }
+  };
+
+  // Unlink choice from ONE group only (sets active: false in Firestore per allow delete: false, keeps active copy in floatingChoices if no other group holds it)
+  const handleUnlinkFromGroup = async (
+    group: OptionGroup,
+    choice: OptionChoice,
+  ) => {
+    const key = choice.availabilityId ?? choice.id;
+    try {
+      setError("");
+      const nextChoices = group.choices.map((c) =>
+        c.id === choice.id ? { ...c, active: false } : c,
+      );
+      await saveOptionGroup({ ...group, choices: nextChoices }, group);
+
+      const stillActiveElsewhere = optionGroups.some(
+        (other) =>
+          other.id !== group.id &&
+          other.active &&
+          other.choices.some(
+            (c) => c.active && (c.availabilityId ?? c.id) === key,
+          ),
+      );
+      if (!stillActiveElsewhere) {
+        const exists = floatingChoices.some(
+          (c) => (c.availabilityId ?? c.id) === key,
+        );
+        if (exists) {
+          updateFloatingChoices(
+            floatingChoices.map((c) =>
+              (c.availabilityId ?? c.id) === key ? { ...c, active: true } : c,
+            ),
+          );
+        } else {
+          updateFloatingChoices([
+            ...floatingChoices,
+            { ...choice, active: true, availabilityId: key },
+          ]);
+        }
+      }
+      showStaffToast({
+        message: `นำ "${choice.name}" ออกจากกลุ่ม ${group.displayName} แล้ว (ยังคงอยู่ในคลัง)`,
+        durationMs: 3500,
+      });
+    } catch (cause) {
+      setError(
+        catalogueAdminErrorMessage(
+          cause,
+          "ไม่สามารถนำตัวเลือกออกจากกลุ่มได้ กรุณาลองใหม่",
+        ),
+      );
+    }
+  };
+
+  // Many-to-many member assignment
+  const handleSaveGroupMembers = async (selectedKeys: string[]) => {
+    if (!pickerGroup) return;
+    const selectedSet = new Set(selectedKeys);
+    try {
+      setPickerSaving(true);
+      setError("");
+      const existingByKey = new Map(
+        pickerGroup.choices.map((c) => [c.availabilityId ?? c.id, c]),
+      );
+      const nextChoices: OptionChoice[] = pickerGroup.choices.map((c) => {
+        const key = c.availabilityId ?? c.id;
+        return { ...c, active: selectedSet.has(key) };
+      });
+      // Add newly selected choices from pool
+      let nextOrder = nextChoices.length;
+      const addedKeys: string[] = [];
+      for (const key of selectedKeys) {
+        if (existingByKey.has(key)) continue;
+        const poolEntry = choicePool.find((e) => e.key === key);
+        if (!poolEntry) continue;
+        const newId = `${pickerGroup.id}-${key}`
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, "-")
+          .slice(0, 100);
+        nextChoices.push({
+          ...poolEntry.choice,
+          id: existingByKey.has(poolEntry.choice.id)
+            ? newId
+            : poolEntry.choice.id,
+          availabilityId: key,
+          active: true,
+          displayOrder: nextOrder,
+          everUsed: false,
+        });
+        nextOrder += 1;
+        addedKeys.push(key);
+      }
+
+      await saveOptionGroup(
+        { ...pickerGroup, choices: nextChoices },
+        pickerGroup,
+      );
+
+      // Preserve any unlinked choices that are no longer active in any group
+      const newlyUnlinked = pickerGroup.choices.filter(
+        (c) => c.active && !selectedSet.has(c.availabilityId ?? c.id),
+      );
+      if (newlyUnlinked.length > 0) {
+        const nextFloating = [...floatingChoices];
+        let changed = false;
+        for (const removed of newlyUnlinked) {
+          const key = removed.availabilityId ?? removed.id;
+          const activeElsewhere = optionGroups.some(
+            (other) =>
+              other.id !== pickerGroup.id &&
+              other.active &&
+              other.choices.some(
+                (c) => c.active && (c.availabilityId ?? c.id) === key,
+              ),
+          );
+          if (!activeElsewhere) {
+            const idx = nextFloating.findIndex(
+              (f) => (f.availabilityId ?? f.id) === key,
+            );
+            if (idx >= 0) nextFloating[idx] = { ...nextFloating[idx], active: true };
+            else
+              nextFloating.push({
+                ...removed,
+                active: true,
+                availabilityId: key,
+              });
+            changed = true;
+          }
+        }
+        if (changed) updateFloatingChoices(nextFloating);
+      }
+
+      setPickerGroup(null);
+      showStaffToast({
+        message: `บันทึกสมาชิกกลุ่ม ${pickerGroup.displayName} แล้ว${addedKeys.length ? ` (+${addedKeys.length})` : ""}`,
+        durationMs: 3000,
+      });
+    } catch (cause) {
+      setError(
+        catalogueAdminErrorMessage(
+          cause,
+          "ไม่สามารถบันทึกสมาชิกในกลุ่มได้ กรุณาลองใหม่",
+        ),
+      );
+    } finally {
+      setPickerSaving(false);
+    }
+  };
+
+  // Reorder saves
+  const handleSavePoolReorder = () => {
+    const prev = [...poolOrderIds];
+    const nextOrder = [
+      ...poolReorder.draftIds,
+      ...choicePool
+        .map((e) => e.key)
+        .filter((k) => !poolReorder.draftIds.includes(k)),
+    ];
+    setPoolOrderIds(nextOrder);
+    saveChoicePoolOrder(nextOrder);
+    poolReorder.cancel();
+    showStaffToast({
+      message: "บันทึกลำดับคลังตัวเลือกแล้ว",
+      onUndo: () => {
+        setPoolOrderIds(prev);
+        saveChoicePoolOrder(prev);
+      },
+    });
+  };
+
+  const handleSaveGroupReorder = () => {
+    const prev = [...groupOrderIds];
+    const nextOrder = [
+      ...groupReorder.draftIds,
+      ...sortedGroups
+        .map((g) => g.id)
+        .filter((id) => !groupReorder.draftIds.includes(id)),
+    ];
+    setGroupOrderIds(nextOrder);
+    saveOptionGroupOrder(nextOrder);
+    groupReorder.cancel();
+    showStaffToast({
+      message: "บันทึกลำดับกลุ่มตัวเลือกแล้ว",
+      onUndo: () => {
+        setGroupOrderIds(prev);
+        saveOptionGroupOrder(prev);
+      },
+    });
+  };
+
+  const handleSaveMemberReorder = async (group: OptionGroup) => {
+    const draft = memberReorder.draftIds;
+    const rank = new Map(draft.map((id, idx) => [id, idx]));
+    const updatedChoices = [...group.choices]
+      .sort((a, b) => {
+        const ra = rank.get(a.id);
+        const rb = rank.get(b.id);
+        if (ra !== undefined && rb !== undefined) return ra - rb;
+        if (ra !== undefined) return -1;
+        if (rb !== undefined) return 1;
+        return a.displayOrder - b.displayOrder;
+      })
+      .map((c, idx) => ({ ...c, displayOrder: idx }));
+    try {
+      await saveOptionGroup({ ...group, choices: updatedChoices }, group);
+      memberReorder.cancel();
+      setMemberReorderGroupId(null);
+      showStaffToast({
+        message: `บันทึกลำดับสมาชิกกลุ่ม ${group.displayName} แล้ว`,
+        durationMs: 2500,
+      });
+    } catch (cause) {
+      setError(
+        catalogueAdminErrorMessage(
+          cause,
+          "ไม่สามารถบันทึกลำดับสมาชิกในกลุ่มได้ กรุณาลองใหม่",
+        ),
+      );
+    }
+  };
+
   return (
-    <section className="catalogue-panel" aria-labelledby="catalogue-heading">
+    <section className="catalogue-panel v4-options-page" aria-labelledby="catalogue-heading">
+      {/* Configurable Separated Topping Packaging Pricing */}
       <article className="packaging-pricing-card">
         <div>
           <h3>ตั้งค่าราคา “แยกท็อปปิ้ง”</h3>
           <p>
             กำหนดค่าบรรจุภัณฑ์เพิ่มต่อถ้วยเมื่อลูกค้าเลือกแยกท็อปปิ้ง
-            (มีผลกับออเดอร์ใหม่ทั้งหน้าร้าน/POS และ Customer QR
-            โดยไม่กระทบประวัติออเดอร์เก่า)
+            (มีผลกับออเดอร์ใหม่ทั้งหน้าร้าน/POS และ Customer QR)
           </p>
         </div>
         <div className="packaging-pricing-grid">
@@ -457,71 +930,18 @@ export default function OptionGroupManager({
           <div>
             {packagingSaved && <small className="saved">บันทึกแล้ว </small>}
             <button
-              className="primary"
+              className="primary v4-btn v4-btn-primary"
               type="button"
               disabled={packagingSaving}
               onClick={() => void handleSavePackagingPricing()}
             >
-              <Save />{" "}
+              <Save size={16} />{" "}
               {packagingSaving ? "กำลังบันทึก…" : "บันทึกราคาแยกท็อปปิ้ง"}
             </button>
           </div>
         </div>
       </article>
 
-      <article className="topping-promo-summary-card">
-        <div className="topping-promo-summary-head">
-          <div>
-            <div className="promo-topping-card-title">
-              <Tag />
-              <h3>ส่วนลดท็อปปิ้ง / ตัวเลือก</h3>
-              <span
-                className={`status ${promotions.storePromotion.enabled && promotions.storePromotion.applyToToppings ? "completed" : "cancelled"}`}
-              >
-                {promotions.storePromotion.enabled &&
-                promotions.storePromotion.applyToToppings
-                  ? "ลดตามโปรทั้งร้าน"
-                  : "ไม่ลดตามโปรทั้งร้าน"}
-              </span>
-            </div>
-            <p>
-              แตะที่ป้ายท็อปปิ้งหรือตัวเลือกด้านล่างเพื่อตั้งค่าส่วนลดเฉพาะตัวเลือก
-              {customChoicePromoCount > 0
-                ? ` • ตั้งค่าเฉพาะไว้ ${customChoicePromoCount} รายการ`
-                : ""}
-            </p>
-          </div>
-          {onOpenStorePromo && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={onOpenStorePromo}
-            >
-              ตั้งค่าโปรโมชั่นทั้งร้าน
-            </button>
-          )}
-        </div>
-      </article>
-
-      <div className="section-heading catalogue-heading">
-        <div>
-          <h2 id="catalogue-heading">กลุ่มตัวเลือกและท็อปปิ้ง</h2>
-          <p>
-            สร้างกลุ่มตัวเลือก ปรับประเภทและราคาเพิ่มรายช่องทาง
-            รายการที่เก็บถาวรจะยังคงข้อมูลประวัติเดิมไว้
-          </p>
-        </div>
-        <button
-          className="primary"
-          type="button"
-          onClick={() => {
-            setError("");
-            setEditor({ draft: newGroup(), touchedArchivedIds: [] });
-          }}
-        >
-          <Plus /> เพิ่มกลุ่มตัวเลือก
-        </button>
-      </div>
       {catalogueError && (
         <p className="validation" role="alert">
           {catalogueAdminErrorMessage(
@@ -535,6 +955,205 @@ export default function OptionGroupManager({
           {error}
         </p>
       )}
+
+      {/* SECTION 1: Standalone Choice Pool */}
+      <section className="v4-pool-section" aria-label="คลังตัวเลือก / ท็อปปิ้งทั้งหมด">
+        <div className="v4-section-head">
+          <div>
+            <h2>คลังตัวเลือก / ท็อปปิ้งทั้งหมด ({choicePool.filter((e) => e.choice.active).length})</h2>
+            <p className="muted">
+              ตัวเลือกเดียวผูกได้หลายกลุ่ม · ราคา 5 ช่องทางด้านล่างเป็นแบบอ่านอย่างเดียว (กด “แก้ไข” เพื่อเปลี่ยนราคา)
+            </p>
+          </div>
+          <div className="v4-section-actions">
+            {!poolReorder.active && (
+              <button
+                type="button"
+                className="v4-btn v4-btn-secondary"
+                onClick={() => poolReorder.start(filteredPool.map((e) => e.key))}
+              >
+                <ArrowUpDown size={16} /> จัดลำดับ
+              </button>
+            )}
+            <button
+              type="button"
+              className="v4-btn v4-btn-primary"
+              disabled={poolReorder.active}
+              onClick={() => {
+                setChoiceError("");
+                setChoiceEditor({
+                  source: "new-floating",
+                  choice: { ...newChoice(floatingChoices.length), name: "" },
+                });
+              }}
+            >
+              <Plus size={16} /> เพิ่มตัวเลือก / ท็อปปิ้งใหม่
+            </button>
+          </div>
+        </div>
+
+        <div className="v4-pool-filter-row" role="group" aria-label="กรองคลังตัวเลือก">
+          {(
+            [
+              ["all", "ทั้งหมด"],
+              ["floating", "ยังไม่ผูกกลุ่ม"],
+              ["archived", "เก็บถาวร"],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`v4-cat-pill ${poolFilter === key ? "is-active" : ""}`}
+              aria-pressed={poolFilter === key}
+              disabled={poolReorder.active}
+              onClick={() => setPoolFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {poolReorder.active && (
+          <ReorderBanner
+            label="คลังตัวเลือก / ท็อปปิ้ง"
+            onSave={handleSavePoolReorder}
+            onCancel={poolReorder.cancel}
+          />
+        )}
+
+        <div className={`v4-choice-compact-grid ${poolReorder.active ? "is-reordering" : ""}`}>
+          {filteredPool.length === 0 ? (
+            <p className="hint">ไม่มีรายการในมุมมองนี้</p>
+          ) : (
+            filteredPool.map((entry, idx) => (
+              <article
+                key={entry.key}
+                data-reorder-id={poolReorder.active ? entry.key : undefined}
+                className={`v4-choice-compact-card ${!entry.choice.active ? "is-archived" : ""} ${poolReorder.active ? "is-reordering" : ""} ${poolReorder.draggingId === entry.key ? "is-dragging" : ""} ${poolReorder.overId === entry.key && poolReorder.draggingId !== entry.key ? "is-over" : ""}`}
+              >
+                {poolReorder.active && (
+                  <ReorderCardControls
+                    index={idx}
+                    total={filteredPool.length}
+                    label={entry.choice.name}
+                    axis="horizontal"
+                    handleProps={poolReorder.handleProps(
+                      entry.key,
+                      entry.choice.name,
+                    )}
+                    onMovePrev={() => poolReorder.moveBy(idx, -1)}
+                    onMoveNext={() => poolReorder.moveBy(idx, 1)}
+                  />
+                )}
+                <div className="v4-choice-compact-top">
+                  <div className="v4-choice-compact-title">
+                    <strong>{entry.choice.name}</strong>
+                    {entry.choice.classification === "premium" && (
+                      <span className="v4-badge v4-badge-amber">พรีเมียม</span>
+                    )}
+                  </div>
+                  <div className="v4-choice-compact-btns">
+                    <button
+                      type="button"
+                      className="v4-btn v4-btn-secondary v4-compact-action"
+                      disabled={poolReorder.active}
+                      aria-label={`แก้ไข ${entry.choice.name} ในคลัง`}
+                      onClick={() => {
+                        setChoiceError("");
+                        setChoiceEditor({
+                          source: "pool",
+                          choiceKey: entry.key,
+                          choice: structuredClone(entry.choice),
+                        });
+                      }}
+                    >
+                      <Pencil size={14} /> แก้ไข
+                    </button>
+                    <button
+                      type="button"
+                      className="v4-btn v4-btn-secondary v4-compact-action"
+                      disabled={poolReorder.active}
+                      aria-label={
+                        entry.choice.active
+                          ? `เก็บถาวร ${entry.choice.name}`
+                          : `กู้คืน ${entry.choice.name}`
+                      }
+                      onClick={() => void handleToggleArchivePoolChoice(entry)}
+                    >
+                      {entry.choice.active ? (
+                        <>
+                          <Archive size={14} /> เก็บถาวร
+                        </>
+                      ) : (
+                        <>
+                          <RotateCcw size={14} /> กู้คืน
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="v4-membership-tags">
+                  {entry.groupNames.length === 0 ? (
+                    <span className="v4-member-pill is-floating">
+                      ยังไม่ผูกกลุ่ม
+                    </span>
+                  ) : (
+                    entry.groupNames.map((gName) => (
+                      <span className="v4-member-pill" key={gName}>
+                        {gName}
+                      </span>
+                    ))
+                  )}
+                </div>
+
+                <ReadOnlyChannelStrip choice={entry.choice} />
+              </article>
+            ))
+          )}
+        </div>
+      </section>
+
+      {/* SECTION 2: Option Groups */}
+      <div className="section-heading catalogue-heading v4-section-head">
+        <div>
+          <h2 id="catalogue-heading">กลุ่มตัวเลือกและท็อปปิ้ง</h2>
+          <p>
+            สร้างกลุ่มตัวเลือก และผูกสมาชิกจากคลังตัวเลือกได้หลายกลุ่มพร้อมกัน
+          </p>
+        </div>
+        <div className="v4-section-actions">
+          {!groupReorder.active && (
+            <button
+              type="button"
+              className="v4-btn v4-btn-secondary"
+              onClick={() => groupReorder.start(visibleGroups.map((g) => g.id))}
+            >
+              <ArrowUpDown size={16} /> จัดลำดับกลุ่ม
+            </button>
+          )}
+          <button
+            className="primary v4-btn v4-btn-primary"
+            type="button"
+            disabled={groupReorder.active}
+            onClick={() => {
+              setError("");
+              setEditor({ draft: newGroup(), touchedArchivedIds: [] });
+            }}
+          >
+            <Plus size={16} /> เพิ่มกลุ่มตัวเลือก
+          </button>
+        </div>
+      </div>
+
+      {groupReorder.active && (
+        <ReorderBanner
+          label="กลุ่มตัวเลือก"
+          onSave={handleSaveGroupReorder}
+          onCancel={groupReorder.cancel}
+        />
+      )}
+
       <div className="catalogue-group-list">
         {visibleGroups.length === 0 && (
           <p className="hint">
@@ -543,44 +1162,95 @@ export default function OptionGroupManager({
               : "ไม่มีกลุ่มตัวเลือกที่เปิดใช้งาน"}
           </p>
         )}
-        {visibleGroups.map((group) => {
-          const visibleChoices = showArchived
+        {visibleGroups.map((group, gIdx) => {
+          const isMemberReordering =
+            memberReorderGroupId === group.id && memberReorder.active;
+          const baseChoices = showArchived
             ? group.choices
             : group.choices.filter((choice) => choice.active);
+          const orderedChoices = isMemberReordering
+            ? memberReorder.draftIds
+                .map((id) => baseChoices.find((c) => c.id === id))
+                .filter((c): c is OptionChoice => Boolean(c))
+            : [...baseChoices].sort(
+                (a, b) => a.displayOrder - b.displayOrder,
+              );
+
           return (
             <article
-              className={`catalogue-group-card catalogue-group-card-expanded ${group.active ? "" : "disabled"}`}
+              data-reorder-id={groupReorder.active ? group.id : undefined}
+              className={`catalogue-group-card catalogue-group-card-expanded v4-group-card-tight ${group.active ? "" : "disabled"} ${groupReorder.active ? "is-reordering" : ""}`}
               key={group.id}
             >
+              {groupReorder.active && (
+                <ReorderCardControls
+                  index={gIdx}
+                  total={visibleGroups.length}
+                  label={group.displayName}
+                  axis="vertical"
+                  handleProps={groupReorder.handleProps(
+                    group.id,
+                    group.displayName,
+                  )}
+                  onMovePrev={() => groupReorder.moveBy(gIdx, -1)}
+                  onMoveNext={() => groupReorder.moveBy(gIdx, 1)}
+                />
+              )}
               <div className="catalogue-group-card-top">
                 <div className="catalogue-group-card-heading">
-                  <h3>{group.displayName}</h3>
+                  <div className="v4-group-title-line">
+                    <h3>{group.displayName}</h3>
+                    <span
+                      className={`status ${group.active ? "completed" : "cancelled"}`}
+                    >
+                      {group.active ? "เปิดใช้งาน" : "เก็บถาวร"}
+                    </span>
+                  </div>
                   <p>
                     {group.required ? "จำเป็นต้องเลือก" : "ไม่จำเป็นต้องเลือก"}{" "}
                     · เลือก {group.minSelections}–{group.maxSelections} รายการ ·{" "}
-                    {group.choices.length} ตัวเลือก
+                    {group.choices.filter((c) => c.active).length} สมาชิก
                   </p>
                 </div>
                 <div className="catalogue-group-card-actions">
-                  <span
-                    className={`status ${group.active ? "completed" : "cancelled"}`}
-                  >
-                    {group.active ? "เปิดใช้งาน" : "เก็บถาวร"}
-                  </span>
+                  {group.active && (
+                    <button
+                      type="button"
+                      className="v4-btn v4-btn-primary v4-compact-action"
+                      disabled={groupReorder.active || isMemberReordering}
+                      onClick={() => setPickerGroup(structuredClone(group))}
+                    >
+                      <Users size={15} /> เลือกสมาชิกในกลุ่ม
+                    </button>
+                  )}
+                  {group.active && !isMemberReordering && (
+                    <button
+                      type="button"
+                      className="v4-btn v4-btn-secondary v4-compact-action"
+                      disabled={groupReorder.active}
+                      onClick={() => {
+                        setMemberReorderGroupId(group.id);
+                        memberReorder.start(orderedChoices.map((c) => c.id));
+                      }}
+                    >
+                      <ArrowUpDown size={14} /> จัดลำดับ
+                    </button>
+                  )}
                   {!group.active && (
                     <button
-                      className="secondary"
+                      className="secondary v4-btn v4-btn-secondary"
                       type="button"
                       disabled={restoringGroupId === group.id}
                       onClick={() => void restoreGroup(group)}
                     >
-                      <RotateCcw />{" "}
+                      <RotateCcw size={15} />{" "}
                       {restoringGroupId === group.id ? "กำลังกู้คืน…" : "กู้คืน"}
                     </button>
                   )}
                   <button
-                    className="secondary"
+                    className="secondary v4-btn v4-btn-secondary"
                     type="button"
+                    disabled={groupReorder.active || isMemberReordering}
                     onClick={() => {
                       setError("");
                       setEditor({
@@ -594,50 +1264,90 @@ export default function OptionGroupManager({
                   </button>
                 </div>
               </div>
-              {visibleChoices.length > 0 && (
-                <div className="catalogue-choice-chip-list">
-                  {visibleChoices.map((choice) => {
-                    const choicePromo = promotions.choicePromotions[choice.id];
-                    const choicePromoLabel =
-                      choicePromo?.inheritStoreDiscount === false
-                        ? choicePromo.overrideMode === "custom"
-                          ? `เฉพาะ ${formatChannelRuleSummary(choicePromo.channels?.walkInQr)}`
-                          : "ไม่ร่วมโปรฯ"
-                        : "";
-                    return (
-                      <button
-                        type="button"
-                        className={`catalogue-choice-chip ${choice.active ? "" : "archived"}`}
-                        key={choice.id}
-                        onClick={() => {
-                          setChoiceError("");
-                          setChoicePromoDraft(
-                            promotions.choicePromotions[choice.id] ?? {
-                              inheritStoreDiscount: true,
-                            },
-                          );
-                          setChoiceEditor({
-                            source: "card",
-                            group: structuredClone(group),
-                            choice: structuredClone(choice),
-                          });
-                        }}
-                      >
-                        <strong>{choice.name}</strong>
-                        <small>{formatChoiceBadge(choice)}</small>
-                        {choicePromoLabel && (
-                          <span
-                            className={`choice-promo-pill ${choicePromo?.overrideMode === "custom" ? "" : "muted-pill"}`}
+
+              {isMemberReordering && (
+                <ReorderBanner
+                  label={`สมาชิกใน ${group.displayName}`}
+                  onSave={() => void handleSaveMemberReorder(group)}
+                  onCancel={() => {
+                    memberReorder.cancel();
+                    setMemberReorderGroupId(null);
+                  }}
+                />
+              )}
+
+              {orderedChoices.length > 0 && (
+                <div
+                  className={`v4-choice-compact-grid ${isMemberReordering ? "is-reordering" : ""}`}
+                >
+                  {orderedChoices.map((choice, cIdx) => (
+                    <div
+                      key={choice.id}
+                      data-reorder-id={isMemberReordering ? choice.id : undefined}
+                      className={`v4-choice-compact-card is-member ${choice.active ? "" : "is-archived"} ${isMemberReordering ? "is-reordering" : ""}`}
+                    >
+                      {isMemberReordering && (
+                        <ReorderCardControls
+                          index={cIdx}
+                          total={orderedChoices.length}
+                          label={choice.name}
+                          axis="horizontal"
+                          handleProps={memberReorder.handleProps(
+                            choice.id,
+                            choice.name,
+                          )}
+                          onMovePrev={() => memberReorder.moveBy(cIdx, -1)}
+                          onMoveNext={() => memberReorder.moveBy(cIdx, 1)}
+                        />
+                      )}
+                      <div className="v4-choice-compact-top">
+                        <div className="v4-choice-compact-title">
+                          <strong>{choice.name}</strong>
+                          {choice.classification === "premium" && (
+                            <span className="v4-badge v4-badge-amber">
+                              พรีเมียม
+                            </span>
+                          )}
+                          {!choice.active && (
+                            <span className="status cancelled">เก็บถาวร</span>
+                          )}
+                        </div>
+                        <div className="v4-choice-compact-btns">
+                          <button
+                            type="button"
+                            className="v4-btn v4-btn-secondary v4-compact-action"
+                            disabled={isMemberReordering}
+                            aria-label={`แก้ไข ${choice.name}`}
+                            onClick={() => {
+                              setChoiceError("");
+                              setChoiceEditor({
+                                source: "card",
+                                group: structuredClone(group),
+                                choiceKey: choice.availabilityId ?? choice.id,
+                                choice: structuredClone(choice),
+                              });
+                            }}
                           >
-                            {choicePromoLabel}
-                          </span>
-                        )}
-                        {!choice.active && (
-                          <span className="status cancelled">เก็บถาวร</span>
-                        )}
-                      </button>
-                    );
-                  })}
+                            <Pencil size={14} /> แก้ไข
+                          </button>
+                          {choice.active && (
+                            <button
+                              type="button"
+                              className="v4-btn v4-btn-danger v4-compact-action"
+                              disabled={isMemberReordering}
+                              aria-label={`นำ ${choice.name} ออกจาก ${group.displayName}`}
+                              onClick={() =>
+                                void handleUnlinkFromGroup(group, choice)
+                              }
+                            >
+                              <Unlink size={14} /> นำออก
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <ReadOnlyChannelStrip choice={choice} />
+                    </div>
+                  ))}
                 </div>
               )}
             </article>
@@ -659,6 +1369,7 @@ export default function OptionGroupManager({
         </label>
       </div>
 
+      {/* Group Editor Modal (preserves Dev legacy fields & choice editing) */}
       {editor && (
         <div className="modal-backdrop">
           <section className="modal-card catalogue-editor">
@@ -839,9 +1550,6 @@ export default function OptionGroupManager({
                         />
                       </label>
                       <div className="catalogue-choice-inline-actions">
-                        <small className="choice-meta-pill">
-                          {formatChoiceBadge(choice)}
-                        </small>
                         <button
                           className="secondary"
                           type="button"
@@ -938,13 +1646,13 @@ export default function OptionGroupManager({
                 disabled={saving}
                 onClick={() => setEditor(null)}
               >
-                ยกเลิก
+                ปิด
               </button>
               <button
                 className="primary"
                 type="button"
                 disabled={saving}
-                onClick={() => void save()}
+                onClick={() => void saveGroupEditor()}
               >
                 <Save /> {saving ? "กำลังบันทึก…" : "บันทึกกลุ่มตัวเลือก"}
               </button>
@@ -953,16 +1661,28 @@ export default function OptionGroupManager({
         </div>
       )}
 
+      {/* Choice Editor Modal (single source for editing 5-channel prices) */}
       {choiceEditor && (
         <div className="modal-backdrop">
           <section className="modal-card choice-quick-editor">
-            <h2>แก้ไข {choiceEditor.choice.name}</h2>
-            <p className="hint">กลุ่ม {choiceEditor.group.displayName}</p>
+            <h2>
+              {choiceEditor.source === "new-floating"
+                ? "เพิ่มตัวเลือก / ท็อปปิ้งใหม่"
+                : `แก้ไข ${choiceEditor.choice.name}`}
+            </h2>
+            <p className="hint">
+              {choiceEditor.source === "new-floating"
+                ? "สร้างลงคลังตัวเลือก (ยังไม่ผูกกลุ่ม) สามารถนำไปผูกได้หลายกลุ่มภายหลัง"
+                : choiceEditor.group
+                  ? `กลุ่ม ${choiceEditor.group.displayName}`
+                  : "แก้ไขแล้วจะมีผลทุกกลุ่มที่ผูกตัวเลือกนี้"}
+            </p>
             <div className="form-grid">
               <label className="wide">
                 ชื่อตัวเลือก
                 <input
                   value={choiceEditor.choice.name}
+                  placeholder="เช่น มะม่วงสุก, โอริโอ้ครัมเบิ้ล"
                   onChange={(event) =>
                     updateChoiceEditor("name", event.target.value)
                   }
@@ -1015,157 +1735,40 @@ export default function OptionGroupManager({
                   />
                 </label>
               ))}
-              {showLegacyFields && (
-                <>
-                  <label>
-                    ID ถาวร
-                    <input
-                      disabled
-                      value={
-                        choiceEditor.choice.id.startsWith("__draft-")
-                          ? "ระบบจะสร้างเมื่อบันทึก"
-                          : choiceEditor.choice.id
-                      }
-                    />
-                  </label>
-                  <label>
-                    ลำดับการแสดงผล
-                    <input
-                      min="0"
-                      max="10000"
-                      type="number"
-                      value={choiceEditor.choice.displayOrder}
-                      onChange={(event) =>
-                        updateChoiceEditor(
-                          "displayOrder",
-                          Number(event.target.value),
+            </div>
+            {choiceEditor.source !== "new-floating" && (
+              <div className="choice-sale-state">
+                <span>
+                  สถานะการใช้งาน:{" "}
+                  <strong>
+                    {choiceEditor.choice.active ? "เปิดใช้งาน" : "เก็บถาวร"}
+                  </strong>
+                </span>
+                {choiceEditor.choice.active ? (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `ยืนยันการเก็บ “${choiceEditor.choice.name}” เป็นรายการถาวรหรือไม่?`,
                         )
-                      }
-                    />
-                  </label>
-                </>
-              )}
-            </div>
-            <div className="choice-sale-state">
-              <span>
-                สถานะการใช้งาน:{" "}
-                <strong>
-                  {choiceEditor.choice.active ? "เปิดใช้งาน" : "เก็บถาวร"}
-                </strong>
-              </span>
-              {choiceEditor.choice.active ? (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => {
-                    if (
-                      window.confirm(
-                        `ยืนยันการเก็บ “${choiceEditor.choice.name}” เป็นรายการถาวรหรือไม่?`,
                       )
-                    )
-                      updateChoiceEditor("active", false);
-                  }}
-                >
-                  <Archive /> เก็บถาวร
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => updateChoiceEditor("active", true)}
-                >
-                  <RotateCcw /> กู้คืนตัวเลือก
-                </button>
-              )}
-            </div>
-            {choiceEditor.source === "card" && choicePromoDraft && (
-              <fieldset className="promo-fieldset">
-                <legend>ส่วนลด / โปรโมชั่นของตัวเลือกนี้</legend>
-                <label className="inline-check">
-                  <input
-                    type="checkbox"
-                    aria-label="ใช้โปรโมชั่นเริ่มต้นของร้านสำหรับตัวเลือกนี้"
-                    checked={choicePromoDraft.inheritStoreDiscount !== false}
-                    onChange={(event) =>
-                      setChoicePromoDraft(
-                        event.target.checked
-                          ? { inheritStoreDiscount: true }
-                          : {
-                              inheritStoreDiscount: false,
-                              overrideMode: "none",
-                            },
-                      )
-                    }
-                  />
-                  <span>ใช้ค่าเริ่มต้นของร้าน</span>
-                </label>
-                {choicePromoDraft.inheritStoreDiscount === false ? (
-                  <div className="promo-override-options">
-                    <div className="segmented promo-schedule-toggle">
-                      <label>
-                        <input
-                          type="radio"
-                          name="choice-promo-override"
-                          checked={choicePromoDraft.overrideMode !== "custom"}
-                          onChange={() =>
-                            setChoicePromoDraft({
-                              inheritStoreDiscount: false,
-                              overrideMode: "none",
-                            })
-                          }
-                        />
-                        <span>ไม่ลดราคา</span>
-                      </label>
-                      <label>
-                        <input
-                          type="radio"
-                          name="choice-promo-override"
-                          checked={choicePromoDraft.overrideMode === "custom"}
-                          onChange={() =>
-                            setChoicePromoDraft(
-                              choicePromoDraft.overrideMode === "custom"
-                                ? choicePromoDraft
-                                : createDefaultCustomOverride(),
-                            )
-                          }
-                        />
-                        <span>กำหนดส่วนลดเฉพาะตัวเลือก</span>
-                      </label>
-                    </div>
-                    {choicePromoDraft.overrideMode === "custom" && (
-                      <div className="promo-override-summary">
-                        <small>
-                          หน้าร้าน/QR:{" "}
-                          {formatChannelRuleSummary(
-                            choicePromoDraft.channels?.walkInQr,
-                          )}{" "}
-                          • LINE MAN:{" "}
-                          {formatChannelRuleSummary(
-                            choicePromoDraft.channels?.lineman,
-                          )}{" "}
-                          • Grab:{" "}
-                          {formatChannelRuleSummary(
-                            choicePromoDraft.channels?.grab,
-                          )}{" "}
-                          • {formatScheduleSummary(choicePromoDraft.schedule)}
-                        </small>
-                        <button
-                          type="button"
-                          className="secondary"
-                          onClick={() => setChoicePromoModalOpen(true)}
-                        >
-                          ตั้งค่าส่วนลดเฉพาะตัวเลือก
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                        updateChoiceEditor("active", false);
+                    }}
+                  >
+                    <Archive /> เก็บถาวร
+                  </button>
                 ) : (
-                  <p className="hint">
-                    ท็อปปิ้ง/ตัวเลือกจะไม่ถูกหักส่วนลด
-                    เว้นแต่เปิด “ใช้ส่วนลดทั้งร้านกับท็อปปิ้ง/ตัวเลือกด้วย”
-                  </p>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => updateChoiceEditor("active", true)}
+                  >
+                    <RotateCcw /> กู้คืนตัวเลือก
+                  </button>
                 )}
-              </fieldset>
+              </div>
             )}
             <p className="hint">
               เว้นว่างเพื่อใช้ค่าเริ่มต้น โดย OpenChat และ Customer QR
@@ -1179,12 +1782,11 @@ export default function OptionGroupManager({
                 type="button"
                 disabled={choiceSaving}
                 onClick={() => {
-                  setChoicePromoDraft(null);
-                  setChoicePromoModalOpen(false);
+                  setChoiceError("");
                   setChoiceEditor(null);
                 }}
               >
-                ยกเลิก
+                ปิด
               </button>
               <button
                 className="primary"
@@ -1203,23 +1805,15 @@ export default function OptionGroupManager({
           </section>
         </div>
       )}
-      {choicePromoModalOpen && choiceEditor && choicePromoDraft && (
-        <PromotionOverrideModal
-          title={`ส่วนลดเฉพาะตัวเลือก ${choiceEditor.choice.name}`}
-          subtitle="ใช้กับราคาเพิ่มของตัวเลือกนี้เท่านั้น (สามารถลดเหลือ 0 บาทได้)"
-          initial={choicePromoDraft}
-          allowZero
-          basePrices={{
-            walkInQr: getChoiceSurcharge(choiceEditor.choice, "หน้าร้าน"),
-            lineman: getChoiceSurcharge(choiceEditor.choice, "Lineman"),
-            grab: getChoiceSurcharge(choiceEditor.choice, "Grab"),
-          }}
-          onClose={() => setChoicePromoModalOpen(false)}
-          onSave={(nextConfig) => {
-            setChoicePromoDraft(nextConfig);
-            setChoiceError("");
-            setChoicePromoModalOpen(false);
-          }}
+
+      {/* Many-to-Many Member Picker Modal */}
+      {pickerGroup && (
+        <GroupMemberPickerModal
+          group={pickerGroup}
+          pool={choicePool}
+          busy={pickerSaving}
+          onClose={() => setPickerGroup(null)}
+          onSave={handleSaveGroupMembers}
         />
       )}
     </section>

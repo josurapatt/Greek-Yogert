@@ -45,10 +45,11 @@ import {
   resolveProductPromotion,
 } from "../utils/discountPricing";
 import {
-  POS_CATEGORIES,
   applyProductOrder,
-  classifyProductCategory,
+  getProductCategoryName,
   loadAutoResetChannel,
+  loadManagedCategories,
+  loadProductCategoryOverrides,
   loadProductOrder,
   saveAutoResetChannel,
   saveProductOrder,
@@ -120,6 +121,8 @@ export default function OrderPage() {
   const [productOrderIds, setProductOrderIds] = useState<string[]>(() =>
     loadProductOrder(),
   );
+  const [managedCategories] = useState(() => loadManagedCategories());
+  const [categoryOverrides] = useState(() => loadProductCategoryOverrides());
   const [autoResetChannel, setAutoResetChannel] = useState<boolean>(() =>
     loadAutoResetChannel(),
   );
@@ -214,7 +217,8 @@ export default function OrderPage() {
     return activeProducts.filter((product) => {
       if (
         selectedCategory !== "all" &&
-        classifyProductCategory(product) !== selectedCategory
+        getProductCategoryName(product, categoryOverrides, managedCategories) !==
+          selectedCategory
       ) {
         return false;
       }
@@ -226,7 +230,7 @@ export default function OrderPage() {
         )
       );
     });
-  }, [activeProducts, searchQuery, selectedCategory]);
+  }, [activeProducts, searchQuery, selectedCategory, categoryOverrides, managedCategories]);
 
   const displayedProducts = useMemo(() => {
     if (!reorder.active) return filteredProducts;
@@ -344,7 +348,8 @@ export default function OrderPage() {
       .filter(
         (p) =>
           selectedCategory === "all" ||
-          classifyProductCategory(p) === selectedCategory,
+          getProductCategoryName(p, categoryOverrides, managedCategories) ===
+            selectedCategory,
       )
       .map((p) => p.id);
     reorder.start(visibleIds);
@@ -357,7 +362,8 @@ export default function OrderPage() {
       .filter(
         (p) =>
           selectedCategory === "all" ||
-          classifyProductCategory(p) === selectedCategory,
+          getProductCategoryName(p, categoryOverrides, managedCategories) ===
+            selectedCategory,
       )
       .map((p) => p.id);
     const nextActiveIds =
@@ -538,15 +544,15 @@ export default function OrderPage() {
               >
                 ทั้งหมด
               </button>
-              {POS_CATEGORIES.map((category) => (
+              {managedCategories.map((category) => (
                 <button
-                  key={category}
+                  key={category.id}
                   type="button"
-                  className={`v4-cat-pill ${selectedCategory === category ? "is-active" : ""}`}
-                  aria-pressed={selectedCategory === category}
-                  onClick={() => setSelectedCategory(category)}
+                  className={`v4-cat-pill ${selectedCategory === category.name ? "is-active" : ""}`}
+                  aria-pressed={selectedCategory === category.name}
+                  onClick={() => setSelectedCategory(category.name)}
                 >
-                  {category}
+                  {category.name}
                 </button>
               ))}
             </div>

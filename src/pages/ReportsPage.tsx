@@ -19,8 +19,9 @@ import { loadReportOrders } from "../staffFirestore";
 import { useData } from "../store";
 import type { ShopOrder } from "../types";
 import {
-  POS_CATEGORIES,
-  classifyProductCategory,
+  getProductCategoryName,
+  loadManagedCategories,
+  loadProductCategoryOverrides,
   loadReportGpRates,
   saveReportGpRates,
   type ReportGpRates,
@@ -88,13 +89,16 @@ export default function ReportsPage() {
     };
   }, [queryStart, queryEnd, localOrders]);
 
+  const [managedCategories] = useState(() => loadManagedCategories());
+  const [categoryOverrides] = useState(() => loadProductCategoryOverrides());
+
   const productCategoryMap = useMemo(() => {
     const map: Record<string, string> = {};
     products.forEach((p) => {
-      map[p.id] = classifyProductCategory(p);
+      map[p.id] = getProductCategoryName(p, categoryOverrides, managedCategories);
     });
     return map;
-  }, [products]);
+  }, [products, categoryOverrides, managedCategories]);
 
   const dateScoped = useMemo(
     () => filterOrdersByDateRange(orders, range, todayStr),
@@ -351,17 +355,17 @@ export default function ReportsPage() {
           <div className="v4-exclusion-block">
             <small>ตัดตามหมวดหมู่</small>
             <div className="v4-chip-wrap">
-              {POS_CATEGORIES.map((cat) => {
-                const isExcluded = excludedCategories.includes(cat);
+              {managedCategories.map((cat) => {
+                const isExcluded = excludedCategories.includes(cat.name);
                 return (
                   <button
-                    key={cat}
+                    key={cat.id}
                     type="button"
                     className={`v4-filter-chip ${isExcluded ? "is-excluded" : ""}`}
                     aria-pressed={isExcluded}
-                    onClick={() => toggleExcludedCategory(cat)}
+                    onClick={() => toggleExcludedCategory(cat.name)}
                   >
-                    {isExcluded ? `ตัดออก: ${cat}` : cat}
+                    {isExcluded ? `ตัดออก: ${cat.name}` : cat.name}
                   </button>
                 );
               })}

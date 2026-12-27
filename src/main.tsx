@@ -8,6 +8,7 @@ import "./catalogue.css";
 import "./staff-ux.css";
 import "./report.css";
 import "./staff-pos-v4.css";
+import "./staff-catalogue-v4.css";
 import "./customer.css";
 import App from "./App";
 import AppErrorBoundary from "./components/AppErrorBoundary";

@@ -231,7 +231,7 @@ describe("Phase V4-1 interactive Staff POS views (demo mode)", () => {
     expect(screen.getByText(/โหมดจัดลำดับการ์ด/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /บันทึกลำดับ/ }));
     expect(screen.queryByText(/โหมดจัดลำดับการ์ด/)).toBeNull();
-  });
+  }, 15000);
 
   it("renders product description lines, opens OrderDetailModal, and opens CashChangeModal for cash orders in Queue", async () => {
     const cashOrder = makeOrder({

@@ -1,0 +1,538 @@
+/*
+ * Greek & More POS — Phase V4-2 Staff Catalogue, Promotions, Settings & Dev Styles
+ * Imported after ./staff-pos-v4.css and strictly BEFORE ./customer.css.
+ * Preserves every iPadOS Safari .switch rule in src/staff-ux.css untouched.
+ */
+
+/* ===== 4-Tab Bar (iPad Landscape & Mobile Safe) ===== */
+.v4-catalogue-page .v4-four-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+  background: var(--bg-surface);
+  padding: 0.35rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  margin-bottom: 1rem;
+}
+
+.v4-catalogue-page .v4-four-tabs .tab {
+  min-height: 44px;
+  min-width: 0;
+  padding: 0.45rem 0.5rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.9rem;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border: none;
+}
+
+.v4-catalogue-page .v4-four-tabs .tab.active {
+  background: var(--purple-dark);
+  color: #fff;
+}
+
+@media (max-width: 767px) {
+  .v4-catalogue-page .v4-four-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ===== Section Headers & Actions ===== */
+.v4-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin: 1rem 0 0.65rem;
+}
+
+.v4-section-head h2 {
+  margin: 0;
+  font-size: 1.12rem;
+  color: var(--text-primary);
+}
+
+.v4-section-head p {
+  margin: 0.15rem 0 0;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.v4-section-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.v4-hidden-note {
+  color: var(--purple-dark);
+  font-weight: 700;
+}
+
+/* ===== Main Menu Clean Cards (NO outer toggle switch) ===== */
+.v4-manage-card-clean {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 0.55rem;
+  padding: 0.75rem 0.85rem !important;
+  align-items: stretch !important;
+}
+
+.v4-manage-card-clean.is-reordering {
+  border: 2px dashed var(--purple) !important;
+  background: var(--bg-surface-soft);
+}
+
+.v4-manage-card-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.v4-manage-card-info {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v4-manage-card-info h2 {
+  margin: 0;
+  font-size: 1.02rem;
+}
+
+/* ===== Discontinue / Restore Card inside Edit Product Modal ===== */
+.v4-sep-packaging-row {
+  padding-top: 0.35rem;
+}
+
+.v4-discontinue-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  margin-top: 0.85rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid #f3c1be;
+  background: #fff5f5;
+}
+
+.v4-discontinue-card.is-restore {
+  border-color: #a9dec0;
+  background: #f0f9f3;
+}
+
+.v4-discontinue-card strong {
+  display: block;
+  font-size: 0.96rem;
+  color: var(--danger);
+}
+
+.v4-discontinue-card.is-restore strong {
+  color: #166534;
+}
+
+.v4-discontinue-card small {
+  display: block;
+  color: var(--text-secondary);
+  margin-top: 0.15rem;
+}
+
+.v4-btn-danger-solid {
+  background: #c82333;
+  color: #fff;
+  border-color: #c82333;
+  min-width: 96px;
+}
+
+.v4-btn-danger-solid:hover:not(:disabled) {
+  background: #a71d2a;
+}
+
+.v4-btn-restore {
+  background: #1f7a44;
+  color: #fff;
+  border-color: #1f7a44;
+  min-width: 132px;
+}
+
+/* ===== Category Manager Modal ===== */
+.v4-cat-add-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.v4-cat-add-row input {
+  flex: 1 1 200px;
+  min-height: 44px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0.45rem 0.8rem;
+}
+
+.v4-cat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.v4-cat-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-soft);
+}
+
+.v4-cat-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.35rem 0.7rem;
+  background: var(--bg-surface);
+}
+
+.v4-cat-count {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.v4-cat-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+/* ===== Standalone Choice Pool & Compact Multi-Column Cards ===== */
+.v4-options-page {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.v4-pool-section {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 0.85rem 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.v4-pool-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.v4-choice-compact-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+@media (min-width: 1280px) {
+  .v4-choice-compact-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .v4-choice-compact-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.v4-choice-compact-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border);
+  background: var(--bg-surface-soft);
+  min-width: 0;
+}
+
+.v4-choice-compact-card.is-member {
+  background: var(--bg-surface);
+}
+
+.v4-choice-compact-card.is-archived {
+  opacity: 0.68;
+  border-style: dashed;
+}
+
+.v4-choice-compact-card.is-reordering {
+  border: 2px dashed var(--purple);
+  background: var(--lavender);
+}
+
+.v4-choice-compact-card.is-dragging {
+  opacity: 0.45;
+}
+
+.v4-choice-compact-card.is-over {
+  border-color: var(--purple-dark);
+}
+
+.v4-choice-compact-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.v4-choice-compact-title {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.v4-choice-compact-title strong {
+  font-size: 0.94rem;
+  color: var(--text-primary);
+}
+
+.v4-choice-compact-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-shrink: 0;
+}
+
+.v4-compact-action {
+  min-height: 44px;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.82rem;
+}
+
+.v4-membership-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+}
+
+.v4-member-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--lavender);
+  color: var(--purple-dark);
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.v4-member-pill.is-floating {
+  background: #f1eff5;
+  color: var(--text-secondary);
+}
+
+/* Read-only 5-channel micro-strip (strictly non-interactive outside Edit modal) */
+.v4-readonly-price-strip {
+  padding: 0.28rem 0.5rem;
+  border-radius: 8px;
+  background: #f0ebf9;
+  color: #534678;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.35;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Compact Option Group Cards */
+.v4-group-card-tight {
+  padding: 0.85rem 0.95rem !important;
+  gap: 0.65rem !important;
+}
+
+.v4-group-card-tight.is-reordering {
+  border: 2px dashed var(--purple) !important;
+  background: var(--bg-surface-soft);
+}
+
+.v4-group-title-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.v4-group-title-line h3 {
+  margin: 0;
+}
+
+/* ===== Member Picker Modal ===== */
+.v4-picker-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.v4-picker-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+@media (max-width: 767px) {
+  .v4-picker-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.v4-picker-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  min-height: 52px;
+  padding: 0.55rem 0.65rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border);
+  background: var(--bg-surface);
+  cursor: pointer;
+}
+
+.v4-picker-item.is-checked {
+  border-color: var(--purple);
+  background: #f5f1fc;
+}
+
+.v4-picker-item input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  margin-top: 2px;
+  accent-color: var(--purple-dark);
+  flex-shrink: 0;
+}
+
+.v4-picker-item-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.v4-picker-item-top {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.v4-picker-price {
+  margin-left: auto;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--purple-dark);
+}
+
+/* ===== Dedicated Promotions Tab (Tab 4) ===== */
+.v4-promo-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.v4-promo-section {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 0.85rem 1rem 1rem;
+}
+
+.v4-promo-list-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+@media (min-width: 1280px) {
+  .v4-promo-list-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .v4-promo-list-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.v4-promo-row-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg-surface-soft);
+}
+
+.v4-promo-row-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.v4-promo-row-info strong {
+  font-size: 0.94rem;
+  color: var(--text-primary);
+}
+
+.v4-promo-row-info small {
+  color: var(--text-secondary);
+}
+
+/* ===== Settings & Dev V4 Touch Polish ===== */
+.customer-ordering-settings-section button,
+.dev-pin-card button,
+.dev-pin-card input,
+.dev-image-row button,
+.dev-entry-link,
+.settings-card button,
+.page-tabs .tab,
+.back-link {
+  min-height: 44px;
+}
+
+.back-link {
+  display: inline-flex;
+  align-items: center;
+}
+
+.dev-entry-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 0.75rem;
+}
