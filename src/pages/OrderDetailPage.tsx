@@ -1,4 +1,11 @@
-import { ArrowLeft, Ban, CheckCircle2, Pencil, RotateCcw } from "lucide-react";
+import {
+  ArrowLeft,
+  Ban,
+  Banknote,
+  CheckCircle2,
+  Pencil,
+  RotateCcw,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Link,
@@ -6,6 +13,9 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
+import CashChangeModal from "../components/CashChangeModal";
+import ToppingPackagingDetails from "../components/ToppingPackagingDetails";
+import { db } from "../firebase";
 import {
   channelLabels,
   formatThaiDateTime,
@@ -14,12 +24,13 @@ import {
   paymentMethodLabel,
 } from "../lib";
 import { updateOrderStatusAndNavigate } from "../orderActions";
-import ToppingPackagingDetails from "../components/ToppingPackagingDetails";
-import { useCart, useData } from "../store";
+import { computeOrderCashDue } from "../reporting";
 import { orderDetailBackPath } from "../routes";
-import { db } from "../firebase";
 import { getOrderById } from "../staffFirestore";
+import { useCart, useData } from "../store";
 import type { ShopOrder } from "../types";
+import { getCashSettlement, saveCashSettlement } from "../utils/posPreferences";
+import { showStaffToast } from "../utils/staffToastBus";
 
 export default function OrderDetailPage() {
   const { id } = useParams();
@@ -39,8 +50,11 @@ export default function OrderDetailPage() {
   const [error, setError] = useState("");
   const [loadedOrder, setLoadedOrder] = useState<ShopOrder | null>(null);
   const [loadingOrder, setLoadingOrder] = useState(Boolean(db));
+  const [cashModalDue, setCashModalDue] = useState<number | null>(null);
+
   const cachedOrder = orders.find((entry) => entry.id === id);
   const order = cachedOrder ?? loadedOrder;
+
   useEffect(() => {
     if (!db || !id || cachedOrder) {
       setLoadingOrder(false);
@@ -55,6 +69,7 @@ export default function OrderDetailPage() {
       active = false;
     };
   }, [cachedOrder, id]);
+
   if (loadingOrder && !order)
     return (
       <div className="page">
@@ -72,17 +87,44 @@ export default function OrderDetailPage() {
         </div>
       </div>
     );
+
+  const cashSettlement = getCashSettlement(order.id);
+  const originalSubtotal =
+    order.originalSubtotal ??
+    order.items.reduce(
+      (sum, item) =>
+        sum + (item.originalUnitPrice ?? item.unitPrice) * item.quantity,
+      0,
+    );
+  const promoDiscountTotal =
+    order.promoDiscountTotal ??
+    order.items.reduce(
+      (sum, item) => sum + (item.discountAmount ?? 0) * item.quantity,
+      0,
+    );
+  const totalDiscount = promoDiscountTotal + (order.discount || 0);
+
   const changeStatus = async (status: typeof order.status) => {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
+      const previousStatus = order.status;
       await updateOrderStatusAndNavigate(
         order.id,
         status,
         setOrderStatus,
         navigate,
       );
+      showStaffToast({
+        message:
+          status === "completed"
+            ? `ปิดคิว ${order.queueNumber} เรียบร้อย`
+            : status === "pending"
+              ? `นำ ${order.queueNumber} กลับเข้าคิวแล้ว`
+              : `ยกเลิก ${order.queueNumber} แล้ว`,
+        onUndo: () => setOrderStatus(order.id, previousStatus),
+      });
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : "อัปเดตสถานะไม่สำเร็จ",
@@ -90,6 +132,42 @@ export default function OrderDetailPage() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleReadyClick = () => {
+    const cashDue = computeOrderCashDue(order);
+    if (cashDue > 0) {
+      setCashModalDue(cashDue);
+      return;
+    }
+    void changeStatus("completed");
+  };
+
+  const handleConfirmCashComplete = async (
+    cashReceived: number,
+    cashChange: number,
+  ) => {
+    if (busy || cashModalDue === null) return;
+    saveCashSettlement(order.id, {
+      cashDue: cashModalDue,
+      cashReceived,
+      cashChange,
+      settledAt: new Date().toISOString(),
+    });
+    setCashModalDue(null);
+    await changeStatus("completed");
+  };
+
+  const handleEdit = () => {
+    editOrder(
+      order,
+      products,
+      toppingAvailability,
+      optionGroups,
+      promotions,
+      packagingPricing,
+    );
+    navigate("/order");
   };
 
   return (
@@ -145,92 +223,98 @@ export default function OrderDetailPage() {
             <span>เวลาสั่ง</span>
             <b>{formatThaiDateTime(order.createdAt)}</b>
           </p>
-          {order.completedAt && (
-            <p>
-              <span>เวลาเสร็จ</span>
-              <b>{formatThaiDateTime(order.completedAt)}</b>
-            </p>
-          )}
+          <p>
+            <span>เวลาเสร็จ</span>
+            <b>
+              {order.completedAt
+                ? formatThaiDateTime(order.completedAt)
+                : order.status === "pending"
+                  ? "กำลังทำ"
+                  : "-"}
+            </b>
+          </p>
         </div>
+
+        {cashSettlement && (
+          <div className="v4-detail-cash-banner">
+            <Banknote size={18} />
+            <span>
+              รับเงินสด <strong>{money(cashSettlement.cashReceived)}</strong> •
+              เงินทอน <strong>{money(cashSettlement.cashChange)}</strong>
+            </span>
+          </div>
+        )}
+
         <div className="detail-items">
           <h2>รายการสินค้า</h2>
-          {order.items.map((item) => (
-            <article key={item.id}>
-              <span className="item-qty">{item.quantity}×</span>
-              <div>
-                <h3>{item.productName}</h3>
-                {(item.selectedOptions?.length ?? 0) > 0 && (
-                  <p>{item.selectedOptions.join(" • ")}</p>
-                )}
-                <ToppingPackagingDetails item={item} />
-                {item.priceBreakdown && (
+          {order.items.map((item) => {
+            const product = products.find((p) => p.id === item.productId);
+            const descLines = product?.description?.filter(Boolean) ?? [];
+            const origUnit = item.originalUnitPrice ?? item.unitPrice;
+            const lineDiscount = (item.discountAmount ?? 0) * item.quantity;
+            const lineOrig = origUnit * item.quantity;
+            const lineFinal = item.lineTotal ?? item.unitPrice * item.quantity;
+            return (
+              <article key={item.id}>
+                <span className="item-qty">{item.quantity}×</span>
+                <div>
+                  <h3>{item.productName}</h3>
+                  {descLines.length > 0 && (
+                    <div className="v4-desc-chips">
+                      {descLines.map((line) => (
+                        <span className="v4-desc-chip" key={line}>
+                          • {line}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {(item.selectedOptions?.length ?? 0) > 0 && (
+                    <p>{item.selectedOptions.join(" • ")}</p>
+                  )}
+                  <ToppingPackagingDetails item={item} />
+                  {item.priceBreakdown && (
+                    <small>
+                      ราคาหลัก {money(item.priceBreakdown.basePrice)}
+                      {item.priceBreakdown.premiumIncludedSurcharge > 0 &&
+                        ` • พรีเมียม +${money(item.priceBreakdown.premiumIncludedSurcharge)}`}
+                      {item.priceBreakdown.extraToppingCharges > 0 &&
+                        ` • เพิ่มพิเศษ +${money(item.priceBreakdown.extraToppingCharges)}`}
+                    </small>
+                  )}
                   <small>
-                    ราคาหลัก {money(item.priceBreakdown.basePrice)}
-                    {item.priceBreakdown.premiumIncludedSurcharge > 0 &&
-                      ` • พรีเมียม +${money(item.priceBreakdown.premiumIncludedSurcharge)}`}
-                    {item.priceBreakdown.extraToppingCharges > 0 &&
-                      ` • เพิ่มพิเศษ +${money(item.priceBreakdown.extraToppingCharges)}`}
+                    ราคาเต็ม {money(lineOrig)}
+                    {lineDiscount > 0 ? ` • ส่วนลด -${money(lineDiscount)}` : ""}
                   </small>
-                )}
-                <small>{money(item.unitPrice)} / ชิ้น</small>
-                {(item.discountAmount ?? 0) > 0 && (
-                  <small className="promo-saving-text">
-                    ราคาปกติ {money(item.originalUnitPrice ?? item.unitPrice)} •
-                    ส่วนลดโปร -{money(item.discountAmount ?? 0)}/ชิ้น
-                  </small>
-                )}
-                {item.paymentMethod && (
-                  <small>ชำระ {paymentMethodLabel(item.paymentMethod)}</small>
-                )}
-              </div>
-              <strong>
-                {money(item.lineTotal ?? item.unitPrice * item.quantity)}
-              </strong>
-            </article>
-          ))}
+                  {item.paymentMethod && (
+                    <small>ชำระ {paymentMethodLabel(item.paymentMethod)}</small>
+                  )}
+                </div>
+                <strong>{money(lineFinal)}</strong>
+              </article>
+            );
+          })}
         </div>
         <div className="totals detail-totals">
           <p>
-            <span>ยอดสินค้า</span>
-            <b>{money(order.subtotal)}</b>
+            <span>ยอดสินค้ารวม</span>
+            <b>{money(originalSubtotal)}</b>
           </p>
-          {(order.promoDiscountTotal ?? 0) > 0 && (
-            <p className="promo-saving-row">
-              <span>ส่วนลดโปรโมชั่น (บันทึกแล้ว)</span>
-              <b>-{money(order.promoDiscountTotal ?? 0)}</b>
-            </p>
-          )}
-          {order.discount > 0 && (
-            <p>
-              <span>ส่วนลด</span>
-              <b>-{money(order.discount)}</b>
-            </p>
-          )}
+          <p className="promo-saving-row">
+            <span>ยอดส่วนลดรวม</span>
+            <b>{totalDiscount > 0 ? `-${money(totalDiscount)}` : money(0)}</b>
+          </p>
           <p className="grand">
-            <span>ยอดสุทธิ</span>
+            <span>ยอดสุทธิรวม</span>
             <b>{money(order.total)}</b>
           </p>
         </div>
       </section>
       <section className="detail-actions">
+        <button className="secondary" disabled={busy} onClick={handleEdit}>
+          <Pencil /> แก้ไขออเดอร์
+        </button>
         {order.status === "pending" && (
           <>
-            <button
-              className="secondary"
-              onClick={() => {
-                editOrder(
-                  order,
-                  products,
-                  toppingAvailability,
-                  optionGroups,
-                  promotions,
-                  packagingPricing,
-                );
-                navigate("/cart");
-              }}
-            >
-              <Pencil /> แก้ไขออเดอร์
-            </button>
             <button
               className="danger"
               disabled={busy}
@@ -241,7 +325,7 @@ export default function OrderDetailPage() {
             <button
               className="primary"
               disabled={busy}
-              onClick={() => void changeStatus("completed")}
+              onClick={handleReadyClick}
             >
               <CheckCircle2 /> พร้อมจัดส่ง
             </button>
@@ -258,6 +342,16 @@ export default function OrderDetailPage() {
         )}
       </section>
       {error && <p className="validation">{error}</p>}
+
+      {cashModalDue !== null && (
+        <CashChangeModal
+          order={order}
+          cashDue={cashModalDue}
+          busy={busy}
+          onClose={() => setCashModalDue(null)}
+          onConfirm={handleConfirmCashComplete}
+        />
+      )}
     </div>
   );
 }

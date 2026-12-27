@@ -68,6 +68,7 @@ import {
   sameOptionGroup,
 } from "./catalogueAdmin";
 import {
+  getOrderById,
   subscribePendingCustomerRequests,
   subscribePendingOrders,
 } from "./staffFirestore";
@@ -234,11 +235,16 @@ interface DataValue {
   customerRequests: CustomerOrderRequest[];
   toppingAvailability: ToppingAvailability;
   loading: boolean;
+  isSaving?: boolean;
   queueIncomplete: boolean;
   customerRequestsIncomplete: boolean;
   dismissCustomerRequest(id: string): void;
   submitOrder(draft: OrderDraft): Promise<ShopOrder>;
-  replaceOrder(id: string, draft: OrderDraft): Promise<void>;
+  replaceOrder(
+    id: string,
+    draft: OrderDraft,
+    existingOrder?: ShopOrder,
+  ): Promise<void>;
   setOrderStatus(id: string, status: ShopOrder["status"]): Promise<void>;
   saveProduct(product: Product): Promise<void>;
   saveOptionGroup(group: OptionGroup, previous?: OptionGroup): Promise<void>;
@@ -358,6 +364,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
     () => (firebaseReady ? {} : readLocal(TOPPING_AVAILABILITY_KEY, {})),
   );
   const [loading, setLoading] = useState(Boolean(db));
+  const [savingCount, setSavingCount] = useState(0);
+  const trackSaving = useCallback(async <T,>(task: () => Promise<T>): Promise<T> => {
+    setSavingCount((count) => count + 1);
+    try {
+      return await task();
+    } finally {
+      setSavingCount((count) => Math.max(0, count - 1));
+    }
+  }, []);
   const [queueIncomplete, setQueueIncomplete] = useState(false);
   const [customerRequestsIncomplete, setCustomerRequestsIncomplete] =
     useState(false);
@@ -491,58 +506,59 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [packagingPricing]);
 
   const submitOrder = useCallback(
-    async (draft: OrderDraft) => {
-      if (!draft.items.length)
-        throw new Error("ตะกร้าว่าง ไม่สามารถส่งออเดอร์ได้");
-      const paymentError = validatePaymentMethod(
-        draft.channel,
-        draft.paymentMethod,
-      );
-      if (paymentError) throw new Error(paymentError);
-      const preparedDraft = {
-        ...draft,
-        items: prepareOrderItems(
-          draft.items,
-          products,
+    async (draft: OrderDraft) =>
+      trackSaving(async () => {
+        if (!draft.items.length)
+          throw new Error("ตะกร้าว่าง ไม่สามารถส่งออเดอร์ได้");
+        const paymentError = validatePaymentMethod(
           draft.channel,
-          toppings,
-          toppingAvailability,
-          optionGroups,
-          draft.channel,
-          promotions,
-          undefined,
-          packagingPricing,
-        ),
-      };
-      if (db) {
-        const firestore = db;
-        const date = businessDate();
-        return runTransaction(firestore, async (transaction) => {
-          const counterRef = doc(firestore, "counters", date);
-          const counter = await transaction.get(counterRef);
-          const sequence = (counter.data()?.lastSequence ?? 0) + 1;
-          const padded = String(sequence).padStart(3, "0");
-          const order = toFirestoreData(
-            createOrder(
-              preparedDraft,
-              `${date.replaceAll("-", "")}-${padded}`,
-              `Q${padded}`,
-              user?.uid,
-            ),
-          );
-          transaction.set(counterRef, {
-            lastSequence: sequence,
-            updatedAt: order.createdAt,
+          draft.paymentMethod,
+        );
+        if (paymentError) throw new Error(paymentError);
+        const preparedDraft = {
+          ...draft,
+          items: prepareOrderItems(
+            draft.items,
+            products,
+            draft.channel,
+            toppings,
+            toppingAvailability,
+            optionGroups,
+            draft.channel,
+            promotions,
+            undefined,
+            packagingPricing,
+          ),
+        };
+        if (db) {
+          const firestore = db;
+          const date = businessDate();
+          return runTransaction(firestore, async (transaction) => {
+            const counterRef = doc(firestore, "counters", date);
+            const counter = await transaction.get(counterRef);
+            const sequence = (counter.data()?.lastSequence ?? 0) + 1;
+            const padded = String(sequence).padStart(3, "0");
+            const order = toFirestoreData(
+              createOrder(
+                preparedDraft,
+                `${date.replaceAll("-", "")}-${padded}`,
+                `Q${padded}`,
+                user?.uid,
+              ),
+            );
+            transaction.set(counterRef, {
+              lastSequence: sequence,
+              updatedAt: order.createdAt,
+            });
+            transaction.set(doc(firestore, "orders", order.id), order);
+            return order;
           });
-          transaction.set(doc(firestore, "orders", order.id), order);
-          return order;
-        });
-      }
-      const next = nextLocalQueue(orders);
-      const order = createOrder(preparedDraft, next.id, next.queue, user?.uid);
-      setOrders((current) => [order, ...current]);
-      return order;
-    },
+        }
+        const next = nextLocalQueue(orders);
+        const order = createOrder(preparedDraft, next.id, next.queue, user?.uid);
+        setOrders((current) => [order, ...current]);
+        return order;
+      }),
     [
       orders,
       products,
@@ -550,67 +566,80 @@ export function DataProvider({ children }: { children: ReactNode }) {
       optionGroups,
       promotions,
       packagingPricing,
+      trackSaving,
       user,
     ],
   );
 
-  const replaceOrder = async (id: string, draft: OrderDraft) => {
-    const current = orders.find((order) => order.id === id);
-    if (!current || current.status !== "pending")
-      throw new Error("แก้ไขได้เฉพาะออเดอร์ที่รอจัดเตรียม");
-    const paymentError = validatePaymentMethod(
-      draft.channel,
-      draft.paymentMethod,
-    );
-    if (paymentError) throw new Error(paymentError);
-    const items = prepareOrderItems(
-      draft.items,
-      products,
-      draft.channel,
-      toppings,
-      toppingAvailability,
-      optionGroups,
-      orderSurchargeChannel(current, draft.channel),
-      promotions,
-      undefined,
-      packagingPricing,
-    );
-    const totals = orderTotals(items, draft.discount);
-    const patch = toFirestoreData({
-      customerName: draft.customerName.trim() || "ลูกค้าทั่วไป",
-      channel: draft.channel,
-      paymentMethod: draft.paymentMethod,
-      items,
-      ...totals,
-      updatedAt: new Date().toISOString(),
+  const replaceOrder = async (
+    id: string,
+    draft: OrderDraft,
+    existingOrder?: ShopOrder,
+  ) =>
+    trackSaving(async () => {
+      const current =
+        orders.find((order) => order.id === id) ??
+        existingOrder ??
+        (db ? await getOrderById(db, id) : null);
+      if (!current) throw new Error("ไม่พบออเดอร์ที่ต้องการแก้ไข");
+      const paymentError = validatePaymentMethod(
+        draft.channel,
+        draft.paymentMethod,
+      );
+      if (paymentError) throw new Error(paymentError);
+      const items = prepareOrderItems(
+        draft.items,
+        products,
+        draft.channel,
+        toppings,
+        toppingAvailability,
+        optionGroups,
+        orderSurchargeChannel(current, draft.channel),
+        promotions,
+        undefined,
+        packagingPricing,
+      );
+      const totals = orderTotals(items, draft.discount);
+      const patch = toFirestoreData({
+        customerName: draft.customerName.trim() || "ลูกค้าทั่วไป",
+        channel: draft.channel,
+        paymentMethod: draft.paymentMethod,
+        items,
+        ...totals,
+        updatedAt: new Date().toISOString(),
+      });
+      if (db) await updateDoc(doc(db, "orders", id), patch);
+      else
+        setOrders((rows) =>
+          rows.map((order) =>
+            order.id === id ? { ...order, ...patch } : order,
+          ),
+        );
     });
-    if (db) await updateDoc(doc(db, "orders", id), patch);
-    else
-      setOrders((rows) =>
-        rows.map((order) => (order.id === id ? { ...order, ...patch } : order)),
-      );
-  };
 
-  const setOrderStatus = async (id: string, status: ShopOrder["status"]) => {
-    const now = new Date().toISOString();
-    const patch: Partial<ShopOrder> = { status, updatedAt: now };
-    if (status === "completed") patch.completedAt = now;
-    if (status === "cancelled") patch.cancelledAt = now;
-    if (status === "pending") {
-      patch.completedAt = undefined;
-      patch.cancelledAt = undefined;
-    }
-    if (db) {
-      const firebasePatch =
-        status === "pending"
-          ? { ...patch, completedAt: deleteField(), cancelledAt: deleteField() }
-          : patch;
-      await setDoc(doc(db, "orders", id), firebasePatch, { merge: true });
-    } else
-      setOrders((rows) =>
-        rows.map((order) => (order.id === id ? { ...order, ...patch } : order)),
-      );
-  };
+  const setOrderStatus = async (id: string, status: ShopOrder["status"]) =>
+    trackSaving(async () => {
+      const now = new Date().toISOString();
+      const patch: Partial<ShopOrder> = { status, updatedAt: now };
+      if (status === "completed") patch.completedAt = now;
+      if (status === "cancelled") patch.cancelledAt = now;
+      if (status === "pending") {
+        patch.completedAt = undefined;
+        patch.cancelledAt = undefined;
+      }
+      if (db) {
+        const firebasePatch =
+          status === "pending"
+            ? { ...patch, completedAt: deleteField(), cancelledAt: deleteField() }
+            : patch;
+        await setDoc(doc(db, "orders", id), firebasePatch, { merge: true });
+      } else
+        setOrders((rows) =>
+          rows.map((order) =>
+            order.id === id ? { ...order, ...patch } : order,
+          ),
+        );
+    });
 
   const writePublicProjectionChanges = (
     transaction: Parameters<typeof writePrivateOptionGroup>[0],
@@ -1279,6 +1308,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     customerRequests,
     toppingAvailability,
     loading,
+    isSaving: savingCount > 0,
     queueIncomplete,
     customerRequestsIncomplete,
     dismissCustomerRequest,
@@ -1310,6 +1340,7 @@ interface CartValue {
   remove(id: string): void;
   duplicate(id: string): void;
   clear(): void;
+  cancelEdit(): void;
   editOrder(
     order: ShopOrder,
     products: Product[],
@@ -1391,6 +1422,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setItems([]);
     setEditingOrder(null);
     setChannel(null);
+  };
+  const cancelEdit = () => {
+    setItems([]);
+    setEditingOrder(null);
   };
   const editOrder = (
     order: ShopOrder,
@@ -1482,6 +1517,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         remove,
         duplicate,
         clear,
+        cancelEdit,
         editOrder,
         changeChannel,
         revalidate,
