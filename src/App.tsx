@@ -23,10 +23,27 @@ import {
 } from "./routes";
 
 const CustomerOrderingApp = lazy(() => import("./CustomerOrderingApp"));
+const V4MockupApp = lazy(() => import("./v4-mockup/V4MockupApp"));
 
 export default function App() {
   const { user, loading } = useAuth();
   const location = useLocation();
+  if (
+    location.pathname === "/v4-mockup" ||
+    location.pathname.startsWith("/v4-mockup/")
+  )
+    return (
+      <Suspense
+        fallback={
+          <div className="splash">
+            <div className="brand-mark">G&amp;M</div>
+            <p>กำลังโหลด V4 Mockup…</p>
+          </div>
+        }
+      >
+        <V4MockupApp />
+      </Suspense>
+    );
   if (loading)
     return (
       <div className="splash">

@@ -1,0 +1,41 @@
+# Greek & More POS — V4 UI Redesign Mockup Iteration Log
+
+Persistent autonomous iteration memory for `feat/v4-ui-redesign-mockup`. Read before every new iteration to prevent repeating fixes or recycling observations.
+
+---
+
+## Iteration 1 — Full V4 Architecture, V3 Parity & Initial Empirical Audit (2026-12-27)
+- **What was built / changed:**
+  - Mounted isolated lazy route `/v4-mockup` and `/v4-mockup/*` in `src/App.tsx` (before Staff auth gate, zero Firebase initialization, zero impact on Production V3 routes or Customer QR bundle).
+  - Created `src/v4-mockup/mockData.ts` mirroring all **21 Production V3 products** (PR #35 canonical names & Walk-in prices, strictly preserving `product-1797421881561` Grab `159` and `apple-ohlala` `69/89/89`), **2 Option Groups V3** (`granola-flavour` 12 choices, `toppings` 14 choices), active store-wide 10% promo + per-item override (`Berry Shine` -15฿) + opt-out (`Greek 1 Scoop`), configurable `แยกท็อปปิ้ง` pricing (`0/5/5`), 4 active KDS orders, 2 pending QR requests, and 10 completed/cancelled History snapshots.
+  - Built `src/v4-mockup/mockContext.ts`, `src/v4-mockup/mockStore.tsx`, and scoped `src/v4-mockup/v4-mockup.css` (all rules under `.v4-root`, light-mode pastel-lavender café aesthetic `#f7f5fb` / `#7161ad` / `#57468f`, `>= 44px` tap targets, iPadOS-safe `.v4-switch` with `z-index: 2` input and `pointer-events: none` track).
+  - Built all views with 100% V3 parity + 8 simplicity upgrades: `V4PosView` (Split-Pane POS, Channel Guardrail header + auto-reset toggle, 1-tap Duplicate Cup, Category Pills, Quick Cash Change Calculator), `V4OptionModal`, `V4QueueView` (KDS per-cup check-off, Wait-Time badges, 5s Undo Toast, QR Inbox), `V4CatalogueView` (3 tabs, source-aware disabled sorting & `ปิดการขายจากเมนูหลัก (X รายการ)` divider in both tabs, 5-channel option surcharges, packaging pricing), `V4PromoModals`, `V4ProductEditModal`, `V4HistoryView`, `V4ReportsView` (End-of-Day Net Payout GP% card, hourly stacked bar chart, Excel export), `V4SettingsView` (Customer QR kill switch with Thai presets), `V4DevView` (PIN `1234`, images/IDs, JSON v2 backup/restore, health & legacy toggle), and isolated `V4CustomerQrView` (`/v4-mockup/customer-qr` & `/status/:requestId`).
+  - Added `src/v4-mockup/v4Mockup.test.tsx` (7/7 tests green). Fixed real-browser bug caught by Playwright: changed nested relative `<Routes>` inside `V4Shell` to explicit absolute `/v4-mockup/*` paths matching `src/App.tsx`, and shortened slim-rail footer label to `QR ลูกค้า` so it never clips at `1024×768`.
+  - Audited 34 route/viewport combinations via Playwright (`1024×768`, `1180×820`, `390×844`, `1440×900`): `0` console/page errors, `0` horizontal overflow, `0` interactive targets `< 44px`.
+- **Self-Audit Findings (Real Counter & iPad Perspective):**
+  - **Tap-count / workflow bottlenecks found:**
+    - Simple ready-to-serve items (`optionMode === "none"` without separated packaging, e.g., `Oh Brownie`, `Strawberry Yogurt`) still open `V4OptionModal`, requiring an extra tap per cup during rush hours.
+    - On `1024×768`, the POS cart's 2-cup scroll area gets squeezed vertically when Cash Change Calculator is visible (`auto-reset` + inputs + payment pills + cash box + totals push cups into scroll).
+    - On `1024×768`, `ค้นหาเมนู…` wraps onto a second toolbar row below the category pills, sacrificing ~52px of vertical menu space.
+  - **Visual hierarchy / readability / clipping issues found (iPad landscape & mobile):**
+    - Search icon overlaps `"ค"` in `"ค้นหาเมนู…"` on both `1024×768` and `390×844` due to CSS specificity (`input[type="text"]` overriding `.v4-pos-search input { padding-left: 2.2rem }`).
+    - Cart `"ลดท้ายบิล"` placeholder clips to `"ลดท้ายเ"` inside the `90px` grid column.
+    - Square `400×400` poster photos in `.v4-menu-card-media` use `aspect-ratio: 16 / 10` (`object-fit: cover`), cropping top/bottom edges of bowls.
+    - KDS `Q013` card shows a bright green Grab top border right beside a **red** `รอ 16 นาที` badge — conflicting urgency signals — and tall cup rows push `Q014` & `Q011` below the fold on `1024×768`.
+    - Centered bottom toast overlaps menu cards and sits awkwardly next to the cart footer on iPad landscape.
+    - Mobile `390×844`: Category filter pills wrap (`โยเกิร์ตขวด` orphaned on line 2); Catalogue 3-tab bar wraps (`ตัวเลือก / ท็อปปิ้ง` orphaned); empty mobile floating cart bar covers bottom menu card prices.
+    - Catalogue Options tab: `บันทึกราคาแยกท็อปปิ้ง` wraps awkwardly below the 3 inputs, and there are no quick jump pills between `ท็อปปิ้ง` and `รสกราโนล่า`.
+  - **Error-prevention or V3 rule edge cases found:**
+    - Storefront-only products (`คอร์นเฟลกส์`, `Size S (1 scoop)`) with `Lineman: 0, Grab: 0` need an explicit warning in the POS cart when a cashier switches channel from `หน้าร้าน` to `LINE MAN` / `Grab` with those items already in the cart (preventing accidental 0-baht platform orders).
+    - Reports `วันนี้` vs `ทั้งหมด` toggle did not actually filter orders by `businessDate()` and lacked 1-tap GP% presets (`25% | 30% | 32%`).
+- **Rejected / Already-Tried Ideas (Do Not Repeat):**
+  - Relative nested `<Routes>` (`<Route index />`, `<Route path="queue" />`) inside `V4Shell` — fails when mounted directly by `src/App.tsx` without a parent `<Route path="/v4-mockup/*" />` wrapper; keep explicit absolute paths.
+  - Wide `ตัวอย่าง QR ลูกค้า` label inside the `82px` iPad slim sidebar rail — clips horizontally; keep concise `QR ลูกค้า`.
+  - `16/10` `object-fit: cover` crop on square `400×400` yogurt bowl thumbnails — cuts off bowls and looks cramped.
+- **Next Cycle Improvement Plan (Iteration 2):**
+  1. Fix search icon overlap specificity, `"ลดท้ายบิล"` clipping, toast placement (move to top-center under topbar so cart/menu stay clear), and square/4:3 non-cropped menu thumbnails.
+  2. Compress POS toolbar onto 1 row (category pills + search) on `1024×768` AND add **1-tap Quick Add** for `optionMode === "none"` items (with inline quick `แยก` option toggle in cart if the item supports separated packaging).
+  3. Tighten POS cart header/footer density so 3+ cups show without scrolling on `1024×768`, add an explicit inline **0฿ platform channel guardrail alert** when storefront-only items exist in cart on LINE MAN/Grab, and show compact discount button toggle instead of permanent narrow number input.
+  4. Upgrade KDS Queue cards: replace channel top-border with **wait-time urgency left border** (green/amber/red matching the badge), add a compact **all-cups progress pill + 1-tap "เช็กทั้งหมด"**, and tighten card padding so all 4 active orders fit comfortably on `1024×768`.
+  5. Upgrade mobile `390×844`: single-row horizontal-scroll category pills and catalogue tabs, and hide/slim the floating cart bar when `cart.length === 0`.
+  6. Refine Catalogue Options tab (inline save button + quick jump pills + override count pill) and wire Reports `วันนี้` vs `ทั้งหมด` real filter + GP% quick preset buttons (`25% | 30% | 32%`).

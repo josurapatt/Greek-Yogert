@@ -1,0 +1,287 @@
+import { Upload, X } from "lucide-react";
+import { useRef, useState } from "react";
+import type { OptionMode, Product } from "../../types";
+import V4Thumb from "./V4Thumb";
+
+interface Props {
+  product: Product | null;
+  uploadedUrl?: string;
+  showLegacyFields: boolean;
+  onClose: () => void;
+  onSave: (product: Product, uploadedImageDataUrl?: string | null) => void;
+}
+
+export default function V4ProductEditModal({
+  product,
+  uploadedUrl,
+  showLegacyFields,
+  onClose,
+  onSave,
+}: Props) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState(product?.name ?? "");
+  const [emoji, setEmoji] = useState(product?.emoji ?? "🥣");
+  const [walkIn, setWalkIn] = useState(
+    product?.channelPrices?.["หน้าร้าน"] ?? product?.price ?? 69,
+  );
+  const [openchat, setOpenchat] = useState(
+    product?.channelPrices?.Openchat ?? product?.price ?? 69,
+  );
+  const [lineman, setLineman] = useState(
+    product?.channelPrices?.Lineman ?? (product?.price ?? 69) + 20,
+  );
+  const [grab, setGrab] = useState(
+    product?.channelPrices?.Grab ?? (product?.price ?? 69) + 20,
+  );
+  const [optionMode, setOptionMode] = useState<OptionMode>(
+    product?.optionMode ?? "none",
+  );
+  const [includedToppings, setIncludedToppings] = useState(
+    product?.includedToppings ?? 0,
+  );
+  const [supportsSep, setSupportsSep] = useState(
+    product?.supportsSeparatedToppingPackaging !== false,
+  );
+  const [descText, setDescText] = useState(
+    product?.description.join("\n") ?? "",
+  );
+  const [previewUrl, setPreviewUrl] = useState<string | undefined>(uploadedUrl);
+  const [imageDirty, setImageDirty] = useState(false);
+
+  const handleFile = (file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setPreviewUrl(reader.result);
+        setImageDirty(true);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSave = () => {
+    if (!name.trim()) return;
+    const id = product?.id ?? `product-v4-${Date.now()}`;
+    const next: Product = {
+      id,
+      name: name.trim(),
+      emoji: emoji.trim() || "🥣",
+      price: walkIn,
+      description: descText
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean),
+      optionMode,
+      includedToppings: optionMode === "toppings" ? includedToppings : 0,
+      maxSelectedOptions:
+        optionMode === "granola" ? 1 : optionMode === "toppings" ? 10 : 0,
+      granolaOptions:
+        product?.granolaOptions ?? ["กล้วย", "เบอร์รี่รวม", "ช็อกโกแลต", "น้ำผึ้ง"],
+      availableToppingIds: product?.availableToppingIds ?? [],
+      premiumToppingIds: product?.premiumToppingIds ?? [
+        "strawberry",
+        "blueberry",
+        "kiwi",
+      ],
+      premiumIncludedSurcharge: product?.premiumIncludedSurcharge ?? 5,
+      extraNormalPrice: product?.extraNormalPrice ?? 10,
+      extraPremiumPrice: product?.extraPremiumPrice ?? 15,
+      active: product?.active ?? true,
+      disabledSource: product?.disabledSource ?? null,
+      supportsSeparatedToppingPackaging: supportsSep,
+      channelPrices: {
+        หน้าร้าน: walkIn,
+        Openchat: openchat,
+        Lineman: lineman,
+        Grab: grab,
+      },
+      channelRules: product?.channelRules,
+      promotion: product?.promotion,
+    };
+    onSave(next, imageDirty ? (previewUrl ?? null) : undefined);
+    onClose();
+  };
+
+  return (
+    <div className="v4-backdrop" role="dialog" aria-modal="true" aria-label="แก้ไขเมนู">
+      <div className="v4-modal">
+        <div className="v4-modal-head">
+          <h2 style={{ fontSize: "1.1rem", fontWeight: 900 }}>
+            {product ? `แก้ไขเมนู: ${product.name}` : "เพิ่มเมนูใหม่"}
+          </h2>
+          <button
+            type="button"
+            className="v4-btn v4-btn-ghost v4-btn-icon"
+            aria-label="ปิดหน้าต่าง"
+            onClick={onClose}
+          >
+            <X />
+          </button>
+        </div>
+        <div className="v4-modal-body">
+          <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", flexWrap: "wrap" }}>
+            <V4Thumb
+              product={{ id: product?.id ?? "new", name: name || "เมนูใหม่", emoji }}
+              uploadedUrl={previewUrl}
+            />
+            <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+              <input
+                ref={fileRef}
+                hidden
+                type="file"
+                accept="image/*"
+                onChange={(e) => handleFile(e.target.files?.[0])}
+              />
+              <button
+                type="button"
+                className="v4-btn v4-btn-secondary"
+                onClick={() => fileRef.current?.click()}
+              >
+                <Upload /> อัปโหลดรูป (จำลองในเครื่อง)
+              </button>
+              {previewUrl && (
+                <button
+                  type="button"
+                  className="v4-btn v4-btn-danger"
+                  onClick={() => {
+                    setPreviewUrl(undefined);
+                    setImageDirty(true);
+                  }}
+                >
+                  ลบรูป
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="v4-form-grid">
+            <label className="v4-field">
+              <span>ชื่อเมนู</span>
+              <input value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <label className="v4-field">
+              <span>อีโมจิสำรอง</span>
+              <input value={emoji} onChange={(e) => setEmoji(e.target.value)} />
+            </label>
+            <label className="v4-field">
+              <span>ราคา หน้าร้าน / QR (฿)</span>
+              <input
+                type="number"
+                min={0}
+                value={walkIn}
+                onChange={(e) => setWalkIn(Number(e.target.value) || 0)}
+              />
+            </label>
+            <label className="v4-field">
+              <span>ราคา OpenChat (฿)</span>
+              <input
+                type="number"
+                min={0}
+                value={openchat}
+                onChange={(e) => setOpenchat(Number(e.target.value) || 0)}
+              />
+            </label>
+            <label className="v4-field">
+              <span>ราคา LINE MAN (฿)</span>
+              <input
+                type="number"
+                min={0}
+                value={lineman}
+                onChange={(e) => setLineman(Number(e.target.value) || 0)}
+              />
+            </label>
+            <label className="v4-field">
+              <span>ราคา Grab (฿)</span>
+              <input
+                type="number"
+                min={0}
+                value={grab}
+                onChange={(e) => setGrab(Number(e.target.value) || 0)}
+              />
+            </label>
+            <label className="v4-field">
+              <span>โหมดตัวเลือก</span>
+              <select
+                value={optionMode}
+                onChange={(e) => setOptionMode(e.target.value as OptionMode)}
+              >
+                <option value="none">ไม่มีตัวเลือก</option>
+                <option value="granola">เลือกรสกราโนล่า 1 รส</option>
+                <option value="toppings">เลือกท็อปปิ้ง D.I.Y.</option>
+              </select>
+            </label>
+            {optionMode === "toppings" && (
+              <label className="v4-field">
+                <span>จำนวนท็อปปิ้งรวมในชุด</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={10}
+                  value={includedToppings}
+                  onChange={(e) =>
+                    setIncludedToppings(Math.max(0, Number(e.target.value) || 0))
+                  }
+                />
+              </label>
+            )}
+            <label className="v4-field wide">
+              <span>รายละเอียด (บรรทัดละข้อ)</span>
+              <textarea
+                rows={3}
+                value={descText}
+                onChange={(e) => setDescText(e.target.value)}
+              />
+            </label>
+          </div>
+
+          <div
+            className="v4-card"
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+            }}
+          >
+            <div>
+              <strong>รองรับ &quot;แยกท็อปปิ้ง&quot;</strong>
+              <small style={{ display: "block", color: "#68627a" }}>
+                แสดงปุ่มเลือกแยกท็อปปิ้งใน POS และ Customer QR
+              </small>
+            </div>
+            <label className="v4-switch">
+              <input
+                type="checkbox"
+                checked={supportsSep}
+                onChange={(e) => setSupportsSep(e.target.checked)}
+                aria-label="รองรับแยกท็อปปิ้ง"
+              />
+              <span />
+            </label>
+          </div>
+
+          {showLegacyFields && product && (
+            <div className="v4-notice info">
+              <strong>Legacy / Tech Fields:</strong> ID = <code>{product.id}</code> ·
+              optionMode = <code>{product.optionMode}</code> · disabledSource ={" "}
+              <code>{product.disabledSource ?? "null"}</code>
+            </div>
+          )}
+        </div>
+        <div className="v4-modal-foot">
+          <button type="button" className="v4-btn v4-btn-secondary" onClick={onClose}>
+            ยกเลิก
+          </button>
+          <button
+            type="button"
+            className="v4-btn v4-btn-primary"
+            disabled={!name.trim()}
+            onClick={handleSave}
+          >
+            บันทึกเมนู
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
