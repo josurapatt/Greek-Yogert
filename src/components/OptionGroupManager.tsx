@@ -352,11 +352,11 @@ export default function OptionGroupManager({
 
   const archiveChoiceInDraft = (choice: OptionChoice) => {
     if (!editor) return;
-    if (
-      !window.confirm(`ยืนยันการเก็บ “${choice.name}” เป็นรายการถาวรหรือไม่?`)
-    )
-      return;
     changeChoice(choice.id, "active", false);
+    showStaffToast({
+      message: `เก็บ "${choice.name}" เป็นรายการถาวรแล้ว (กดบันทึกกลุ่มเพื่อยืนยัน)`,
+      onUndo: () => changeChoice(choice.id, "active", true),
+    });
   };
 
   const restoreGroup = async (group: OptionGroup) => {
@@ -378,27 +378,34 @@ export default function OptionGroupManager({
 
   const saveGroupEditor = async () => {
     if (!editor) return;
-    const archivesGroup = editor.original?.active && !editor.draft.active;
-    const archivesChoices = editor.original?.choices.some(
-      (choice) =>
-        choice.active &&
-        editor.draft.choices.some(
-          (draftChoice) => draftChoice.id === choice.id && !draftChoice.active,
-        ),
+    const prevOriginal = editor.original
+      ? structuredClone(editor.original)
+      : undefined;
+    const archivesGroup = Boolean(editor.original?.active && !editor.draft.active);
+    const archivesChoices = Boolean(
+      editor.original?.choices.some(
+        (choice) =>
+          choice.active &&
+          editor.draft.choices.some(
+            (draftChoice) =>
+              draftChoice.id === choice.id && !draftChoice.active,
+          ),
+      ),
     );
-    if (
-      (archivesGroup || archivesChoices) &&
-      !window.confirm(
-        "เก็บรายการที่ปิดใช้งานเป็นรายการถาวรหรือไม่? ข้อมูลประวัติเดิมจะยังคงอยู่",
-      )
-    )
-      return;
     try {
       setSaving(true);
       setError("");
       const resolved = resolveCatalogueDraftIds(editor.draft, optionGroups);
       await saveOptionGroup(resolved, editor.original);
       setEditor(null);
+      if (archivesGroup || archivesChoices) {
+        showStaffToast({
+          message: `บันทึกและเก็บถาวรรายการใน "${resolved.displayName}" แล้ว`,
+          onUndo: prevOriginal
+            ? () => saveOptionGroup(prevOriginal, resolved)
+            : undefined,
+        });
+      }
     } catch (cause) {
       setError(
         catalogueAdminErrorMessage(
@@ -582,14 +589,11 @@ export default function OptionGroupManager({
     }
   };
 
-  const handleToggleArchivePoolChoice = async (entry: PoolChoiceEntry) => {
-    const nextActive = !entry.choice.active;
-    if (
-      !nextActive &&
-      !window.confirm(`ยืนยันการเก็บ “${entry.choice.name}” เป็นรายการถาวรหรือไม่?`)
-    ) {
-      return;
-    }
+  const applyArchivePoolChoice = async (
+    entry: PoolChoiceEntry,
+    nextActive: boolean,
+    withUndo = true,
+  ) => {
     try {
       setError("");
       const existsInFloating = floatingChoices.some(
@@ -620,7 +624,10 @@ export default function OptionGroupManager({
         message: nextActive
           ? `กู้คืน "${entry.choice.name}" แล้ว`
           : `เก็บถาวร "${entry.choice.name}" แล้ว`,
-        durationMs: 2500,
+        durationMs: withUndo ? 5000 : 2500,
+        onUndo: withUndo
+          ? () => applyArchivePoolChoice(entry, !nextActive, false)
+          : undefined,
       });
     } catch (cause) {
       setError(
@@ -630,6 +637,10 @@ export default function OptionGroupManager({
         ),
       );
     }
+  };
+
+  const handleToggleArchivePoolChoice = async (entry: PoolChoiceEntry) => {
+    await applyArchivePoolChoice(entry, !entry.choice.active, true);
   };
 
   // Unlink choice from ONE group only (sets active: false in Firestore per allow delete: false, keeps active copy in floatingChoices if no other group holds it)
@@ -698,6 +709,14 @@ export default function OptionGroupManager({
         const key = c.availabilityId ?? c.id;
         return { ...c, active: selectedSet.has(key) };
       });
+      // Ensure every group gets globally unique choice IDs while sharing availabilityId across groups
+      const usedGlobalIds = new Set<string>(
+        optionGroups
+          .filter((g) => g.id !== pickerGroup.id)
+          .flatMap((g) => g.choices.map((c) => c.id)),
+      );
+      nextChoices.forEach((c) => usedGlobalIds.add(c.id));
+
       // Add newly selected choices from pool
       let nextOrder = nextChoices.length;
       const addedKeys: string[] = [];
@@ -705,15 +724,25 @@ export default function OptionGroupManager({
         if (existingByKey.has(key)) continue;
         const poolEntry = choicePool.find((e) => e.key === key);
         if (!poolEntry) continue;
-        const newId = `${pickerGroup.id}-${key}`
-          .toLowerCase()
-          .replace(/[^a-z0-9-]+/g, "-")
-          .slice(0, 100);
+        let assignedId = poolEntry.choice.id;
+        if (usedGlobalIds.has(assignedId)) {
+          const base = `${pickerGroup.id}-${key}`
+            .toLowerCase()
+            .replace(/[^a-z0-9-]+/g, "-")
+            .replace(/^-|-$/g, "")
+            .slice(0, 94) || `choice-${Date.now().toString(36)}`;
+          let candidate = base;
+          let suffix = 2;
+          while (usedGlobalIds.has(candidate)) {
+            candidate = `${base}-${suffix}`;
+            suffix += 1;
+          }
+          assignedId = candidate;
+        }
+        usedGlobalIds.add(assignedId);
         nextChoices.push({
           ...poolEntry.choice,
-          id: existingByKey.has(poolEntry.choice.id)
-            ? newId
-            : poolEntry.choice.id,
+          id: assignedId,
           availabilityId: key,
           active: true,
           displayOrder: nextOrder,
@@ -1369,15 +1398,37 @@ export default function OptionGroupManager({
         </label>
       </div>
 
-      {/* Group Editor Modal (preserves Dev legacy fields & choice editing) */}
+      {/* Group Editor Modal (V4 modal shell, preserves Dev legacy fields & choice editing) */}
       {editor && (
-        <div className="modal-backdrop">
-          <section className="modal-card catalogue-editor">
-            <h2>
-              {editor.original
-                ? `แก้ไข ${editor.original.displayName}`
-                : "เพิ่มกลุ่มตัวเลือก"}
-            </h2>
+        <div
+          className="v4-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (!saving && e.target === e.currentTarget) setEditor(null);
+          }}
+        >
+          <section className="v4-modal v4-modal-lg catalogue-editor">
+            <div className="v4-modal-head">
+              <div>
+                <p className="v4-eyebrow">กลุ่มตัวเลือก</p>
+                <h2>
+                  {editor.original
+                    ? `แก้ไข ${editor.original.displayName}`
+                    : "เพิ่มกลุ่มตัวเลือก"}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="v4-btn v4-btn-ghost v4-btn-icon"
+                aria-label="ปิดหน้าต่าง"
+                disabled={saving}
+                onClick={() => setEditor(null)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="v4-modal-body">
             <p className="hint">
               ตั้งชื่อ เพิ่มรายการตัวเลือก และกำหนดจำนวนที่ลูกค้าเลือกได้
             </p>
@@ -1639,9 +1690,10 @@ export default function OptionGroupManager({
                 ))}
             </div>
             {error && <p className="validation">{error}</p>}
-            <div className="modal-footer">
+            </div>
+            <div className="v4-modal-foot">
               <button
-                className="secondary"
+                className="secondary v4-btn v4-btn-secondary"
                 type="button"
                 disabled={saving}
                 onClick={() => setEditor(null)}
@@ -1649,7 +1701,7 @@ export default function OptionGroupManager({
                 ปิด
               </button>
               <button
-                className="primary"
+                className="primary v4-btn v4-btn-primary"
                 type="button"
                 disabled={saving}
                 onClick={() => void saveGroupEditor()}
@@ -1661,15 +1713,43 @@ export default function OptionGroupManager({
         </div>
       )}
 
-      {/* Choice Editor Modal (single source for editing 5-channel prices) */}
+      {/* Choice Editor Modal (V4 modal shell, single source for editing 5-channel prices) */}
       {choiceEditor && (
-        <div className="modal-backdrop">
-          <section className="modal-card choice-quick-editor">
-            <h2>
-              {choiceEditor.source === "new-floating"
-                ? "เพิ่มตัวเลือก / ท็อปปิ้งใหม่"
-                : `แก้ไข ${choiceEditor.choice.name}`}
-            </h2>
+        <div
+          className="v4-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (!choiceSaving && e.target === e.currentTarget) {
+              setChoiceError("");
+              setChoiceEditor(null);
+            }
+          }}
+        >
+          <section className="v4-modal choice-quick-editor">
+            <div className="v4-modal-head">
+              <div>
+                <p className="v4-eyebrow">คลังตัวเลือก / ท็อปปิ้ง</p>
+                <h2>
+                  {choiceEditor.source === "new-floating"
+                    ? "เพิ่มตัวเลือก / ท็อปปิ้งใหม่"
+                    : `แก้ไข ${choiceEditor.choice.name}`}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="v4-btn v4-btn-ghost v4-btn-icon"
+                aria-label="ปิดหน้าต่าง"
+                disabled={choiceSaving}
+                onClick={() => {
+                  setChoiceError("");
+                  setChoiceEditor(null);
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <div className="v4-modal-body">
             <p className="hint">
               {choiceEditor.source === "new-floating"
                 ? "สร้างลงคลังตัวเลือก (ยังไม่ผูกกลุ่ม) สามารถนำไปผูกได้หลายกลุ่มภายหลัง"
@@ -1747,14 +1827,13 @@ export default function OptionGroupManager({
                 {choiceEditor.choice.active ? (
                   <button
                     type="button"
-                    className="secondary"
+                    className="secondary v4-btn v4-btn-secondary"
                     onClick={() => {
-                      if (
-                        window.confirm(
-                          `ยืนยันการเก็บ “${choiceEditor.choice.name}” เป็นรายการถาวรหรือไม่?`,
-                        )
-                      )
-                        updateChoiceEditor("active", false);
+                      updateChoiceEditor("active", false);
+                      showStaffToast({
+                        message: `เปลี่ยนสถานะ "${choiceEditor.choice.name}" เป็นเก็บถาวรแล้ว (กดบันทึกเพื่อยืนยัน)`,
+                        onUndo: () => updateChoiceEditor("active", true),
+                      });
                     }}
                   >
                     <Archive /> เก็บถาวร
@@ -1762,7 +1841,7 @@ export default function OptionGroupManager({
                 ) : (
                   <button
                     type="button"
-                    className="secondary"
+                    className="secondary v4-btn v4-btn-secondary"
                     onClick={() => updateChoiceEditor("active", true)}
                   >
                     <RotateCcw /> กู้คืนตัวเลือก
@@ -1776,9 +1855,10 @@ export default function OptionGroupManager({
               เมื่อไม่ได้กำหนดราคาเฉพาะ
             </p>
             {choiceError && <p className="validation">{choiceError}</p>}
-            <div className="modal-footer">
+            </div>
+            <div className="v4-modal-foot">
               <button
-                className="secondary"
+                className="secondary v4-btn v4-btn-secondary"
                 type="button"
                 disabled={choiceSaving}
                 onClick={() => {
@@ -1789,7 +1869,7 @@ export default function OptionGroupManager({
                 ปิด
               </button>
               <button
-                className="primary"
+                className="primary v4-btn v4-btn-primary"
                 type="button"
                 disabled={choiceSaving}
                 onClick={() => void saveChoiceEditor()}

@@ -19,6 +19,7 @@ import { useAuth, useData } from "../store";
 import {
   loadSoundEnabled,
   playNotificationBeep,
+  POS_PREFS_CHANGED_EVENT,
   saveSoundEnabled,
 } from "../utils/posPreferences";
 import PendingBadge from "./PendingBadge";
@@ -117,11 +118,14 @@ export default function Layout({ children }: { children: ReactNode }) {
   useEffect(() => {
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
+    const onPrefs = () => setSoundEnabled(loadSoundEnabled());
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    window.addEventListener(POS_PREFS_CHANGED_EVENT, onPrefs);
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener(POS_PREFS_CHANGED_EVENT, onPrefs);
     };
   }, []);
 
@@ -182,6 +186,25 @@ export default function Layout({ children }: { children: ReactNode }) {
         : "ออนไลน์";
 
   const mobileNav = baseNav.filter((item) => item.mobile);
+  const path = location.pathname;
+  const pageTitle =
+    path === "/" || path.startsWith("/order") || path.startsWith("/cart")
+      ? "รับออเดอร์ (POS)"
+      : path.startsWith("/customer-requests")
+        ? "คำขอ QR"
+        : path.startsWith("/queue")
+          ? "คิวทำออเดอร์"
+          : path.startsWith("/history")
+            ? "ประวัติออเดอร์"
+            : path.startsWith("/reports")
+              ? "รายงานยอดขาย"
+              : path.startsWith("/products")
+                ? "จัดการสินค้า & โปรฯ"
+                : path.startsWith("/settings")
+                  ? "ตั้งค่าร้าน"
+                  : path.startsWith("/dev")
+                    ? "โหมดผู้ดูแลระบบ (Dev)"
+                    : "Greek & More";
 
   return (
     <div className="app-shell v4-app-shell">
@@ -196,12 +219,13 @@ export default function Layout({ children }: { children: ReactNode }) {
         <nav>
           {baseNav.map(({ to, label, shortLabel, icon: Icon }) => {
             const badge = badgeFor(to);
+            const isQueue = to === "/queue";
             return (
               <NavLink
                 key={to}
                 to={to}
                 className={({ isActive }) =>
-                  `v4-nav-link${isActive || (to === staffOrderPath && location.pathname === "/") ? " active" : ""}`
+                  `v4-nav-link${isQueue ? " is-queue-nav" : ""}${isActive || (to === staffOrderPath && location.pathname === "/") ? " active" : ""}`
                 }
                 aria-label={label}
                 title={label}
@@ -209,7 +233,10 @@ export default function Layout({ children }: { children: ReactNode }) {
                 <span className="v4-nav-icon-wrap">
                   <Icon size={20} aria-hidden="true" />
                   {badge > 0 && (
-                    <span className="v4-rail-badge" aria-hidden="true">
+                    <span
+                      className={`v4-rail-badge${isQueue ? " is-purple" : ""}`}
+                      aria-hidden="true"
+                    >
                       {badge > 99 ? "99+" : badge}
                     </span>
                   )}
@@ -236,7 +263,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       <div className="content-shell v4-content-shell">
         <header className="topbar v4-topbar">
           <div className="v4-topbar-brand">
-            <strong>Greek &amp; More</strong>
+            <strong>{pageTitle}</strong>
             <span className={`v4-sync-pill ${syncStateClass}`} role="status">
               <i aria-hidden="true" />
               {syncLabel}
@@ -284,6 +311,7 @@ export default function Layout({ children }: { children: ReactNode }) {
         <nav className="bottom-nav v4-bottom-nav" aria-label="เมนูหลักมือถือ">
           {mobileNav.map(({ to, shortLabel, label, icon: Icon }) => {
             const badge = badgeFor(to);
+            const isQueue = to === "/queue";
             return (
               <NavLink
                 key={to}
@@ -298,7 +326,10 @@ export default function Layout({ children }: { children: ReactNode }) {
                 <span className="v4-nav-icon-wrap">
                   <Icon size={20} aria-hidden="true" />
                   {badge > 0 && (
-                    <span className="v4-rail-badge" aria-hidden="true">
+                    <span
+                      className={`v4-rail-badge${isQueue ? " is-purple" : ""}`}
+                      aria-hidden="true"
+                    >
                       {badge > 99 ? "99+" : badge}
                     </span>
                   )}

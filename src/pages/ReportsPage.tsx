@@ -22,7 +22,9 @@ import {
   getProductCategoryName,
   loadManagedCategories,
   loadProductCategoryOverrides,
+  loadReportExclusions,
   loadReportGpRates,
+  saveReportExclusions,
   saveReportGpRates,
   type ReportGpRates,
 } from "../utils/posPreferences";
@@ -57,8 +59,16 @@ export default function ReportsPage() {
   );
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterSearch, setFilterSearch] = useState("");
-  const [excludedCategories, setExcludedCategories] = useState<string[]>([]);
-  const [excludedProducts, setExcludedProducts] = useState<string[]>([]);
+  const [excludedCategories, setExcludedCategories] = useState<string[]>(
+    () => loadReportExclusions().categories,
+  );
+  const [excludedProducts, setExcludedProducts] = useState<string[]>(
+    () => loadReportExclusions().products,
+  );
+
+  useEffect(() => {
+    saveReportExclusions(excludedCategories, excludedProducts);
+  }, [excludedCategories, excludedProducts]);
 
   const todayStr = businessDate();
   const bounds = useMemo(
@@ -146,8 +156,7 @@ export default function ReportsPage() {
 
   const totalGpVatDeduction =
     lmPayout.totalDeduction + grabPayout.totalDeduction;
-  const grossBeforeGpVat =
-    cashTotal + transferTotal + projectTotal + lmSales + grabSales;
+  const grossBeforeGpVat = sales;
   const estimatedGrandNet =
     cashTotal +
     transferTotal +
@@ -640,36 +649,33 @@ export default function ReportsPage() {
             </div>
           </div>
           {channelReport.hourly.length ? (
-            <div className="hourly-chart-scroll">
-              <div
-                className="hourly-chart"
-                role="img"
-                aria-label="กราฟแท่งซ้อนยอดขายรายชั่วโมง แยกตามช่องทางการขาย"
-              >
-                <div className="chart-y-label">ยอดขาย</div>
-                {channelReport.hourly.map((entry) => (
-                  <div className="hour-column" key={entry.hour}>
-                    <b>{money(entry.total)}</b>
-                    <div className="hour-stack">
-                      {reportChannels.map((channel) => {
-                        const value = entry.channels[channel];
-                        return (
-                          <i
-                            key={channel}
-                            className="hour-segment"
-                            style={{
-                              background: salesChannelColors[channel],
-                              height: `${maxHourlySales ? (value / maxHourlySales) * 100 : 0}%`,
-                            }}
-                            title={`${entry.label} • ${channelLabels[channel]}: ${money(value)}`}
-                          />
-                        );
-                      })}
-                    </div>
-                    <span>{String(entry.hour).padStart(2, "0")}:00</span>
+            <div className="v4-chart-bars" role="img" aria-label="กราฟแท่งซ้อนแนวนอนยอดขายรายชั่วโมง แยกตามช่องทางการขาย">
+              {channelReport.hourly.map((entry) => (
+                <div className="v4-chart-row" key={entry.hour}>
+                  <span>{String(entry.hour).padStart(2, "0")}:00</span>
+                  <div className="v4-bar-track">
+                    {reportChannels.map((channel) => {
+                      const value = entry.channels[channel];
+                      if (value <= 0) return null;
+                      return (
+                        <i
+                          key={channel}
+                          style={{
+                            width: `${maxHourlySales ? (value / maxHourlySales) * 100 : 0}%`,
+                            background: salesChannelColors[channel],
+                            height: "100%",
+                            display: "block",
+                          }}
+                          title={`${entry.label} • ${channelLabels[channel]}: ${money(value)}`}
+                        />
+                      );
+                    })}
                   </div>
-                ))}
-              </div>
+                  <strong style={{ textAlign: "right" }}>
+                    {money(entry.total)}
+                  </strong>
+                </div>
+              ))}
             </div>
           ) : (
             <p className="muted chart-empty">ยังไม่มียอดขายในช่วงนี้</p>

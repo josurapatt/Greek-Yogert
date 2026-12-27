@@ -56,6 +56,10 @@ export default function DevToolsPage() {
   );
   const [message, setMessage] = useState("");
   const [backingUp, setBackingUp] = useState(false);
+  const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(
+    null,
+  );
+  const [restoring, setRestoring] = useState(false);
 
   const appCheckDiagnostics = useSyncExternalStore(
     subscribeToAppCheckDiagnostics,
@@ -145,20 +149,25 @@ export default function DevToolsPage() {
     }
   };
 
-  const restore = async (file?: File) => {
-    if (
-      !file ||
-      !confirm("นำเข้าข้อมูลจากไฟล์นี้? รายการที่ ID ตรงกันจะถูกแทนที่")
-    )
-      return;
+  const requestRestore = (file?: File) => {
+    if (!file) return;
+    setPendingRestoreFile(file);
+    if (input.current) input.current.value = "";
+  };
+
+  const confirmRestore = async () => {
+    if (!pendingRestoreFile || restoring) return;
     try {
-      const data = JSON.parse(await file.text());
+      setRestoring(true);
+      const data = JSON.parse(await pendingRestoreFile.text());
       await importBackup(data);
       setMessage("นำเข้าข้อมูลเรียบร้อย");
+      setPendingRestoreFile(null);
     } catch (reason) {
       setMessage(reason instanceof Error ? reason.message : "นำเข้าไม่สำเร็จ");
+      setPendingRestoreFile(null);
     } finally {
-      if (input.current) input.current.value = "";
+      setRestoring(false);
     }
   };
 
@@ -351,16 +360,57 @@ export default function DevToolsPage() {
               hidden
               type="file"
               accept="application/json"
-              onChange={(event) => void restore(event.target.files?.[0])}
+              onChange={(event) => requestRestore(event.target.files?.[0])}
             />
             <button
-              className="secondary"
+              className="secondary v4-btn v4-btn-secondary"
               type="button"
               onClick={() => input.current?.click()}
             >
               <Upload /> เลือกไฟล์
             </button>
           </section>
+          {pendingRestoreFile && (
+            <div
+              className="v4-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="ยืนยันการนำเข้าข้อมูลสำรอง"
+            >
+              <section className="v4-modal v4-modal-sm">
+                <div className="v4-modal-head">
+                  <div>
+                    <p className="v4-eyebrow">Backup / Restore</p>
+                    <h2>ยืนยันการนำเข้าข้อมูล</h2>
+                  </div>
+                </div>
+                <div className="v4-modal-body">
+                  <p>
+                    นำเข้าข้อมูลจากไฟล์ <strong>{pendingRestoreFile.name}</strong>{" "}
+                    หรือไม่? รายการที่มี ID ตรงกันจะถูกแทนที่
+                  </p>
+                </div>
+                <div className="v4-modal-foot">
+                  <button
+                    type="button"
+                    className="v4-btn v4-btn-secondary"
+                    disabled={restoring}
+                    onClick={() => setPendingRestoreFile(null)}
+                  >
+                    ยกเลิก
+                  </button>
+                  <button
+                    type="button"
+                    className="v4-btn v4-btn-danger"
+                    disabled={restoring}
+                    onClick={() => void confirmRestore()}
+                  >
+                    {restoring ? "กำลังนำเข้า…" : "ยืนยันนำเข้า"}
+                  </button>
+                </div>
+              </section>
+            </div>
+          )}
         </section>
       )}
 

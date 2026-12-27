@@ -285,7 +285,7 @@ export default function OrderDetailModal({
               {onComplete && (
                 <button
                   type="button"
-                  className="v4-btn v4-btn-primary"
+                  className="v4-btn v4-btn-success"
                   disabled={busy}
                   onClick={() => onComplete(order)}
                 >

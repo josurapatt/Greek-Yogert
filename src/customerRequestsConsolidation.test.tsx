@@ -101,15 +101,15 @@ describe("Customer Requests consolidation", () => {
     ).toHaveLength(1);
     search.focus();
     expect(document.activeElement).toBe(search);
-    expect(view.container.querySelectorAll(".queue-card")).toHaveLength(12);
+    expect(view.container.querySelectorAll(".v4-request-card")).toHaveLength(12);
     expect(screen.getByText("หน้า 1 จาก 2")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "ถัดไป" }));
-    expect(view.container.querySelectorAll(".queue-card")).toHaveLength(1);
+    expect(view.container.querySelectorAll(".v4-request-card")).toHaveLength(1);
 
     fireEvent.change(search, {
       target: { value: "เฉพาะคนนี้" },
     });
-    expect(view.container.querySelectorAll(".queue-card")).toHaveLength(1);
+    expect(view.container.querySelectorAll(".v4-request-card")).toHaveLength(1);
     expect(
       screen
         .getByRole("link", { name: "ค้นหาเฉพาะคนนี้" })
@@ -122,26 +122,38 @@ describe("Customer Requests consolidation", () => {
     fireEvent.change(screen.getByLabelText("กรองคำขอ"), {
       target: { value: "with-note" },
     });
-    expect(view.container.querySelectorAll(".queue-card")).toHaveLength(6);
+    expect(view.container.querySelectorAll(".v4-request-card")).toHaveLength(6);
   });
 
-  it("keeps confirm and reject available regardless of intake control state", async () => {
+  it("keeps confirm and reject available regardless of intake control state using inline reject", async () => {
     mocks.useData.mockReturnValue({
       ...mocks.useData(),
       customerRequests: [request(1)],
       customerOrderingEnabled: false,
     });
-    const prompt = vi.spyOn(window, "prompt").mockReturnValue("duplicate");
+    const promptSpy = vi.spyOn(window, "prompt");
     const view = render(
       <MemoryRouter initialEntries={["/customer-requests"]}>
         <CustomerRequestsPage />
       </MemoryRouter>,
     );
-    const card = view.container.querySelector(".queue-card")!;
-    fireEvent.click(card.querySelector("button.primary")!);
+    const card = view.container.querySelector(".v4-request-card")!;
+    fireEvent.click(card.querySelector(".v4-btn-success")!);
     await waitFor(() => expect(mocks.confirm).toHaveBeenCalled());
-    fireEvent.click(card.querySelector("button.secondary:last-child")!);
-    await waitFor(() => expect(mocks.reject).toHaveBeenCalled());
-    expect(prompt).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "ปฏิเสธ" }));
+    fireEvent.change(
+      screen.getByLabelText("เหตุผลที่ปฏิเสธ (ไม่บังคับ)"),
+      { target: { value: "duplicate" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "ยืนยันปฏิเสธ" }));
+    await waitFor(() =>
+      expect(mocks.reject).toHaveBeenCalledWith(
+        expect.anything(),
+        "request-01",
+        "duplicate",
+        "staff",
+      ),
+    );
+    expect(promptSpy).not.toHaveBeenCalled();
   });
 });

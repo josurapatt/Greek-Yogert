@@ -74,7 +74,7 @@ const storefrontRules: ChannelToppingRules = {
 const platformRules: ChannelToppingRules = {
   allowDuplicateToppings: false,
   premiumIncludedSurcharge: 10,
-  allowedExtraToppingIds: platformExtraToppingIds,
+  allowedExtraToppingIds: allToppings,
   extraNormalPrice: 10,
   extraPremiumPrice: 10,
 };

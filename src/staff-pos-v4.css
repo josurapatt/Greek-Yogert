@@ -2300,3 +2300,544 @@
 .v4-queue-page .button-row a {
   min-height: 44px;
 }
+
+/* ===== V4 Success Button & Badge Variants ===== */
+.v4-btn-success {
+  background: linear-gradient(135deg, #25914e, #1a6e39);
+  color: #ffffff;
+  box-shadow: 0 6px 14px rgba(26, 110, 57, 0.22);
+}
+
+.v4-btn-success:hover:not(:disabled) {
+  filter: brightness(1.04);
+}
+
+.v4-badge-purple {
+  background: var(--lavender);
+  color: var(--purple-dark);
+}
+
+.v4-badge-blue {
+  background: #e2f1fa;
+  color: #1d5d84;
+}
+
+.v4-badge-promo {
+  background: #ffe4ed;
+  color: #a61e4d;
+}
+
+.v4-rail-badge.is-purple,
+.v4-nav-link.is-queue-nav .badge {
+  background: var(--purple) !important;
+  color: #ffffff !important;
+}
+
+/* ===== V4 Option Modal (Shared by Staff POS & Customer QR) ===== */
+.v4-option-modal {
+  width: min(680px, 100%);
+}
+
+.v4-option-modal-hero {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.v4-option-modal-thumb {
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--bg-surface-soft);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v4-option-modal-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.v4-option-modal-title {
+  min-width: 0;
+}
+
+.v4-option-modal-desc {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.v4-option-group-box {
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  background: #ffffff;
+  padding: 0.8rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.v4-option-group-box-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.v4-option-group-box-head h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 900;
+  color: var(--text-primary);
+}
+
+.v4-option-group-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.v4-option-group-title-line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.v4-option-group-helper {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.v4-option-group-note {
+  margin: 0;
+  font-size: 0.8rem;
+  color: #a63400;
+  font-weight: 600;
+}
+
+.v4-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+@media (max-width: 480px) {
+  .v4-choice-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.v4-choice-btn {
+  min-height: 48px;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--border);
+  background: var(--bg-surface-soft);
+  color: var(--text-primary);
+  font-weight: 700;
+  font-size: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.v4-choice-btn small {
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.v4-choice-btn.selected {
+  background: var(--lavender);
+  border-color: var(--purple);
+  color: var(--purple-dark);
+  box-shadow: inset 0 0 0 1px var(--purple);
+}
+
+.v4-choice-btn.selected small {
+  color: var(--purple-dark);
+}
+
+.v4-choice-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.v4-topping-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.v4-topping-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid #ece7f4;
+  background: #faf9fd;
+}
+
+.v4-topping-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.v4-topping-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.v4-topping-meta small {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.v4-qty-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.v4-qty-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border);
+  background: #ffffff;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.v4-qty-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.v4-qty-val {
+  min-width: 24px;
+  text-align: center;
+  font-weight: 900;
+  font-size: 0.96rem;
+}
+
+.v4-option-submit {
+  flex: 1 1 180px;
+  min-height: 48px;
+}
+
+/* ===== POS Out-of-Stock Overlay, Inline Discount & Mobile Cart Drawer ===== */
+.v4-menu-card-soldout {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(41, 38, 59, 0.58);
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 0.88rem;
+  text-align: center;
+  padding: 0.4rem;
+}
+
+.v4-menu-card.is-sold-out {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.v4-checkout-name-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.45rem;
+}
+
+.v4-checkout-name-row > .v4-field-compact {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.v4-inline-discount-btn {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 0.7rem;
+  font-size: 0.82rem;
+}
+
+.v4-cash-queue-note {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #1f6b3d;
+}
+
+.v4-promo-saving-row {
+  color: #b02655 !important;
+  font-weight: 800;
+}
+
+.v4-mobile-cart-bar {
+  display: none;
+}
+
+.v4-mobile-cart-close {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .v4-mobile-cart-bar {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 74px;
+    z-index: calc(var(--z-sticky) + 2);
+    min-height: 52px;
+    padding: 0.65rem 1rem;
+    border-radius: var(--radius-pill);
+    border: none;
+    background: linear-gradient(135deg, var(--purple), var(--purple-dark));
+    color: #ffffff;
+    box-shadow: 0 10px 24px rgba(87, 70, 143, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    font-weight: 800;
+    font-size: 0.92rem;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  .v4-pos-cart-pane {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: calc(var(--z-modal) + 1);
+    max-height: 86vh;
+    border-radius: 20px 20px 0 0;
+    transform: translateY(105%);
+    transition: transform 0.22s ease;
+    box-shadow: 0 -12px 36px rgba(34, 24, 58, 0.26);
+  }
+
+  .v4-pos-cart-pane.is-mobile-open {
+    transform: translateY(0);
+  }
+
+  .v4-mobile-cart-close {
+    display: inline-flex;
+    color: #ffffff;
+  }
+}
+
+/* ===== V4 Customer QR Requests Cards & Inline Reject ===== */
+.v4-request-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.v4-request-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-left: 5px solid var(--purple);
+  border-radius: var(--radius-lg);
+  padding: 1rem 1.1rem;
+  box-shadow: 0 4px 14px rgba(79, 61, 112, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.v4-request-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.v4-request-title-line {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.v4-request-title-line h2 {
+  margin: 0;
+  font-size: 1.12rem;
+}
+
+.v4-request-title-line h2 a {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+.v4-request-total {
+  font-size: 1.28rem;
+  font-weight: 900;
+  color: var(--purple-dark);
+}
+
+.v4-request-note {
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--lavender);
+  color: var(--purple-dark);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.v4-request-items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.v4-request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding-top: 0.35rem;
+  border-top: 1px dashed var(--border);
+}
+
+.v4-inline-reject-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-md);
+  background: var(--danger-bg);
+  border: 1px solid #f3c1be;
+}
+
+.v4-inline-reject-box input {
+  flex: 1 1 200px;
+  min-height: 44px;
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid #e6a9a5;
+  background: #ffffff;
+}
+
+/* ===== V4 KDS Per-Cup Label ===== */
+.v4-cup-label {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--radius-pill);
+  background: var(--lavender);
+  color: var(--purple-dark);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+/* ===== V4 Horizontal Stacked Hourly Revenue Chart ===== */
+.v4-chart-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.v4-chart-row {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) 82px;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.86rem;
+}
+
+.v4-bar-track {
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background: #efeaf6;
+  overflow: hidden;
+  display: flex;
+}
+
+/* ===== V4 History Badge Row ===== */
+.v4-history-badges {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.15rem;
+}
+
+/* ===== V4 Settings Counter Preferences Card ===== */
+.v4-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1rem 1.15rem;
+  box-shadow: 0 4px 14px rgba(79, 61, 112, 0.05);
+}
+
+.v4-counter-prefs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  margin-top: 1rem;
+}
+
+.v4-counter-pref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.v4-counter-pref-row + .v4-counter-pref-row {
+  border-top: 1px solid var(--border);
+  padding-top: 0.85rem;
+}
+
+.v4-counter-pref-info {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.v4-counter-pref-info small {
+  display: block;
+  color: var(--text-secondary);
+}
+
+.v4-promo-list-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}

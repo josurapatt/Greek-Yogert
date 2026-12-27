@@ -126,31 +126,34 @@ export default function PromotionOverrideModal({
 
   return (
     <div
-      className="modal-backdrop"
+      className="v4-backdrop"
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
     >
       <section
-        className="modal-card promo-modal promo-override-modal"
+        className="v4-modal v4-modal-lg promo-modal promo-override-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="override-promo-title"
       >
-        <button
-          className="icon-button modal-close"
-          type="button"
-          onClick={onClose}
-          aria-label="ปิด"
-        >
-          <X />
-        </button>
-        <div className="promo-modal-heading">
-          <Tag />
-          <div>
-            <p className="eyebrow">Custom Item Promotion</p>
-            <h2 id="override-promo-title">{title}</h2>
-            {subtitle && <p className="hint">{subtitle}</p>}
+        <div className="v4-modal-head">
+          <div className="promo-modal-heading">
+            <Tag />
+            <div>
+              <p className="v4-eyebrow">Custom Item Promotion</p>
+              <h2 id="override-promo-title">{title}</h2>
+              {subtitle && <p className="hint">{subtitle}</p>}
+            </div>
           </div>
+          <button
+            className="v4-btn v4-btn-ghost v4-btn-icon"
+            type="button"
+            onClick={onClose}
+            aria-label="ปิด"
+          >
+            <X />
+          </button>
         </div>
+        <div className="v4-modal-body">
 
         <fieldset className="promo-fieldset">
           <legend>ระยะเวลาโปรโมชั่น (เวลาไทย Asia/Bangkok, UTC+7)</legend>
@@ -317,11 +320,20 @@ export default function PromotionOverrideModal({
           </div>
         )}
 
-        <div className="modal-footer">
-          <button className="secondary" type="button" onClick={onClose}>
+        </div>
+        <div className="v4-modal-foot">
+          <button
+            className="secondary v4-btn v4-btn-secondary"
+            type="button"
+            onClick={onClose}
+          >
             ยกเลิก
           </button>
-          <button className="primary" type="button" onClick={handleApply}>
+          <button
+            className="primary v4-btn v4-btn-primary"
+            type="button"
+            onClick={handleApply}
+          >
             <Save /> ใช้การตั้งค่านี้
           </button>
         </div>

@@ -134,14 +134,22 @@ describe("product option rules", () => {
       validateSelection(sizeS, ["banana", "banana", "apple"], "Grab"),
     ).toContain("ซ้ำ");
   });
-  it("rejects platform normal extra toppings", () => {
+  it("allows platform normal extra toppings", () => {
     expect(
       validateSelection(
         sizeS,
         ["banana", "orange", "apple", "grape"],
         "Lineman",
       ),
-    ).toContain("กราโนล่า");
+    ).toBeNull();
+    expect(
+      calculateUnitPrice(
+        sizeS,
+        ["banana", "orange", "apple", "grape"],
+        toppings,
+        "Lineman",
+      ),
+    ).toBe(119);
   });
   it("allows platform extra granola at +10", () => {
     const selected = ["banana", "orange", "apple", "granola-honey"];
@@ -163,11 +171,11 @@ describe("product option rules", () => {
       ),
     ).toBe(114);
   });
-  it("uses platform rules with no duplicates and only approved extras", () => {
+  it("uses platform rules with no duplicates and allows all extra toppings", () => {
     const rules = getChannelRules(sizeS, "Lineman");
     expect(rules.allowDuplicateToppings).toBe(false);
     expect(rules.allowedExtraToppingIds).toContain("biscoff");
-    expect(rules.allowedExtraToppingIds).not.toContain("grape");
+    expect(rules.allowedExtraToppingIds).toContain("grape");
   });
 });
 

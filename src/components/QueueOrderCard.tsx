@@ -46,7 +46,7 @@ function computeWaitMinutes(createdAt: string, nowMs: number): number {
 
 function waitSeverity(mins: number): "ok" | "warn" | "urgent" {
   if (mins >= 12) return "urgent";
-  if (mins >= 5) return "warn";
+  if (mins >= 6) return "warn";
   return "ok";
 }
 
@@ -173,73 +173,72 @@ export default function QueueOrderCard({
       )}
 
       <div className="v4-kds-items">
-        {order.items.map((item) => {
+        {order.items.flatMap((item) => {
           const isSep = item.toppingPackaging === "separated";
           const product = products?.find((p) => p.id === item.productId);
           const descLines = product?.description?.filter(Boolean) ?? [];
-          const firstCupKey = `${order.id}:${item.id}:0`;
-          const allItemCupsChecked =
-            checkedCupKeys !== undefined &&
-            Array.from({ length: item.quantity }, (_, idx) =>
-              checkedCupKeys.has(`${order.id}:${item.id}:${idx}`),
-            ).every(Boolean);
-
-          return (
-            <div
-              key={item.id}
-              className={`v4-kds-item-row ${allItemCupsChecked ? "is-checked" : ""}`}
-            >
-              {onToggleCup && (
-                <button
-                  type="button"
-                  className={`v4-kds-check-btn ${allItemCupsChecked ? "is-checked" : ""}`}
-                  aria-label={
-                    allItemCupsChecked
-                      ? `ยกเลิกติ๊ก ${item.productName}`
-                      : `ติ๊กเสร็จ ${item.productName}`
-                  }
-                  aria-pressed={allItemCupsChecked}
-                  onClick={() => {
-                    for (let idx = 0; idx < item.quantity; idx += 1) {
-                      const key = `${order.id}:${item.id}:${idx}`;
-                      const isCurrentlyChecked = checkedCupKeys?.has(key) ?? false;
-                      if (allItemCupsChecked === isCurrentlyChecked) {
-                        onToggleCup(key);
-                      }
+          return Array.from({ length: item.quantity }, (_, cupIdx) => {
+            const cupKey = `${order.id}:${item.id}:${cupIdx}`;
+            const isChecked = checkedCupKeys?.has(cupKey) ?? false;
+            return (
+              <div
+                key={cupKey}
+                className={`v4-kds-item-row ${isChecked ? "is-checked" : ""}`}
+              >
+                {onToggleCup && (
+                  <button
+                    type="button"
+                    className={`v4-kds-check-btn ${isChecked ? "is-checked" : ""}`}
+                    aria-label={
+                      item.quantity > 1
+                        ? isChecked
+                          ? `ยกเลิกติ๊ก ${item.productName} ถ้วยที่ ${cupIdx + 1}`
+                          : `ติ๊กเสร็จ ${item.productName} ถ้วยที่ ${cupIdx + 1}`
+                        : isChecked
+                          ? `ยกเลิกติ๊ก ${item.productName}`
+                          : `ติ๊กเสร็จ ${item.productName}`
                     }
-                    if (!checkedCupKeys && item.quantity === 1) {
-                      onToggleCup(firstCupKey);
-                    }
-                  }}
-                >
-                  <Check size={18} strokeWidth={2.7} />
-                </button>
-              )}
-
-              <div className="v4-kds-item-body">
-                <div className="v4-kds-item-head">
-                  <OrderItemSummary item={item} />
-                  <span className={`v4-pkg-badge ${isSep ? "is-sep" : "is-inc"}`}>
-                    {isSep ? "📦 แยกท็อปปิ้ง" : "🥣 ราดเลย"}
-                    {isSep &&
-                    toppingPackagingLabel(item) !== "แยกท็อปปิ้ง" &&
-                    item.toppingPackagingLabel
-                      ? ` (${item.toppingPackagingLabel})`
-                      : ""}
-                  </span>
-                </div>
-                {descLines.length > 0 && (
-                  <div className="v4-desc-chips" aria-label="รายการรวมในเมนู">
-                    {descLines.map((line) => (
-                      <span className="v4-desc-chip" key={line}>
-                        • {line}
-                      </span>
-                    ))}
-                  </div>
+                    aria-pressed={isChecked}
+                    onClick={() => onToggleCup(cupKey)}
+                  >
+                    <Check size={18} strokeWidth={2.7} />
+                  </button>
                 )}
+
+                <div className="v4-kds-item-body">
+                  <div className="v4-kds-item-head">
+                    <div>
+                      <OrderItemSummary item={{ ...item, quantity: 1 }} />
+                      {item.quantity > 1 && (
+                        <span className="v4-cup-label">
+                          ถ้วยที่ {cupIdx + 1}/{item.quantity}
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`v4-pkg-badge ${isSep ? "is-sep" : "is-inc"}`}
+                    >
+                      {isSep ? "📦 แยกท็อปปิ้ง" : "🥣 ราดเลย"}
+                      {isSep &&
+                      toppingPackagingLabel(item) !== "แยกท็อปปิ้ง" &&
+                      item.toppingPackagingLabel
+                        ? ` (${item.toppingPackagingLabel})`
+                        : ""}
+                    </span>
+                  </div>
+                  {descLines.length > 0 && (
+                    <div className="v4-desc-chips" aria-label="รายการรวมในเมนู">
+                      {descLines.map((line) => (
+                        <span className="v4-desc-chip" key={line}>
+                          • {line}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          );
+            );
+          });
         })}
       </div>
 
@@ -271,7 +270,7 @@ export default function QueueOrderCard({
           {onComplete && (
             <button
               type="button"
-              className="v4-btn v4-btn-primary"
+              className="v4-btn v4-btn-success"
               aria-label={`เสร็จสิ้น ${order.queueNumber}`}
               onClick={() => onComplete(order)}
             >

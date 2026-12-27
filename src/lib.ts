@@ -1,4 +1,4 @@
-import { granolaFlavorIdsByName, platformExtraToppingIds } from "./data";
+import { granolaFlavorIdsByName } from "./data";
 import { productSelectedOptionLimits } from "./customerRequestPolicy";
 import {
   allowedProductOptionChoices,
@@ -386,7 +386,7 @@ export function getChannelRules(
     return {
       allowDuplicateToppings: false,
       premiumIncludedSurcharge: 10,
-      allowedExtraToppingIds: platformExtraToppingIds,
+      allowedExtraToppingIds: product.availableToppingIds,
       extraNormalPrice: 10,
       extraPremiumPrice: 10,
     };
@@ -436,10 +436,16 @@ export function calculateDiscountedPriceBreakdown(
   const trackChoiceDiscount = (
     choiceId: string,
     charge: number,
+    availabilityId?: string,
   ): number => {
     if (charge <= 0) return 0;
+    const promoKey = promotions?.choicePromotions?.[choiceId]
+      ? choiceId
+      : availabilityId && promotions?.choicePromotions?.[availabilityId]
+        ? availabilityId
+        : choiceId;
     const resolved = resolveChoicePromotion(
-      choiceId,
+      promoKey,
       charge,
       channel,
       promotions,
@@ -465,6 +471,7 @@ export function calculateDiscountedPriceBreakdown(
             discountedExtraToppingCharges += trackChoiceDiscount(
               choice.id,
               charge,
+              choice.availabilityId,
             );
           });
           return;
@@ -477,8 +484,9 @@ export function calculateDiscountedPriceBreakdown(
             discountedPremiumIncludedSurcharge += trackChoiceDiscount(
               choice.id,
               charge,
+              choice.availabilityId,
             );
-          } else if (rules.allowedExtraToppingIds.includes(choice.id)) {
+          } else {
             const charge = premium
               ? rules.extraPremiumPrice
               : rules.extraNormalPrice;
@@ -486,6 +494,7 @@ export function calculateDiscountedPriceBreakdown(
             discountedExtraToppingCharges += trackChoiceDiscount(
               choice.id,
               charge,
+              choice.availabilityId,
             );
           }
         });
@@ -503,7 +512,7 @@ export function calculateDiscountedPriceBreakdown(
         const charge = premium ? rules.premiumIncludedSurcharge : 0;
         originalPremiumIncludedSurcharge += charge;
         discountedPremiumIncludedSurcharge += trackChoiceDiscount(id, charge);
-      } else if (rules.allowedExtraToppingIds.includes(id)) {
+      } else {
         const charge = premium
           ? rules.extraPremiumPrice
           : rules.extraNormalPrice;
@@ -617,8 +626,6 @@ export function validateSelection(
       return `กรุณาเลือกตัวเลือกอย่างน้อย ${productSelectedOptionLimits(product, optionGroups).minimum} อย่าง`;
     if (issue.code === "duplicate")
       return "ช่องทางนี้ไม่อนุญาตให้เลือกตัวเลือกซ้ำ";
-    if (issue.code === "channel-extra")
-      return "ช่องทางนี้เพิ่มพิเศษได้เฉพาะกราโนล่าและบิสคอฟ";
     if (issue.code === "unavailable-choice")
       return "ตัวเลือกที่เลือกหมด กรุณาเลือกใหม่";
     return issue.message;
@@ -644,10 +651,6 @@ export function validateSelection(
       new Set(selectedIds).size !== selectedIds.length
     )
       return "ช่องทางนี้ไม่อนุญาตให้เลือกท็อปปิ้งซ้ำ";
-    const unsupported = selectedIds
-      .slice(product.includedToppings)
-      .find((id) => !rules.allowedExtraToppingIds.includes(id));
-    if (unsupported) return "ช่องทางนี้เพิ่มพิเศษได้เฉพาะกราโนล่าและบิสคอฟ";
   }
   return null;
 }

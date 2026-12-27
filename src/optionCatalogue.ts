@@ -730,18 +730,6 @@ export function validateCatalogueSelection(
         groupId: group.id,
         message: `Option group ${group.displayName} does not allow duplicates`,
       };
-    if (group.id === toppingsOptionGroupId && toppingRules) {
-      const unsupportedExtra = selected
-        .slice(group.minSelections)
-        .find((id) => !toppingRules.allowedExtraToppingIds.includes(id));
-      if (unsupportedExtra)
-        return {
-          code: "channel-extra",
-          groupId: group.id,
-          choiceId: unsupportedExtra,
-          message: `Choice ${unsupportedExtra} is not available as an extra on this channel`,
-        };
-    }
   }
   return null;
 }

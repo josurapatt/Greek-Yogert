@@ -133,7 +133,7 @@ export default function CashChangeModal({
           </button>
           <button
             type="button"
-            className="v4-btn v4-btn-primary"
+            className="v4-btn v4-btn-success"
             disabled={busy || !valid || insufficient}
             onClick={handleConfirm}
           >

@@ -22,9 +22,11 @@ describe("topping packaging ordering UI", () => {
       />,
     );
     expect(
-      (screen.getByLabelText("ใส่ท็อปปิ้งเลย") as HTMLInputElement).checked,
-    ).toBe(true);
-    fireEvent.click(screen.getByLabelText(/แยกท็อปปิ้ง/));
+      screen
+        .getByRole("button", { name: /ใส่ท็อปปิ้งเลย/ })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: /แยกท็อปปิ้ง/ }));
     fireEvent.click(screen.getByRole("button", { name: /เพิ่มลงตะกร้า/ }));
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -48,10 +50,15 @@ describe("topping packaging ordering UI", () => {
     );
     expect(screen.getByText("หมด")).toBeTruthy();
     expect(
-      (screen.getByLabelText(/แยกท็อปปิ้ง/) as HTMLInputElement).disabled,
+      (screen.getByRole("button", { name: /แยกท็อปปิ้ง/ }) as HTMLButtonElement)
+        .disabled,
     ).toBe(true);
     expect(
-      (screen.getByLabelText("ใส่ท็อปปิ้งเลย") as HTMLInputElement).disabled,
+      (
+        screen.getByRole("button", {
+          name: /ใส่ท็อปปิ้งเลย/,
+        }) as HTMLButtonElement
+      ).disabled,
     ).toBe(false);
 
     rerender(
@@ -67,7 +74,8 @@ describe("topping packaging ordering UI", () => {
     );
     expect(screen.getByText("ไม่รองรับ")).toBeTruthy();
     expect(
-      (screen.getByLabelText(/แยกท็อปปิ้ง/) as HTMLInputElement).disabled,
+      (screen.getByRole("button", { name: /แยกท็อปปิ้ง/ }) as HTMLButtonElement)
+        .disabled,
     ).toBe(true);
   });
 

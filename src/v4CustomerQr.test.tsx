@@ -45,6 +45,11 @@ describe("Phase V4-3 isolated Customer QR storefront", () => {
       </MemoryRouter>,
     );
 
+    // Walk-in price banner present
+    expect(
+      screen.getByText(/ราคาหน้าร้านเท่านั้น · ชำระเงินเมื่อรับออเดอร์ที่เคาน์เตอร์/),
+    ).toBeTruthy();
+
     // Category filter pills filter visible products cleanly
     expect(screen.getByRole("button", { name: "ทั้งหมด" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "เมนูแนะนำ" })).toBeTruthy();

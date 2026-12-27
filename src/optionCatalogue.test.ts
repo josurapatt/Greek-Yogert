@@ -295,8 +295,8 @@ describe("bounded configurable option catalogue", () => {
         fallbackOptionGroups,
         {},
         getChannelRules(sizeS, "Lineman"),
-      )?.code,
-    ).toBe("channel-extra");
+      ),
+    ).toBeNull();
   });
 
   it("keeps legacy labels and adds group context only for generic choices", () => {

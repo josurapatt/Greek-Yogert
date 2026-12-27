@@ -6,7 +6,17 @@ import {
   money,
   orderPaymentLabel,
 } from "../lib";
-import type { ShopOrder } from "../types";
+import type { OrderChannel, ShopOrder } from "../types";
+
+const HISTORY_CHANNEL_STYLE: Record<
+  OrderChannel,
+  { bg: string; color: string }
+> = {
+  หน้าร้าน: { bg: "#ebe6f6", color: "#57468f" },
+  Openchat: { bg: "#e2f1fa", color: "#1d5d84" },
+  Lineman: { bg: "#e0f3e6", color: "#1a6e39" },
+  Grab: { bg: "#e0f5ec", color: "#156e4d" },
+};
 
 interface HistoryOrderCardProps {
   order: ShopOrder;
@@ -22,6 +32,11 @@ export default function HistoryOrderCard({
   onEditOrder,
 }: HistoryOrderCardProps) {
   const quantity = order.items.reduce((sum, item) => sum + item.quantity, 0);
+  const cStyle = HISTORY_CHANNEL_STYLE[order.channel] ?? {
+    bg: "#ebe6f6",
+    color: "#57468f",
+  };
+  const promoDiscount = order.promoDiscountTotal ?? 0;
   const hasActions = Boolean(onOpenDetail || onRestoreToQueue || onEditOrder);
 
   if (!hasActions) {
@@ -37,7 +52,7 @@ export default function HistoryOrderCard({
           </p>
         </div>
         <span className={`status ${order.status}`}>
-          {order.status === "completed" ? "พร้อมส่ง" : "ยกเลิก"}
+          {order.status === "completed" ? "เสร็จสิ้น" : "ยกเลิก"}
         </span>
         <b>{money(order.total)}</b>
       </Link>
@@ -58,16 +73,28 @@ export default function HistoryOrderCard({
       >
         <strong className="queue-small">{order.queueNumber}</strong>
         <div className="v4-history-info">
-          <h3>{order.customerName}</h3>
+          <div className="v4-history-badges">
+            <h3>{order.customerName}</h3>
+            <span
+              className="v4-badge"
+              style={{ background: cStyle.bg, color: cStyle.color }}
+            >
+              {channelLabels[order.channel] ?? order.channel}
+            </span>
+            {promoDiscount > 0 && (
+              <span className="v4-badge v4-badge-promo">
+                ลดโปร -{money(promoDiscount)}
+              </span>
+            )}
+          </div>
           <p>
-            {formatThaiDateTime(order.createdAt)} •{" "}
-            {channelLabels[order.channel] ?? order.channel} • {quantity} ถ้วย •{" "}
+            {formatThaiDateTime(order.createdAt)} • {quantity} ถ้วย •{" "}
             {orderPaymentLabel(order)}
           </p>
         </div>
         <div className="v4-history-right">
           <span className={`status ${order.status}`}>
-            {order.status === "completed" ? "พร้อมส่ง" : "ยกเลิก"}
+            {order.status === "completed" ? "เสร็จสิ้น" : "ยกเลิก"}
           </span>
           <b>{money(order.total)}</b>
         </div>
@@ -82,7 +109,7 @@ export default function HistoryOrderCard({
               aria-label={`นำ ${order.queueNumber} กลับเข้าคิว`}
               onClick={() => onRestoreToQueue(order)}
             >
-              <RotateCcw size={15} /> นำกลับเข้าคิว
+              <RotateCcw size={15} /> กลับคิว
             </button>
           )}
           {onEditOrder && (

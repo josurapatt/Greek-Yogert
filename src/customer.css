@@ -520,3 +520,128 @@
   font-size: 0.85rem;
   font-weight: 700;
 }
+
+.customer-price-banner {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #ebe6f6;
+  border: 1px solid #d5cbe8;
+  color: #4f3d85;
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.customer-product-soldout {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+.customer-soldout-badge {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(41, 38, 59, 0.56);
+  color: #ffffff;
+  font-size: 0.92rem;
+  font-weight: 900;
+}
+
+.customer-qr-cart-fab {
+  position: fixed;
+  left: 14px;
+  right: 14px;
+  bottom: 16px;
+  max-width: 792px;
+  margin: 0 auto;
+  z-index: 40;
+  min-height: 52px;
+  padding: 0.7rem 1.1rem;
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #7161ad, #57468f);
+  color: #ffffff;
+  box-shadow: 0 10px 26px rgba(87, 70, 143, 0.34);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.95rem;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.customer-fab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.customer-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(34, 24, 58, 0.48);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+}
+
+.customer-cart-sheet {
+  width: min(560px, 100%);
+  max-height: 82vh;
+  background: #ffffff;
+  border-radius: 22px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 18px 44px rgba(34, 24, 58, 0.28);
+}
+
+.customer-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 14px 16px;
+  border-bottom: 1px solid #e7e3ed;
+}
+
+.customer-sheet-head h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.customer-sheet-close,
+.customer-sheet-remove {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid #e7e3ed;
+  background: #faf9fd;
+  color: #29263b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.customer-sheet-remove {
+  background: #fde8e8;
+  border-color: #f3c1be;
+  color: #b42318;
+}
+
+.customer-sheet-body {
+  padding: 14px 16px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}

@@ -1,4 +1,4 @@
-import { Minus, Pencil, Plus, ShoppingBasket, Trash2 } from "lucide-react";
+import { Minus, Pencil, Plus, ShoppingBasket, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import ProductImage from "../components/ProductImage";
@@ -68,6 +68,7 @@ export default function CustomerOrderPage() {
   const [selected, setSelected] = useState<Product | null>(null);
   const [editingItem, setEditingItem] = useState<CartItem | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [cartSheetOpen, setCartSheetOpen] = useState(false);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -78,7 +79,7 @@ export default function CustomerOrderPage() {
   const [sending, setSending] = useState(false);
 
   const activeProducts = useMemo(
-    () => products.filter((p) => p.active),
+    () => products.filter((p) => p.disabledSource !== "menu"),
     [products],
   );
   const categories = useMemo(() => {
@@ -253,6 +254,10 @@ export default function CustomerOrderPage() {
         )}
       </header>
 
+      <div className="customer-price-banner" role="note">
+        ราคาหน้าร้านเท่านั้น · ชำระเงินเมื่อรับออเดอร์ที่เคาน์เตอร์ (ไม่มีค่าธรรมเนียมแอป)
+      </div>
+
       {!orderingControl.enabled && (
         <section className="notice customer-notice-card" role="status">
           <strong>ปิดรับคำสั่งซื้อใหม่ชั่วคราว</strong>
@@ -324,9 +329,9 @@ export default function CustomerOrderPage() {
           return (
             <button
               type="button"
-              className="customer-product-card"
+              className={`customer-product-card ${!product.active ? "customer-product-soldout" : ""}`}
               key={product.id}
-              disabled={orderingDisabled}
+              disabled={orderingDisabled || !product.active}
               onClick={() => setSelected(product)}
             >
               <div className="customer-product-thumb">
@@ -334,10 +339,13 @@ export default function CustomerOrderPage() {
                   product={product}
                   emojiClassName="customer-product-emoji"
                 />
-                {badge && (
+                {product.active && badge && (
                   <span className="customer-promo-badge customer-thumb-badge">
                     {badge}
                   </span>
+                )}
+                {!product.active && (
+                  <span className="customer-soldout-badge">หมด</span>
                 )}
               </div>
               <div className="customer-product-body">
@@ -372,7 +380,7 @@ export default function CustomerOrderPage() {
         })}
       </section>
 
-      <section className="customer-cart">
+      <section className="customer-cart" id="customer-cart-section">
         <h2>
           <ShoppingBasket size={20} aria-hidden="true" /> ตะกร้า (
           {totals.subtotal ? totalUnits : 0})
@@ -499,6 +507,87 @@ export default function CustomerOrderPage() {
           {sending ? "กำลังส่งคำขอ…" : "ส่งคำขอให้ร้านยืนยัน"}
         </button>
       </section>
+
+      {totalUnits > 0 && (
+        <button
+          type="button"
+          className="customer-qr-cart-fab"
+          aria-label={`เปิดตะกร้าของฉัน ${totalUnits} แก้ว`}
+          onClick={() => setCartSheetOpen(true)}
+        >
+          <span className="customer-fab-label">
+            <ShoppingBasket size={20} aria-hidden="true" /> ตะกร้าของฉัน ({totalUnits} แก้ว)
+          </span>
+          <strong>{money(totals.total)}</strong>
+        </button>
+      )}
+
+      {cartSheetOpen && (
+        <div
+          className="customer-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="สรุปคำสั่งซื้อ"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCartSheetOpen(false);
+          }}
+        >
+          <section className="customer-cart-sheet">
+            <div className="customer-sheet-head">
+              <h2>ตะกร้าของฉัน ({totalUnits} แก้ว)</h2>
+              <button
+                type="button"
+                className="customer-sheet-close"
+                aria-label="ปิดตะกร้า"
+                onClick={() => setCartSheetOpen(false)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="customer-sheet-body">
+              {priced.map((item) => (
+                <div className="customer-cart-line" key={item.id}>
+                  <div className="customer-cart-line-heading">
+                    <p>
+                      <strong>{item.productName} × {item.quantity}</strong> —{" "}
+                      {money(item.lineTotal ?? item.unitPrice * item.quantity)}
+                    </p>
+                    <button
+                      type="button"
+                      className="customer-sheet-remove"
+                      onClick={() => remove(item.id)}
+                      aria-label={`ลบ ${item.productName}`}
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  </div>
+                  {item.selectedOptions.length > 0 && (
+                    <p className="customer-cart-options">
+                      {item.selectedOptions.join(" • ")}
+                    </p>
+                  )}
+                </div>
+              ))}
+              <div className="customer-cart-total-row">
+                <span>ยอดรวม (ชำระที่หน้าร้าน)</span>
+                <strong>{money(totals.total)}</strong>
+              </div>
+              <button
+                type="button"
+                className="customer-submit-btn"
+                onClick={() => {
+                  setCartSheetOpen(false);
+                  document
+                    .getElementById("customer-cart-section")
+                    ?.scrollIntoView({ behavior: "smooth" });
+                }}
+              >
+                กรอกชื่อเล่น &amp; ส่งคำขอ
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {selected && (
         <ProductModal

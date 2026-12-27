@@ -8,10 +8,13 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import ProductModal from "./components/ProductModal";
 import { defaultProducts } from "./data";
 import { fallbackOptionGroups } from "./optionCatalogue";
 import OrderPage from "./pages/OrderPage";
 import ProductsPage from "./pages/ProductsPage";
+import SettingsPage from "./pages/SettingsPage";
+import type { OptionGroup, Product } from "./types";
 import { AuthProvider, CartProvider, DataProvider } from "./store";
 
 afterEach(cleanup);
@@ -181,5 +184,89 @@ describe("Phase V4-2 Catalogue (4 Tabs), Choice Pool, Reorder & Categories", () 
     view.unmount();
     renderApp(<OrderPage />, ["/order"]);
     expect(screen.getByRole("button", { name: "เมนูเทศกาล" })).toBeTruthy();
+  });
+
+  it("opens on เช็คของหมด by default with .switch toggles for toppings and syncs Settings counter prefs", () => {
+    renderApp(<ProductsPage />);
+    expect(
+      screen.getByRole("tab", { name: "เช็คของหมด" }).getAttribute("aria-selected"),
+    ).toBe("true");
+    const toppingSwitch = screen.getByLabelText("เปิดขาย กล้วย");
+    expect(toppingSwitch.tagName).toBe("INPUT");
+    expect((toppingSwitch as HTMLInputElement).type).toBe("checkbox");
+
+    cleanup();
+    renderApp(<SettingsPage />, ["/settings"]);
+    const soundSwitch = screen.getByLabelText("เสียงแจ้งเตือนออเดอร์");
+    const resetSwitch = screen.getByLabelText("รีเซ็ตช่องทางกลับหน้าร้านอัตโนมัติ");
+    fireEvent.click(soundSwitch);
+    fireEvent.click(resetSwitch);
+    expect(localStorage.getItem("gym-sound")).toBe("on");
+    expect(localStorage.getItem("gym-pos-auto-reset-channel-v1")).toBe("on");
+  });
+
+  it("renders separate Option Group boxes with independent Many-to-Many selection in ProductModal", () => {
+    const groups: OptionGroup[] = [
+      {
+        ...fallbackOptionGroups[0],
+        id: "g-a",
+        displayName: "กลุ่ม A",
+        minSelections: 0,
+        maxSelections: 2,
+        allowDuplicates: true,
+        pricingMode: "choice-surcharge",
+        choices: [
+          {
+            id: "g-a-banana",
+            availabilityId: "banana",
+            name: "กล้วย",
+            active: true,
+            displayOrder: 0,
+            classification: "normal",
+            surcharge: 0,
+            everUsed: false,
+          },
+        ],
+      },
+      {
+        ...fallbackOptionGroups[1],
+        id: "g-b",
+        displayName: "กลุ่ม B",
+        minSelections: 0,
+        maxSelections: 1,
+        allowDuplicates: false,
+        pricingMode: "choice-surcharge",
+        choices: [
+          {
+            id: "g-b-banana",
+            availabilityId: "banana",
+            name: "กล้วย",
+            active: true,
+            displayOrder: 0,
+            classification: "normal",
+            surcharge: 5,
+            everUsed: false,
+          },
+        ],
+      },
+    ];
+    const prod: Product = {
+      ...defaultProducts[0],
+      optionGroupAssignments: [{ groupId: "g-a" }, { groupId: "g-b" }],
+    };
+    const { container } = render(
+      <ProductModal
+        product={prod}
+        channel="หน้าร้าน"
+        optionGroups={groups}
+        onClose={() => undefined}
+        onSave={() => undefined}
+      />,
+    );
+    const boxes = container.querySelectorAll(".v4-option-group-box");
+    expect(boxes.length).toBe(3);
+    fireEvent.click(within(boxes[0] as HTMLElement).getByRole("button", { name: "เพิ่ม กล้วย" }));
+    expect(within(boxes[0] as HTMLElement).getByText(/เลือกแล้ว 1\/2/)).toBeTruthy();
+    expect(within(boxes[1] as HTMLElement).getByText(/เลือกแล้ว 0\/1/)).toBeTruthy();
   });
 });
