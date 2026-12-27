@@ -13,13 +13,28 @@ import type {
 } from "../types";
 import { businessDate, createOrder } from "../lib";
 
-export type V4ProductCategory = "all" | "recommended" | "plain-diy" | "bottled";
+export interface V4CategoryItem {
+  id: string;
+  name: string;
+}
 
-export const V4_CATEGORY_LABELS: Record<V4ProductCategory, string> = {
+export function createInitialV4Categories(): V4CategoryItem[] {
+  return [
+    { id: "recommended", name: "เมนูแนะนำ" },
+    { id: "plain-diy", name: "กรีกเปล่า / D.I.Y." },
+    { id: "bottled", name: "โยเกิร์ตขวด" },
+    { id: "toppings-other", name: "ท็อปปิ้ง / อื่นๆ" },
+  ];
+}
+
+export type V4ProductCategory = string;
+
+export const V4_CATEGORY_LABELS: Record<string, string> = {
   all: "ทั้งหมด",
   recommended: "เมนูแนะนำ",
   "plain-diy": "กรีกเปล่า / D.I.Y.",
   bottled: "โยเกิร์ตขวด",
+  "toppings-other": "ท็อปปิ้ง / อื่นๆ",
 };
 
 export const V4_KILL_SWITCH_PRESETS = [
@@ -585,11 +600,25 @@ const RECOMMENDED_IDS = new Set([
 ]);
 
 const BOTTLED_IDS = new Set(["product-1790339015506", "product-1790339103606"]);
+const TOPPINGS_OTHER_IDS = new Set([
+  "plain-granola",
+  "product-1784981471495",
+  "product-1787834902751",
+]);
 
 export function getProductCategory(product: Product): V4ProductCategory {
   if (BOTTLED_IDS.has(product.id)) return "bottled";
+  if (TOPPINGS_OTHER_IDS.has(product.id)) return "toppings-other";
   if (RECOMMENDED_IDS.has(product.id)) return "recommended";
   return "plain-diy";
+}
+
+export function createInitialV4ProductCategoryMap(): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const product of createInitialV4Products()) {
+    map[product.id] = getProductCategory(product);
+  }
+  return map;
 }
 
 export function createInitialV4OptionGroups(): OptionGroup[] {
@@ -773,7 +802,7 @@ export function createInitialV4Orders(): ShopOrder[] {
         {
           customerName: "คุณมายด์ (โต๊ะ 2)",
           channel: "หน้าร้าน",
-          paymentMethod: "โอน",
+          paymentMethod: "สด",
           items: [
             makeItem(
               "q11-1",

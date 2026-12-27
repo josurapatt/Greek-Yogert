@@ -633,7 +633,7 @@
 
 .v4-filter-row {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 0.45rem;
   align-items: center;
   justify-content: space-between;
@@ -641,15 +641,9 @@
 
 .v4-pill-group {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 0.35rem;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-
-.v4-pill-group::-webkit-scrollbar {
-  display: none;
+  flex: 1 1 280px;
 }
 
 .v4-pill-btn {
@@ -669,6 +663,29 @@
   background: var(--v4-primary);
   border-color: var(--v4-primary);
   color: #fff;
+}
+
+.v4-full-nav-text {
+  display: inline;
+}
+
+.v4-slim-nav-text {
+  display: none;
+}
+
+.v4-exclude-active {
+  background: #fde4e8 !important;
+  border-color: #d9435f !important;
+  color: #a8223d !important;
+}
+
+.v4-gp-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-size: 0.75rem;
+  color: #5c566e;
+  margin-top: 0.15rem;
 }
 
 .v4-mobile-label {
@@ -1845,6 +1862,14 @@
     display: none;
   }
 
+  .v4-full-nav-text {
+    display: none;
+  }
+
+  .v4-slim-nav-text {
+    display: inline;
+  }
+
   .v4-nav-link {
     flex-direction: column;
     justify-content: center;
@@ -1875,13 +1900,13 @@
   }
 
   .v4-root .v4-pos-search {
-    flex: 0 0 144px;
-    min-width: 128px;
+    flex: 0 0 156px;
+    min-width: 140px;
   }
 
   .v4-pill-btn {
-    padding: 0 0.58rem;
-    font-size: 0.78rem;
+    padding: 0 0.62rem;
+    font-size: 0.79rem;
   }
 
   .v4-menu-grid {
@@ -2062,6 +2087,12 @@
   .v4-tab {
     padding: 0 0.65rem;
     font-size: 0.82rem;
+  }
+
+  .v4-tabs-4 .v4-tab {
+    padding: 0 0.5rem;
+    font-size: 0.79rem;
+    gap: 0.25rem;
   }
 
   .v4-filter-row {

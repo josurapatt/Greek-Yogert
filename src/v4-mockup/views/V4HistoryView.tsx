@@ -5,7 +5,7 @@ import type { OrderChannel, ShopOrder } from "../../types";
 import { V4_CHANNEL_META, useV4Mockup } from "../mockContext";
 
 export default function V4HistoryView() {
-  const { orders } = useV4Mockup();
+  const { orders, cashSettlements } = useV4Mockup();
   const [query, setQuery] = useState("");
   const [channelFilter, setChannelFilter] = useState<OrderChannel | "all">("all");
   const [statusFilter, setStatusFilter] = useState<ShopOrder["status"] | "all">("all");
@@ -263,6 +263,13 @@ export default function V4HistoryView() {
                   <span>ยอดสุทธิ</span>
                   <span>{money(selected.total)}</span>
                 </div>
+                {cashSettlements[selected.id] && (
+                  <div className="v4-notice success" style={{ marginTop: "0.5rem" }}>
+                    ชำระเงินสด: รับจริง{" "}
+                    <strong>{money(cashSettlements[selected.id].cashReceived)}</strong> · เงินทอน{" "}
+                    <strong>{money(cashSettlements[selected.id].cashChange)}</strong>
+                  </div>
+                )}
               </div>
             </div>
           </div>

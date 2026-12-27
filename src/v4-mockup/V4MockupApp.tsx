@@ -30,10 +30,12 @@ import V4HistoryView from "./views/V4HistoryView";
 import V4PosView from "./views/V4PosView";
 import V4QueueView from "./views/V4QueueView";
 import V4ReportsView from "./views/V4ReportsView";
+import V4RequestsView from "./views/V4RequestsView";
 import V4SettingsView from "./views/V4SettingsView";
 
 const ROUTE_TITLES: Record<string, string> = {
   "/v4-mockup": "รับออเดอร์ (POS)",
+  "/v4-mockup/requests": "คำขอ QR",
   "/v4-mockup/queue": "คิวทำออเดอร์",
   "/v4-mockup/catalogue": "จัดการเมนู & ของหมด",
   "/v4-mockup/history": "ประวัติออเดอร์",
@@ -92,11 +94,19 @@ function V4Shell() {
   const navItems = [
     { to: "/v4-mockup", label: "รับออเดอร์", icon: ShoppingBag, end: true },
     {
+      to: "/v4-mockup/requests",
+      label: "คำขอ QR",
+      icon: QrCode,
+      badge: pendingQrCount,
+      badgeClass: "",
+    },
+    {
       to: "/v4-mockup/queue",
-      label: "คิวทำ",
+      label: "คิวทำออเดอร์",
+      shortLabel: "คิวทำ",
       icon: ClipboardList,
-      badge: activeQueueCount + pendingQrCount,
-      badgeClass: pendingQrCount > 0 ? "" : "purple",
+      badge: activeQueueCount,
+      badgeClass: "purple",
     },
     { to: "/v4-mockup/catalogue", label: "เมนู/ของหมด", icon: Package },
     { to: "/v4-mockup/history", label: "ประวัติ", icon: History },
@@ -129,7 +139,18 @@ function V4Shell() {
                   }
                 >
                   <Icon />
-                  <span className="v4-nav-label">{item.label}</span>
+                  <span className="v4-nav-label">
+                    {item.shortLabel ? (
+                      <>
+                        <span className="v4-full-nav-text">{item.label}</span>
+                        <span className="v4-slim-nav-text" aria-hidden="true">
+                          {item.shortLabel}
+                        </span>
+                      </>
+                    ) : (
+                      item.label
+                    )}
+                  </span>
                   {item.badge ? (
                     <span className={`v4-nav-badge ${item.badgeClass ?? ""}`}>
                       {item.badge}
@@ -191,6 +212,7 @@ function V4Shell() {
             <Routes>
               <Route path="/v4-mockup" element={<V4PosView />} />
               <Route path="/v4-mockup/" element={<V4PosView />} />
+              <Route path="/v4-mockup/requests" element={<V4RequestsView />} />
               <Route path="/v4-mockup/queue" element={<V4QueueView />} />
               <Route path="/v4-mockup/catalogue" element={<V4CatalogueView />} />
               <Route path="/v4-mockup/history" element={<V4HistoryView />} />
@@ -208,22 +230,23 @@ function V4Shell() {
             <ShoppingBag />
             <span>รับออเดอร์</span>
           </NavLink>
+          <NavLink to="/v4-mockup/requests" className={({ isActive }) => (isActive ? "active" : "")}>
+            <QrCode />
+            <span>คำขอ QR</span>
+            {pendingQrCount > 0 && (
+              <span className="v4-nav-badge">{pendingQrCount}</span>
+            )}
+          </NavLink>
           <NavLink to="/v4-mockup/queue" className={({ isActive }) => (isActive ? "active" : "")}>
             <ClipboardList />
             <span>คิวทำ</span>
-            {activeQueueCount + pendingQrCount > 0 && (
-              <span className={`v4-nav-badge ${pendingQrCount > 0 ? "" : "purple"}`}>
-                {activeQueueCount + pendingQrCount}
-              </span>
+            {activeQueueCount > 0 && (
+              <span className="v4-nav-badge purple">{activeQueueCount}</span>
             )}
           </NavLink>
           <NavLink to="/v4-mockup/catalogue" className={({ isActive }) => (isActive ? "active" : "")}>
             <Package />
             <span>เมนู</span>
-          </NavLink>
-          <NavLink to="/v4-mockup/reports" className={({ isActive }) => (isActive ? "active" : "")}>
-            <BarChart3 />
-            <span>รายงาน</span>
           </NavLink>
           <button
             type="button"
@@ -258,6 +281,13 @@ function V4Shell() {
                 </button>
               </div>
               <div className="v4-modal-body">
+                <Link
+                  to="/v4-mockup/reports"
+                  className="v4-btn v4-btn-secondary v4-btn-block"
+                  onClick={() => setMoreOpen(false)}
+                >
+                  <BarChart3 /> รายงานยอดขาย
+                </Link>
                 <Link
                   to="/v4-mockup/history"
                   className="v4-btn v4-btn-secondary v4-btn-block"

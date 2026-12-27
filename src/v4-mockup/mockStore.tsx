@@ -31,18 +31,22 @@ import type {
 } from "../types";
 import {
   V4MockupContext,
+  type CashSettlementRecord,
   type UndoToastState,
   type V4MockupContextValue,
 } from "./mockContext";
 import {
   createInitialV4Availability,
+  createInitialV4Categories,
   createInitialV4CustomerRequests,
   createInitialV4OptionGroups,
   createInitialV4Orders,
   createInitialV4PackagingPricing,
+  createInitialV4ProductCategoryMap,
   createInitialV4Products,
   createInitialV4Promotions,
   v4DefaultToppings,
+  type V4CategoryItem,
 } from "./mockData";
 
 function playChime() {
@@ -71,6 +75,12 @@ function playChime() {
 
 export function V4MockupProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = useState<Product[]>(createInitialV4Products);
+  const [categories, setCategories] = useState<V4CategoryItem[]>(
+    createInitialV4Categories,
+  );
+  const [productCategoryMap, setProductCategoryMap] = useState<
+    Record<string, string>
+  >(createInitialV4ProductCategoryMap);
   const [optionGroups, setOptionGroups] = useState<OptionGroup[]>(
     createInitialV4OptionGroups,
   );
@@ -82,6 +92,11 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
   const [packagingPricing, setPackagingPricing] =
     useState<SeparatedPackagingPricing>(createInitialV4PackagingPricing);
   const [orders, setOrders] = useState<ShopOrder[]>(createInitialV4Orders);
+  const [cashSettlements, setCashSettlements] = useState<
+    Record<string, CashSettlementRecord>
+  >({});
+  const [excludedCategoryIds, setExcludedCategoryIds] = useState<string[]>([]);
+  const [excludedProductIds, setExcludedProductIds] = useState<string[]>([]);
   const [customerRequests, setCustomerRequests] = useState<
     CustomerOrderRequest[]
   >(createInitialV4CustomerRequests);
@@ -630,12 +645,115 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
     });
   }, [customerRequests.length, products, submitCustomerQrOrder]);
 
+  const completeOrderWithCash = useCallback(
+    (orderId: string, cashDue: number, cashReceived: number) => {
+      const previous = orders.find((o) => o.id === orderId);
+      if (!previous) return;
+      const now = new Date().toISOString();
+      const cashChange = Math.max(0, cashReceived - cashDue);
+      const settlement: CashSettlementRecord = {
+        cashDue,
+        cashReceived,
+        cashChange,
+      };
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === orderId
+            ? { ...o, status: "completed", updatedAt: now, completedAt: now }
+            : o,
+        ),
+      );
+      setCashSettlements((prev) => ({ ...prev, [orderId]: settlement }));
+      pulseSync();
+      showToast(
+        `ปิดคิว ${previous.queueNumber} · รับ ฿${cashReceived.toLocaleString()} · ทอน ฿${cashChange.toLocaleString()}`,
+        "เลิกทำ",
+        () => {
+          setOrders((prev) =>
+            prev.map((o) => (o.id === orderId ? previous : o)),
+          );
+          setCashSettlements((prev) => {
+            const copy = { ...prev };
+            delete copy[orderId];
+            return copy;
+          });
+          pulseSync();
+        },
+      );
+    },
+    [orders, pulseSync, showToast],
+  );
+
+  const addCategory = useCallback(
+    (name: string): V4CategoryItem | null => {
+      const trimmed = name.trim();
+      if (!trimmed) return null;
+      const id = `cat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+      const item: V4CategoryItem = { id, name: trimmed };
+      setCategories((prev) => [...prev, item]);
+      pulseSync();
+      showToast(`เพิ่มหมวดหมู่ "${trimmed}" แล้ว`);
+      return item;
+    },
+    [pulseSync, showToast],
+  );
+
+  const renameCategory = useCallback(
+    (id: string, name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      setCategories((prev) =>
+        prev.map((cat) => (cat.id === id ? { ...cat, name: trimmed } : cat)),
+      );
+      pulseSync();
+    },
+    [pulseSync],
+  );
+
+  const reorderCategory = useCallback(
+    (id: string, direction: "up" | "down") => {
+      setCategories((prev) => {
+        const idx = prev.findIndex((c) => c.id === id);
+        if (idx < 0) return prev;
+        const nextIdx = direction === "up" ? idx - 1 : idx + 1;
+        if (nextIdx < 0 || nextIdx >= prev.length) return prev;
+        const copy = [...prev];
+        const [moved] = copy.splice(idx, 1);
+        copy.splice(nextIdx, 0, moved);
+        return copy;
+      });
+      pulseSync();
+    },
+    [pulseSync],
+  );
+
+  const deleteCategory = useCallback(
+    (id: string): { ok: boolean; error?: string } => {
+      const count = products.filter(
+        (p) => productCategoryMap[p.id] === id,
+      ).length;
+      if (count > 0) {
+        return {
+          ok: false,
+          error: `ไม่สามารถลบได้ เนื่องจากยังมีเมนู ${count} รายการอยู่ในหมวดหมู่นี้`,
+        };
+      }
+      setCategories((prev) => prev.filter((c) => c.id !== id));
+      setExcludedCategoryIds((prev) => prev.filter((cid) => cid !== id));
+      pulseSync();
+      showToast("ลบหมวดหมู่เรียบร้อย");
+      return { ok: true };
+    },
+    [productCategoryMap, products, pulseSync, showToast],
+  );
+
   const saveProduct = useCallback(
     (
       product: Product,
       options?: {
         source?: ProductDisabledSource;
         uploadedImageDataUrl?: string | null;
+        categoryId?: string;
       },
     ) => {
       const normalized: Product = {
@@ -650,6 +768,12 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
           ? prev.map((p) => (p.id === normalized.id ? normalized : p))
           : [...prev, normalized];
       });
+      if (options?.categoryId) {
+        setProductCategoryMap((prev) => ({
+          ...prev,
+          [normalized.id]: options.categoryId as string,
+        }));
+      }
       if (options?.uploadedImageDataUrl === null) {
         setProductImages((prev) => {
           const copy = { ...prev };
@@ -709,6 +833,52 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
     [pulseSync],
   );
 
+  const addOptionGroup = useCallback(
+    (group: OptionGroup) => {
+      setOptionGroups((prev) => [...prev, group]);
+      pulseSync();
+      showToast(`เพิ่มกลุ่มตัวเลือก "${group.displayName}" แล้ว`);
+    },
+    [pulseSync, showToast],
+  );
+
+  const updateOptionGroup = useCallback(
+    (group: OptionGroup) => {
+      setOptionGroups((prev) =>
+        prev.map((g) => (g.id === group.id ? group : g)),
+      );
+      pulseSync();
+      showToast(`บันทึกกลุ่มตัวเลือก "${group.displayName}" แล้ว`);
+    },
+    [pulseSync, showToast],
+  );
+
+  const toggleOptionGroupActive = useCallback(
+    (groupId: string, active: boolean) => {
+      setOptionGroups((prev) =>
+        prev.map((g) => (g.id === groupId ? { ...g, active } : g)),
+      );
+      pulseSync();
+      showToast(active ? "กู้คืนกลุ่มตัวเลือกแล้ว" : "เก็บถาวรกลุ่มตัวเลือกแล้ว");
+    },
+    [pulseSync, showToast],
+  );
+
+  const addOptionChoice = useCallback(
+    (groupId: string, choice: OptionChoice) => {
+      setOptionGroups((prev) =>
+        prev.map((group) =>
+          group.id === groupId
+            ? { ...group, choices: [...group.choices, choice] }
+            : group,
+        ),
+      );
+      pulseSync();
+      showToast(`เพิ่มตัวเลือก "${choice.name}" แล้ว`);
+    },
+    [pulseSync, showToast],
+  );
+
   const updateOptionChoice = useCallback(
     (groupId: string, choice: OptionChoice) => {
       setOptionGroups((prev) =>
@@ -728,6 +898,47 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
     },
     [pulseSync, showToast],
   );
+
+  const toggleOptionChoiceActive = useCallback(
+    (groupId: string, choiceId: string, active: boolean) => {
+      setOptionGroups((prev) =>
+        prev.map((group) =>
+          group.id === groupId
+            ? {
+                ...group,
+                choices: group.choices.map((c) =>
+                  c.id === choiceId ? { ...c, active } : c,
+                ),
+              }
+            : group,
+        ),
+      );
+      pulseSync();
+      showToast(active ? "กู้คืนตัวเลือกแล้ว" : "เก็บถาวรตัวเลือกแล้ว");
+    },
+    [pulseSync, showToast],
+  );
+
+  const toggleExcludedCategory = useCallback((categoryId: string) => {
+    setExcludedCategoryIds((prev) =>
+      prev.includes(categoryId)
+        ? prev.filter((id) => id !== categoryId)
+        : [...prev, categoryId],
+    );
+  }, []);
+
+  const toggleExcludedProduct = useCallback((productId: string) => {
+    setExcludedProductIds((prev) =>
+      prev.includes(productId)
+        ? prev.filter((id) => id !== productId)
+        : [...prev, productId],
+    );
+  }, []);
+
+  const resetReportExclusions = useCallback(() => {
+    setExcludedCategoryIds([]);
+    setExcludedProductIds([]);
+  }, []);
 
   const updatePromotions = useCallback(
     (next: PromotionsSettings) => {
@@ -806,12 +1017,15 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
   const value = useMemo<V4MockupContextValue>(
     () => ({
       products,
+      categories,
+      productCategoryMap,
       optionGroups,
       toppings: v4DefaultToppings,
       toppingAvailability,
       promotions,
       packagingPricing,
       orders,
+      cashSettlements,
       customerRequests,
       productImages,
       channel,
@@ -837,6 +1051,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       toggleCupCheck,
       checkAllOrderCups,
       setOrderStatus,
+      completeOrderWithCash,
       toast,
       dismissToast,
       triggerUndo,
@@ -850,12 +1065,26 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       rejectCustomerRequest,
       simulateIncomingQrRequest,
       submitCustomerQrOrder,
+      addCategory,
+      renameCategory,
+      reorderCategory,
+      deleteCategory,
       saveProduct,
       toggleProductActive,
       setToppingAvailability,
+      addOptionGroup,
+      updateOptionGroup,
+      toggleOptionGroupActive,
+      addOptionChoice,
       updateOptionChoice,
+      toggleOptionChoiceActive,
       updatePromotions,
       updatePackagingPricing,
+      excludedCategoryIds,
+      excludedProductIds,
+      toggleExcludedCategory,
+      toggleExcludedProduct,
+      resetReportExclusions,
       soundEnabled,
       setSoundEnabled,
       syncStatus,
@@ -872,20 +1101,29 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       importBackupJson,
     }),
     [
+      addCategory,
+      addOptionChoice,
+      addOptionGroup,
       addToCart,
       approveCustomerRequest,
       autoResetChannel,
+      cashSettlements,
+      categories,
       channel,
       checkAllOrderCups,
       checkedCups,
       clearCart,
+      completeOrderWithCash,
       customerName,
       customerRequests,
+      deleteCategory,
       devUnlocked,
       disableQrIntake,
       dismissToast,
       duplicateCartItem,
       enableQrIntake,
+      excludedCategoryIds,
+      excludedProductIds,
       exportBackupJson,
       grabGpPercent,
       importBackupJson,
@@ -897,6 +1135,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       orders,
       packagingPricing,
       paymentMethod,
+      productCategoryMap,
       productImages,
       products,
       promotions,
@@ -905,6 +1144,9 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       qrIntakeEnabled,
       rejectCustomerRequest,
       removeCartItem,
+      renameCategory,
+      reorderCategory,
+      resetReportExclusions,
       saveProduct,
       setCartItemQty,
       setChannel,
@@ -920,11 +1162,16 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       toast,
       toggleCartItemPackaging,
       toggleCupCheck,
+      toggleExcludedCategory,
+      toggleExcludedProduct,
+      toggleOptionChoiceActive,
+      toggleOptionGroupActive,
       toggleProductActive,
       toppingAvailability,
       triggerUndo,
       updateCartItem,
       updateOptionChoice,
+      updateOptionGroup,
       updatePackagingPricing,
       updatePromotions,
     ],

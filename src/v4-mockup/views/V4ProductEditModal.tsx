@@ -1,18 +1,29 @@
 import { Upload, X } from "lucide-react";
 import { useRef, useState } from "react";
-import type { OptionMode, Product } from "../../types";
+import type { OptionGroup, OptionMode, Product } from "../../types";
+import type { V4CategoryItem } from "../mockData";
 import V4Thumb from "./V4Thumb";
 
 interface Props {
   product: Product | null;
+  categories: V4CategoryItem[];
+  initialCategoryId: string;
+  optionGroups: OptionGroup[];
   uploadedUrl?: string;
   showLegacyFields: boolean;
   onClose: () => void;
-  onSave: (product: Product, uploadedImageDataUrl?: string | null) => void;
+  onSave: (
+    product: Product,
+    uploadedImageDataUrl?: string | null,
+    categoryId?: string,
+  ) => void;
 }
 
 export default function V4ProductEditModal({
   product,
+  categories,
+  initialCategoryId,
+  optionGroups,
   uploadedUrl,
   showLegacyFields,
   onClose,
@@ -21,6 +32,9 @@ export default function V4ProductEditModal({
   const fileRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(product?.name ?? "");
   const [emoji, setEmoji] = useState(product?.emoji ?? "🥣");
+  const [categoryId, setCategoryId] = useState(
+    initialCategoryId || categories[0]?.id || "recommended",
+  );
   const [walkIn, setWalkIn] = useState(
     product?.channelPrices?.["หน้าร้าน"] ?? product?.price ?? 69,
   );
@@ -42,11 +56,24 @@ export default function V4ProductEditModal({
   const [supportsSep, setSupportsSep] = useState(
     product?.supportsSeparatedToppingPackaging !== false,
   );
+  const [assignedGroupIds, setAssignedGroupIds] = useState<string[]>(() =>
+    (product?.optionGroupAssignments ?? []).map((a) => a.groupId),
+  );
   const [descText, setDescText] = useState(
     product?.description.join("\n") ?? "",
   );
   const [previewUrl, setPreviewUrl] = useState<string | undefined>(uploadedUrl);
   const [imageDirty, setImageDirty] = useState(false);
+
+  const activeGroups = optionGroups.filter((g) => g.active);
+
+  const toggleGroup = (groupId: string) => {
+    setAssignedGroupIds((prev) =>
+      prev.includes(groupId)
+        ? prev.filter((id) => id !== groupId)
+        : [...prev, groupId],
+    );
+  };
 
   const handleFile = (file?: File) => {
     if (!file) return;
@@ -90,6 +117,7 @@ export default function V4ProductEditModal({
       active: product?.active ?? true,
       disabledSource: product?.disabledSource ?? null,
       supportsSeparatedToppingPackaging: supportsSep,
+      optionGroupAssignments: assignedGroupIds.map((groupId) => ({ groupId })),
       channelPrices: {
         หน้าร้าน: walkIn,
         Openchat: openchat,
@@ -99,12 +127,17 @@ export default function V4ProductEditModal({
       channelRules: product?.channelRules,
       promotion: product?.promotion,
     };
-    onSave(next, imageDirty ? (previewUrl ?? null) : undefined);
+    onSave(next, imageDirty ? (previewUrl ?? null) : undefined, categoryId);
     onClose();
   };
 
   return (
-    <div className="v4-backdrop" role="dialog" aria-modal="true" aria-label="แก้ไขเมนู">
+    <div
+      className="v4-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="แก้ไขเมนู"
+    >
       <div className="v4-modal">
         <div className="v4-modal-head">
           <h2 style={{ fontSize: "1.1rem", fontWeight: 900 }}>
@@ -120,9 +153,20 @@ export default function V4ProductEditModal({
           </button>
         </div>
         <div className="v4-modal-body">
-          <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", flexWrap: "wrap" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.85rem",
+              flexWrap: "wrap",
+            }}
+          >
             <V4Thumb
-              product={{ id: product?.id ?? "new", name: name || "เมนูใหม่", emoji }}
+              product={{
+                id: product?.id ?? "new",
+                name: name || "เมนูใหม่",
+                emoji,
+              }}
               uploadedUrl={previewUrl}
             />
             <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
@@ -161,8 +205,33 @@ export default function V4ProductEditModal({
               <input value={name} onChange={(e) => setName(e.target.value)} />
             </label>
             <label className="v4-field">
+              <span>หมวดหมู่เมนู</span>
+              <select
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                aria-label="หมวดหมู่เมนู"
+              >
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="v4-field">
               <span>อีโมจิสำรอง</span>
               <input value={emoji} onChange={(e) => setEmoji(e.target.value)} />
+            </label>
+            <label className="v4-field">
+              <span>โหมดตัวเลือกหลัก</span>
+              <select
+                value={optionMode}
+                onChange={(e) => setOptionMode(e.target.value as OptionMode)}
+              >
+                <option value="none">ไม่มีตัวเลือก</option>
+                <option value="granola">เลือกรสกราโนล่า 1 รส</option>
+                <option value="toppings">เลือกท็อปปิ้ง D.I.Y.</option>
+              </select>
             </label>
             <label className="v4-field">
               <span>ราคา หน้าร้าน / QR (฿)</span>
@@ -174,7 +243,7 @@ export default function V4ProductEditModal({
               />
             </label>
             <label className="v4-field">
-              <span>ราคา OpenChat (฿)</span>
+              <span>ราคา Openchat (฿)</span>
               <input
                 type="number"
                 min={0}
@@ -200,19 +269,8 @@ export default function V4ProductEditModal({
                 onChange={(e) => setGrab(Number(e.target.value) || 0)}
               />
             </label>
-            <label className="v4-field">
-              <span>โหมดตัวเลือก</span>
-              <select
-                value={optionMode}
-                onChange={(e) => setOptionMode(e.target.value as OptionMode)}
-              >
-                <option value="none">ไม่มีตัวเลือก</option>
-                <option value="granola">เลือกรสกราโนล่า 1 รส</option>
-                <option value="toppings">เลือกท็อปปิ้ง D.I.Y.</option>
-              </select>
-            </label>
             {optionMode === "toppings" && (
-              <label className="v4-field">
+              <label className="v4-field wide">
                 <span>จำนวนท็อปปิ้งรวมในชุด</span>
                 <input
                   type="number"
@@ -228,12 +286,35 @@ export default function V4ProductEditModal({
             <label className="v4-field wide">
               <span>รายละเอียด (บรรทัดละข้อ)</span>
               <textarea
-                rows={3}
+                rows={2}
                 value={descText}
                 onChange={(e) => setDescText(e.target.value)}
               />
             </label>
           </div>
+
+          <section className="v4-card">
+            <strong style={{ display: "block", marginBottom: "0.45rem" }}>
+              กลุ่มตัวเลือกที่ผูกกับเมนู (Option Groups)
+            </strong>
+            <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+              {activeGroups.map((group) => {
+                const active = assignedGroupIds.includes(group.id);
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    aria-pressed={active}
+                    className={`v4-pill-btn ${active ? "active" : ""}`}
+                    onClick={() => toggleGroup(group.id)}
+                  >
+                    {group.displayName} (
+                    {group.choices.filter((c) => c.active).length})
+                  </button>
+                );
+              })}
+            </div>
+          </section>
 
           <div
             className="v4-card"
@@ -262,14 +343,19 @@ export default function V4ProductEditModal({
 
           {showLegacyFields && product && (
             <div className="v4-notice info">
-              <strong>Legacy / Tech Fields:</strong> ID = <code>{product.id}</code> ·
-              optionMode = <code>{product.optionMode}</code> · disabledSource ={" "}
+              <strong>Legacy / Tech Fields:</strong> ID ={" "}
+              <code>{product.id}</code> · optionMode ={" "}
+              <code>{product.optionMode}</code> · disabledSource ={" "}
               <code>{product.disabledSource ?? "null"}</code>
             </div>
           )}
         </div>
         <div className="v4-modal-foot">
-          <button type="button" className="v4-btn v4-btn-secondary" onClick={onClose}>
+          <button
+            type="button"
+            className="v4-btn v4-btn-secondary"
+            onClick={onClose}
+          >
             ยกเลิก
           </button>
           <button

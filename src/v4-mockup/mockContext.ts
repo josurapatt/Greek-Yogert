@@ -16,6 +16,14 @@ import type {
   ToppingAvailability,
 } from "../types";
 
+import type { V4CategoryItem } from "./mockData";
+
+export interface CashSettlementRecord {
+  cashDue: number;
+  cashReceived: number;
+  cashChange: number;
+}
+
 export interface UndoToastState {
   id: number;
   message: string;
@@ -46,8 +54,8 @@ export const V4_CHANNEL_META: Record<OrderChannel, ChannelMeta> = {
   },
   Openchat: {
     channel: "Openchat",
-    label: "OpenChat",
-    shortLabel: "OpenChat",
+    label: "Openchat",
+    shortLabel: "Openchat",
     color: "#226085",
     bg: "#e2f1fa",
     border: "#3c88b5",
@@ -75,12 +83,15 @@ export const V4_CHANNEL_META: Record<OrderChannel, ChannelMeta> = {
 
 export interface V4MockupContextValue {
   products: Product[];
+  categories: V4CategoryItem[];
+  productCategoryMap: Record<string, string>;
   optionGroups: OptionGroup[];
   toppings: Topping[];
   toppingAvailability: ToppingAvailability;
   promotions: PromotionsSettings;
   packagingPricing: SeparatedPackagingPricing;
   orders: ShopOrder[];
+  cashSettlements: Record<string, CashSettlementRecord>;
   customerRequests: CustomerOrderRequest[];
   productImages: Record<string, string>;
 
@@ -110,6 +121,11 @@ export interface V4MockupContextValue {
   toggleCupCheck: (orderId: string, cupKey: string) => void;
   checkAllOrderCups: (orderId: string, cupKeys: string[]) => void;
   setOrderStatus: (orderId: string, status: ShopOrder["status"]) => void;
+  completeOrderWithCash: (
+    orderId: string,
+    cashDue: number,
+    cashReceived: number,
+  ) => void;
   toast: UndoToastState | null;
   dismissToast: () => void;
   triggerUndo: () => void;
@@ -133,12 +149,19 @@ export interface V4MockupContextValue {
     customerNote: string;
   }) => CustomerOrderRequest;
 
+  // Category management
+  addCategory: (name: string) => V4CategoryItem | null;
+  renameCategory: (id: string, name: string) => void;
+  reorderCategory: (id: string, direction: "up" | "down") => void;
+  deleteCategory: (id: string) => { ok: boolean; error?: string };
+
   // Catalogue management
   saveProduct: (
     product: Product,
     options?: {
       source?: ProductDisabledSource;
       uploadedImageDataUrl?: string | null;
+      categoryId?: string;
     },
   ) => void;
   toggleProductActive: (
@@ -147,9 +170,25 @@ export interface V4MockupContextValue {
     source: ProductDisabledSource,
   ) => void;
   setToppingAvailability: (availabilityId: string, available: boolean) => void;
+  addOptionGroup: (group: OptionGroup) => void;
+  updateOptionGroup: (group: OptionGroup) => void;
+  toggleOptionGroupActive: (groupId: string, active: boolean) => void;
+  addOptionChoice: (groupId: string, choice: OptionChoice) => void;
   updateOptionChoice: (groupId: string, choice: OptionChoice) => void;
+  toggleOptionChoiceActive: (
+    groupId: string,
+    choiceId: string,
+    active: boolean,
+  ) => void;
   updatePromotions: (next: PromotionsSettings) => void;
   updatePackagingPricing: (next: SeparatedPackagingPricing) => void;
+
+  // Report exclusions
+  excludedCategoryIds: string[];
+  excludedProductIds: string[];
+  toggleExcludedCategory: (categoryId: string) => void;
+  toggleExcludedProduct: (productId: string) => void;
+  resetReportExclusions: () => void;
 
   // Preferences, reports, backup & dev mode
   soundEnabled: boolean;

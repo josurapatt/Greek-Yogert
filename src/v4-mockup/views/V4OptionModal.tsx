@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import {
   calculateDiscountedPriceBreakdown,
   getChannelRules,
+  getChoiceSurcharge,
   money,
   packagingSurchargePerUnit,
   productSupportsSeparatedPackaging,
@@ -56,6 +57,9 @@ export default function V4OptionModal({
   const [selectedIds, setSelectedIds] = useState<string[]>(
     () => initialItem?.selectedOptionIds ?? [],
   );
+  const [extraSelections, setExtraSelections] = useState<
+    Record<string, string[]>
+  >({});
   const [packaging, setPackaging] = useState<ToppingPackaging>(
     () => initialItem?.toppingPackaging ?? "included",
   );
@@ -67,16 +71,41 @@ export default function V4OptionModal({
   const maxOptions =
     product.optionMode === "granola"
       ? 1
-      : product.maxSelectedOptions ?? (product.optionMode === "toppings" ? 10 : 0);
+      : (product.maxSelectedOptions ??
+        (product.optionMode === "toppings" ? 10 : 0));
 
-  const granolaGroup = optionGroups.find((g) => g.id === "granola-flavour");
-  const toppingGroup = optionGroups.find((g) => g.id === "toppings");
+  const granolaGroup = optionGroups.find(
+    (g) => g.id === "granola-flavour" && g.active,
+  );
+  const toppingGroup = optionGroups.find(
+    (g) => g.id === "toppings" && g.active,
+  );
+
+  const extraAssignedGroups = useMemo(() => {
+    const ids = new Set(
+      (product.optionGroupAssignments ?? []).map((a) => a.groupId),
+    );
+    return optionGroups.filter(
+      (g) =>
+        g.active &&
+        ids.has(g.id) &&
+        g.id !== "granola-flavour" &&
+        g.id !== "toppings",
+    );
+  }, [optionGroups, product.optionGroupAssignments]);
 
   const granolaChoices = useMemo(() => {
     const allowedSet = new Set(product.granolaOptions);
     if (granolaGroup) {
       return granolaGroup.choices
-        .filter((c) => c.active && (!allowedSet.size || allowedSet.has(c.name) || allowedSet.has(c.id)))
+        .filter(
+          (c) =>
+            c.active &&
+            (!allowedSet.size ||
+              allowedSet.has(c.name) ||
+              allowedSet.has(c.id) ||
+              !c.everUsed),
+        )
         .sort((a, b) => a.displayOrder - b.displayOrder);
     }
     return product.granolaOptions.map((name, i) => ({
@@ -94,7 +123,11 @@ export default function V4OptionModal({
   const toppingChoices = useMemo(() => {
     if (toppingGroup) {
       return toppingGroup.choices
-        .filter((c) => c.active && product.availableToppingIds.includes(c.id))
+        .filter(
+          (c) =>
+            c.active &&
+            (product.availableToppingIds.includes(c.id) || !c.everUsed),
+        )
         .sort((a, b) => a.displayOrder - b.displayOrder);
     }
     return toppings
@@ -132,6 +165,20 @@ export default function V4OptionModal({
     setSelectedIds((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  const toggleExtraChoice = (group: OptionGroup, choiceId: string) => {
+    setExtraSelections((prev) => {
+      const curr = prev[group.id] ?? [];
+      if (curr.includes(choiceId)) {
+        return { ...prev, [group.id]: curr.filter((id) => id !== choiceId) };
+      }
+      if (group.maxSelections === 1) {
+        return { ...prev, [group.id]: [choiceId] };
+      }
+      if (curr.length >= group.maxSelections) return prev;
+      return { ...prev, [group.id]: [...curr, choiceId] };
+    });
+  };
+
   const sepError = separatedPackagingAvailabilityError(product, availability);
   const sepFee = packagingSurchargePerUnit(
     channel,
@@ -139,6 +186,18 @@ export default function V4OptionModal({
     packagingPricing,
   );
   const activeSepFee = packaging === "separated" ? sepFee : 0;
+
+  const extraGroupSurcharge = useMemo(() => {
+    let sum = 0;
+    const ch = customerQrMode ? "customerQr" : channel;
+    for (const group of extraAssignedGroups) {
+      for (const cid of extraSelections[group.id] ?? []) {
+        const choice = group.choices.find((c) => c.id === cid);
+        if (choice) sum += getChoiceSurcharge(choice, ch);
+      }
+    }
+    return sum;
+  }, [channel, customerQrMode, extraAssignedGroups, extraSelections]);
 
   const priceCalc = useMemo(() => {
     try {
@@ -164,35 +223,56 @@ export default function V4OptionModal({
     toppings,
   ]);
 
-  const selectionError = useMemo(
-    () =>
-      validateSelection(
-        product,
-        selectedIds,
-        channel,
-        availability,
-        optionGroups,
-      ),
-    [availability, channel, optionGroups, product, selectedIds],
-  );
+  const selectionError = useMemo(() => {
+    const baseErr = validateSelection(
+      product,
+      selectedIds,
+      channel,
+      availability,
+      optionGroups,
+    );
+    if (baseErr) return baseErr;
+    for (const group of extraAssignedGroups) {
+      const count = (extraSelections[group.id] ?? []).length;
+      if (group.required && count < Math.max(1, group.minSelections)) {
+        return `กรุณาเลือก "${group.displayName}" อย่างน้อย ${Math.max(1, group.minSelections)} รายการ`;
+      }
+    }
+    return null;
+  }, [
+    availability,
+    channel,
+    extraAssignedGroups,
+    extraSelections,
+    optionGroups,
+    product,
+    selectedIds,
+  ]);
 
   const origUnit = priceCalc
-    ? priceCalc.originalBreakdown.unitPrice + activeSepFee
-    : product.price + activeSepFee;
+    ? priceCalc.originalBreakdown.unitPrice + activeSepFee + extraGroupSurcharge
+    : product.price + activeSepFee + extraGroupSurcharge;
   const finalUnit = priceCalc
-    ? priceCalc.breakdown.unitPrice + activeSepFee
-    : product.price + activeSepFee;
+    ? priceCalc.breakdown.unitPrice + activeSepFee + extraGroupSurcharge
+    : product.price + activeSepFee + extraGroupSurcharge;
   const lineTotal = finalUnit * quantity;
 
   const handleConfirm = () => {
     if (selectionError) return;
     if (packaging === "separated" && sepError) return;
+    const extraLabels = extraAssignedGroups.flatMap((group) =>
+      (extraSelections[group.id] ?? []).map(
+        (cid) => group.choices.find((c) => c.id === cid)?.name ?? cid,
+      ),
+    );
     const item: CartItem = {
-      id: initialItem?.id ?? `cup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      id:
+        initialItem?.id ??
+        `cup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       productId: product.id,
       productName: product.name,
       basePrice: priceCalc?.breakdown.basePrice ?? product.price,
-      selectedOptions: selectedIds.map(labelForId),
+      selectedOptions: [...selectedIds.map(labelForId), ...extraLabels],
       selectedOptionIds: selectedIds,
       quantity,
       unitPrice: finalUnit,
@@ -218,15 +298,26 @@ export default function V4OptionModal({
     >
       <div className="v4-modal">
         <div className="v4-modal-head">
-          <div style={{ display: "flex", alignItems: "center", gap: "0.7rem", minWidth: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "0.7rem",
+              minWidth: 0,
+            }}
+          >
             <V4Thumb product={product} uploadedUrl={uploadedUrl} />
             <div style={{ minWidth: 0 }}>
-              <h2 style={{ fontSize: "1.1rem", fontWeight: 900 }}>{product.name}</h2>
+              <h2 style={{ fontSize: "1.1rem", fontWeight: 900 }}>
+                {product.name}
+              </h2>
               <div className="v4-price-group">
                 {finalUnit < origUnit && (
                   <span className="v4-price-orig">{money(origUnit)}</span>
                 )}
-                <span className={`v4-price-final ${finalUnit < origUnit ? "discounted" : ""}`}>
+                <span
+                  className={`v4-price-final ${finalUnit < origUnit ? "discounted" : ""}`}
+                >
                   {money(finalUnit)} / ถ้วย
                 </span>
               </div>
@@ -251,11 +342,15 @@ export default function V4OptionModal({
           {product.optionMode === "granola" && (
             <section>
               <h3 style={{ fontSize: "0.95rem", marginBottom: "0.45rem" }}>
-                เลือกรสกราโนล่า <span className="v4-badge v4-badge-red">เลือก 1 รส</span>
+                เลือกรสกราโนล่า{" "}
+                <span className="v4-badge v4-badge-red">เลือก 1 รส</span>
               </h3>
               <div className="v4-choice-grid">
                 {granolaChoices.map((choice) => {
-                  const avail = isChoiceAvailable(choice.availabilityId, choice.id);
+                  const avail = isChoiceAvailable(
+                    choice.availabilityId,
+                    choice.id,
+                  );
                   const selected = selectedIds.includes(choice.id);
                   return (
                     <button
@@ -266,7 +361,9 @@ export default function V4OptionModal({
                       onClick={() => setSelectedIds([choice.id])}
                     >
                       <span>{choice.name}</span>
-                      {!avail && <span className="v4-badge v4-badge-red">หมด</span>}
+                      {!avail && (
+                        <span className="v4-badge v4-badge-red">หมด</span>
+                      )}
                     </button>
                   );
                 })}
@@ -289,11 +386,15 @@ export default function V4OptionModal({
                 <h3 style={{ fontSize: "0.95rem" }}>
                   เลือกท็อปปิ้ง{" "}
                   <span className="v4-badge v4-badge-purple">
-                    รวมในชุด {product.includedToppings} · เลือกแล้ว {selectedIds.length}/{maxOptions}
+                    รวมในชุด {product.includedToppings} · เลือกแล้ว{" "}
+                    {selectedIds.length}/{maxOptions}
                   </span>
                 </h3>
                 <span style={{ fontSize: "0.76rem", color: "#68627a" }}>
-                  {rules.allowDuplicateToppings ? "เลือกซ้ำได้" : "ช่องทางนี้ห้ามซ้ำ"} · พรีเมียม +{rules.premiumIncludedSurcharge}฿
+                  {rules.allowDuplicateToppings
+                    ? "เลือกซ้ำได้"
+                    : "ช่องทางนี้ห้ามซ้ำ"}{" "}
+                  · พรีเมียม +{rules.premiumIncludedSurcharge}฿
                 </span>
               </div>
               <div
@@ -304,8 +405,13 @@ export default function V4OptionModal({
                 }}
               >
                 {toppingChoices.map((choice) => {
-                  const avail = isChoiceAvailable(choice.availabilityId, choice.id);
-                  const count = selectedIds.filter((id) => id === choice.id).length;
+                  const avail = isChoiceAvailable(
+                    choice.availabilityId,
+                    choice.id,
+                  );
+                  const count = selectedIds.filter(
+                    (id) => id === choice.id,
+                  ).length;
                   const extraBase =
                     choice.classification === "premium"
                       ? rules.extraPremiumPrice
@@ -318,6 +424,7 @@ export default function V4OptionModal({
                   );
                   const extraBlocked =
                     selectedIds.length >= product.includedToppings &&
+                    choice.everUsed &&
                     !rules.allowedExtraToppingIds.includes(choice.id);
                   const canAdd =
                     avail &&
@@ -327,8 +434,17 @@ export default function V4OptionModal({
                   return (
                     <div className="v4-topping-row" key={choice.id}>
                       <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
-                          <strong style={{ fontSize: "0.9rem" }}>{choice.name}</strong>
+                        <div
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: "0.35rem",
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <strong style={{ fontSize: "0.9rem" }}>
+                            {choice.name}
+                          </strong>
                           {choice.classification === "premium" && (
                             <span className="v4-badge v4-badge-amber">
                               พรีเมียม +{rules.premiumIncludedSurcharge}฿
@@ -339,7 +455,9 @@ export default function V4OptionModal({
                               เพิ่มพิเศษลด {promo.discountAmount}฿
                             </span>
                           )}
-                          {!avail && <span className="v4-badge v4-badge-red">หมด</span>}
+                          {!avail && (
+                            <span className="v4-badge v4-badge-red">หมด</span>
+                          )}
                         </div>
                         {extraBlocked && avail && (
                           <small style={{ color: "#a8223d" }}>
@@ -375,6 +493,47 @@ export default function V4OptionModal({
             </section>
           )}
 
+          {extraAssignedGroups.map((group) => {
+            const activeChoices = group.choices
+              .filter((c) => c.active)
+              .sort((a, b) => a.displayOrder - b.displayOrder);
+            const selected = extraSelections[group.id] ?? [];
+            const ch = customerQrMode ? "customerQr" : channel;
+            return (
+              <section key={group.id}>
+                <h3 style={{ fontSize: "0.95rem", marginBottom: "0.45rem" }}>
+                  {group.displayName}{" "}
+                  <span className="v4-badge v4-badge-purple">
+                    {group.required ? "บังคับเลือก · " : ""}สูงสุด{" "}
+                    {group.maxSelections}
+                  </span>
+                </h3>
+                <div className="v4-choice-grid">
+                  {activeChoices.map((choice) => {
+                    const avail = isChoiceAvailable(
+                      choice.availabilityId,
+                      choice.id,
+                    );
+                    const fee = getChoiceSurcharge(choice, ch);
+                    const isSel = selected.includes(choice.id);
+                    return (
+                      <button
+                        key={choice.id}
+                        type="button"
+                        className={`v4-choice-btn ${isSel ? "selected" : ""}`}
+                        disabled={!avail}
+                        onClick={() => toggleExtraChoice(group, choice.id)}
+                      >
+                        <span>{choice.name}</span>
+                        <small>{!avail ? "หมด" : fee > 0 ? `+${fee}฿` : "ฟรี"}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+
           {productSupportsSeparatedPackaging(product) && (
             <section>
               <h3 style={{ fontSize: "0.95rem", marginBottom: "0.45rem" }}>
@@ -406,7 +565,13 @@ export default function V4OptionModal({
                 </button>
               </div>
               {sepFee > 0 && packaging === "separated" && (
-                <p style={{ fontSize: "0.76rem", color: "#a63400", marginTop: "0.3rem" }}>
+                <p
+                  style={{
+                    fontSize: "0.76rem",
+                    color: "#a63400",
+                    marginTop: "0.3rem",
+                  }}
+                >
                   ค่าแยกท็อปปิ้ง +{sepFee}฿/ถ้วย ไม่นำไปคำนวณส่วนลด % โปรโมชั่น
                 </p>
               )}
@@ -443,10 +608,14 @@ export default function V4OptionModal({
             type="button"
             className="v4-btn v4-btn-primary"
             style={{ flex: 1, minWidth: 190 }}
-            disabled={Boolean(selectionError) || (packaging === "separated" && Boolean(sepError))}
+            disabled={
+              Boolean(selectionError) ||
+              (packaging === "separated" && Boolean(sepError))
+            }
             onClick={handleConfirm}
           >
-            {initialItem ? "บันทึกการแก้ไข" : "เพิ่มลงตะกร้า"} · {money(lineTotal)}
+            {initialItem ? "บันทึกการแก้ไข" : "เพิ่มลงตะกร้า"} ·{" "}
+            {money(lineTotal)}
           </button>
         </div>
       </div>
