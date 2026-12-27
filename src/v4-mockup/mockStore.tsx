@@ -271,9 +271,43 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
         next.splice(idx + 1, 0, copy);
         return next;
       });
-      showToast("ทำซ้ำแก้วแล้ว (1-Tap Duplicate)");
+      showToast("ทำซ้ำแก้วแล้ว");
     },
     [showToast],
+  );
+
+  const toggleCartItemPackaging = useCallback(
+    (itemId: string) => {
+      setCart((prev) =>
+        prev.map((row) => {
+          if (row.id !== itemId) return row;
+          const nextPack =
+            row.toppingPackaging === "separated" ? "included" : "separated";
+          const product = products.find((p) => p.id === row.productId);
+          if (!product) return { ...row, toppingPackaging: nextPack };
+          return priceCartItem(
+            { ...row, toppingPackaging: nextPack },
+            product,
+            channel,
+            v4DefaultToppings,
+            toppingAvailability,
+            optionGroups,
+            channel,
+            promotions,
+            undefined,
+            packagingPricing,
+          );
+        }),
+      );
+    },
+    [
+      channel,
+      optionGroups,
+      packagingPricing,
+      products,
+      promotions,
+      toppingAvailability,
+    ],
   );
 
   const setCartItemQty = useCallback((itemId: string, qty: number) => {
@@ -360,6 +394,16 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
         ...prev,
         [orderId]: { ...current, [cupKey]: !current[cupKey] },
       };
+    });
+  }, []);
+
+  const checkAllOrderCups = useCallback((orderId: string, cupKeys: string[]) => {
+    setCheckedCups((prev) => {
+      const current = prev[orderId] ?? {};
+      const allChecked = cupKeys.every((k) => current[k]);
+      const next: Record<string, boolean> = {};
+      for (const k of cupKeys) next[k] = !allChecked;
+      return { ...prev, [orderId]: next };
     });
   }, []);
 
@@ -784,12 +828,14 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       addToCart,
       updateCartItem,
       duplicateCartItem,
+      toggleCartItemPackaging,
       setCartItemQty,
       removeCartItem,
       clearCart,
       submitPosOrder,
       checkedCups,
       toggleCupCheck,
+      checkAllOrderCups,
       setOrderStatus,
       toast,
       dismissToast,
@@ -830,6 +876,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       approveCustomerRequest,
       autoResetChannel,
       channel,
+      checkAllOrderCups,
       checkedCups,
       clearCart,
       customerName,
@@ -871,6 +918,7 @@ export function V4MockupProvider({ children }: { children: ReactNode }) {
       submitPosOrder,
       syncStatus,
       toast,
+      toggleCartItemPackaging,
       toggleCupCheck,
       toggleProductActive,
       toppingAvailability,

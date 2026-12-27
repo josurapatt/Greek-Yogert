@@ -22,12 +22,19 @@ function waitBadgeClass(mins: number): string {
   return "v4-badge-green";
 }
 
+function waitUrgencyClass(mins: number): string {
+  if (mins >= 12) return "urgency-red";
+  if (mins >= 6) return "urgency-amber";
+  return "urgency-green";
+}
+
 export default function V4QueueView() {
   const {
     orders,
     customerRequests,
     checkedCups,
     toggleCupCheck,
+    checkAllOrderCups,
     setOrderStatus,
     approveCustomerRequest,
     rejectCustomerRequest,
@@ -119,15 +126,17 @@ export default function V4QueueView() {
                   })),
                 );
                 const doneCount = allCups.filter((c) => cupMap[c.key]).length;
+                const progressPct = allCups.length
+                  ? Math.round((doneCount / allCups.length) * 100)
+                  : 0;
                 return (
                   <article
                     key={order.id}
-                    className="v4-kds-card"
-                    style={{ borderTop: `5px solid ${cMeta.border}` }}
+                    className={`v4-kds-card ${waitUrgencyClass(mins)}`}
                   >
                     <div className="v4-kds-head">
                       <div>
-                        <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
                           <span className="v4-kds-queue">{order.queueNumber}</span>
                           <span
                             className="v4-badge"
@@ -136,18 +145,38 @@ export default function V4QueueView() {
                             {cMeta.label}
                           </span>
                         </div>
-                        <p style={{ fontWeight: 750, fontSize: "0.95rem", marginTop: "0.2rem" }}>
+                        <p style={{ fontWeight: 750, fontSize: "0.9rem", marginTop: "0.15rem" }}>
                           {order.customerName}
                         </p>
                       </div>
-                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.25rem" }}>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "0.2rem" }}>
                         <span className={`v4-badge ${waitBadgeClass(mins)}`}>
                           <Clock size={13} /> รอ {mins} นาที
                         </span>
-                        <small style={{ color: "#68627a", fontWeight: 700 }}>
-                          {doneCount}/{allCups.length} แก้ว · {order.paymentMethod}
-                        </small>
+                        <button
+                          type="button"
+                          className="v4-btn v4-btn-ghost"
+                          style={{
+                            minHeight: 44,
+                            padding: "0 0.45rem",
+                            fontSize: "0.78rem",
+                            color: "#57468f",
+                          }}
+                          onClick={() =>
+                            checkAllOrderCups(
+                              order.id,
+                              allCups.map((c) => c.key),
+                            )
+                          }
+                        >
+                          {doneCount === allCups.length
+                            ? "ล้างติ๊ก"
+                            : `ติ๊กครบ (${doneCount}/${allCups.length})`}
+                        </button>
                       </div>
+                    </div>
+                    <div className="v4-kds-progress" aria-label={`ความคืบหน้า ${progressPct}%`}>
+                      <i style={{ width: `${progressPct}%` }} />
                     </div>
 
                     <div className="v4-kds-items">

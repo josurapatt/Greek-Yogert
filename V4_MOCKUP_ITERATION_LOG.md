@@ -39,3 +39,38 @@ Persistent autonomous iteration memory for `feat/v4-ui-redesign-mockup`. Read be
   4. Upgrade KDS Queue cards: replace channel top-border with **wait-time urgency left border** (green/amber/red matching the badge), add a compact **all-cups progress pill + 1-tap "เช็กทั้งหมด"**, and tighten card padding so all 4 active orders fit comfortably on `1024×768`.
   5. Upgrade mobile `390×844`: single-row horizontal-scroll category pills and catalogue tabs, and hide/slim the floating cart bar when `cart.length === 0`.
   6. Refine Catalogue Options tab (inline save button + quick jump pills + override count pill) and wire Reports `วันนี้` vs `ทั้งหมด` real filter + GP% quick preset buttons (`25% | 30% | 32%`).
+
+---
+
+## Iteration 2 — Counter Ergonomics, Quick-Add Flow, KDS Urgency & Layout Density (2026-12-27)
+- **What was built / changed:**
+  - **CSS Specificity & Framing:** Fixed `.v4-root .v4-pos-search input[type="text"]` `padding-left: 2.35rem` (search icon completely clear of `"ค้นหาเมนู…"` on all viewports); switched `.v4-menu-card-media` to `aspect-ratio: 4 / 3` with `object-fit: contain` inside a crisp white/lavender frame so `400×400` yogurt bowl photos show cleanly without top/bottom cropping.
+  - **1-Tap Quick Add & Inline Packaging Toggle:** Ready-to-serve items (`optionMode === "none"`) now add to the cart in **1 tap** (zero unnecessary modal). Added an inline 1-tap **`ราดเลย` ↔ `แยกท็อปปิ้ง`** chip (`toggleCartItemPackaging`) directly inside each cart row with instant price recalculation.
+  - **POS Cart Guardrails & Density:** Replaced narrow clipped `"ลดท้ายบิล"` input with an expandable **`+ ลดบิล`** toggle button; added explicit inline **0฿ platform channel guardrail** (`cartItemIsZeroPlatform`) blocking checkout if a storefront-only item exists on `LINE MAN` or `Grab`; tightened cart header/item/footer spacing; hid mobile floating cart bar when `cart.length === 0`.
+  - **KDS Urgency & Progress:** Replaced channel top border with **wait-time urgency left border** (`urgency-green` / `urgency-amber` / `urgency-red` synced to wait-time badge), added slim completion progress bar + 1-tap **`ติ๊กครบ (X/Y)`** / `ล้างติ๊ก` action (`checkAllOrderCups`).
+  - **Toast & Single-Row Bars:** Moved `.v4-toast` to `top: 70px` (never obscures bottom menu cards or cart checkout button); set `.v4-pill-group` and `.v4-tabs` to single-row horizontal scroll on narrow screens.
+  - **Catalogue Options & Reports:** Added quick jump anchor pills (`ท็อปปิ้ง (14)`, `รสกราโนล่า (12)`), choice-override summary badge, and inline `บันทึกราคาแยกท็อปปิ้ง` button on Tab 3; wired Reports `วันนี้` vs `ทั้งหมด` real `businessDate()` filter and added 1-tap **`ตั้งคู่ 25% | 30% | 32%`** GP presets.
+  - Re-ran Playwright audit across all 34 scans (`1024×768`, `1180×820`, `390×844`, `1440×900`): **`0` errors, `0` overflow, `0` `<44px` targets, `0` clipped cards**, clean exit code `0`.
+- **Self-Audit Findings (Real Counter & iPad Perspective):**
+  - **Tap-count / workflow bottlenecks found:**
+    - On the POS menu grid, cashiers cannot visually distinguish **1-tap Quick Add** cards (`optionMode === "none"`) from cards that open the **option modal** (`granola` / `toppings`) before tapping.
+    - Simple multi-cup KDS items (like `Strawberry Yogurt (แก้ว 1/2)` and `(แก้ว 2/2)` with no toppings) stack their `ราดเลย` badge onto a second line, still pushing `Q014` and `Q011` slightly below the fold on `1024×768`.
+  - **Visual hierarchy / readability / clipping issues found (iPad landscape & mobile):**
+    - `pos-1024x768.png`: The 4th category pill `"โยเกิร์ตขวด"` clips slightly to `"โยเกิร์ตขว"` because `.v4-pos-search` expands to `flex: 1 1 170px` on the same row.
+    - `pos-390x844.png`: `"โยเกิร์ตขวด"` clips mid-word to `"โยเกิ"` on the horizontal scroll strip without giving all 4 pills breathing room.
+    - `catalogue-390x844.png`: Tab `"ตัวเลือก / ท็อปปิ้ง (2)"` clips mid-word to `"ตัวเลือก / ท็อปปิ้"` at `390×844`.
+    - `pos-cart-cash-1024x768.png`: The 2nd cup's action row sits right at the scroll edge under the cash box footer on `1024×768`.
+    - `reports-1024x768.png`: GP% preset pills sit on a separate indented line below the GP inputs, loosening the payout header slightly.
+  - **Error-prevention or V3 rule edge cases found:**
+    - Need to audit `history`, `settings`, and `dev` screens visually at `1024×768` and `390×844` too (previously only numeric-checked) to verify zero subtle text collisions across 100% of routes.
+- **Rejected / Already-Tried Ideas (Do Not Repeat):**
+  - Fixed `100%` search input flexing beside unshrunk category pills on `1024×768` — clips the 4th pill.
+  - Channel-colored card borders on KDS — conflicts with wait-time urgency red/amber badges.
+  - Permanent narrow `90px` discount input inside cart footer — truncates Thai placeholder text.
+  - Floating bottom-center toast — covers bottom menu cards on `1024×768` and fights mobile cart bar.
+- **Next Cycle Improvement Plan (Iteration 3 — Final Polish):**
+  1. Ensure **all 4 POS category pills** fit visibly without clipping on both `1024×768` (fixed compact search width `156px`) AND `390×844` (compact single-row labels on mobile).
+  2. Make **all 3 Catalogue tabs** fit cleanly side-by-side without clipping on `390×844` (concise responsive labels).
+  3. Differentiate **1-tap Quick Add** cards (solid lavender `+` pill) vs **Option Picker** cards (soft lavender `ตัวเลือก` sliders badge) on the POS menu grid for instant visual affordance.
+  4. Inline-align KDS packaging badge (`แยกท็อปปิ้ง` / `ราดเลย`) on the **right side** of topping-free cup rows to fit more active orders above the fold on `1024×768`.
+  5. Polish POS cart item height (tighter spacing so 2 full cups + Cash Change Calculator fit cleanly on `1024×768`), tighten Reports GP header row, add `pointer-events: none` on `.v4-toast` wrapper, and visually verify `history`, `settings`, and `dev` screenshots!

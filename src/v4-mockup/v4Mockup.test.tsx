@@ -93,9 +93,8 @@ describe("V4 UI Redesign Mockup", () => {
   it("supports split-pane POS add, 1-tap duplicate cup, and quick cash change calculator", () => {
     renderAt("/v4-mockup");
 
-    // Add Oreo Greek (no required options)
+    // 1-Tap Quick Add Oreo Greek (no modal required for optionMode === "none")
     fireEvent.click(screen.getByRole("button", { name: /Oreo Greek/i }));
-    fireEvent.click(screen.getByRole("button", { name: /เพิ่มลงตะกร้า/i }));
 
     // 1-tap duplicate cup
     fireEvent.click(

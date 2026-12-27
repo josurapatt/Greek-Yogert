@@ -354,17 +354,33 @@ export default function V4CatalogueView() {
       )}
 
       {tab === "options" && (
-        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-          <section className="v4-card" style={{ display: "flex", flexDirection: "column", gap: "0.7rem" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+          <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
+            {optionGroups.map((g) => (
+              <a
+                key={g.id}
+                href={`#v4-group-${g.id}`}
+                className="v4-pill-btn"
+                style={{ display: "inline-flex", alignItems: "center" }}
+              >
+                {g.displayName} ({g.choices.length})
+              </a>
+            ))}
+            <span className="v4-badge v4-badge-promo" style={{ marginLeft: "auto" }}>
+              ตัวเลือกมีโปรเฉพาะ: {Object.keys(promotions.choicePromotions).length} รายการ
+            </span>
+          </div>
+
+          <section className="v4-card" style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
             <div>
-              <h2 style={{ fontSize: "1.05rem", fontWeight: 900 }}>
+              <h2 style={{ fontSize: "1.02rem", fontWeight: 900 }}>
                 ราคา &quot;แยกท็อปปิ้ง&quot; ต่อช่องทาง (ไม่ถูกหัก %)
               </h2>
               <small style={{ color: "#68627a" }}>
                 Public Projection จะส่งออกเฉพาะค่า หน้าร้าน/QR เท่านั้น
               </small>
             </div>
-            <div className="v4-form-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: "0.6rem", alignItems: "end" }}>
               <label className="v4-field">
                 <span>หน้าร้าน / QR / OpenChat (฿)</span>
                 <input
@@ -407,17 +423,20 @@ export default function V4CatalogueView() {
                   }
                 />
               </label>
-            </div>
-            {packError && <div className="v4-notice error">{packError}</div>}
-            <div>
-              <button type="button" className="v4-btn v4-btn-primary" onClick={handleSavePack}>
+              <button
+                type="button"
+                className="v4-btn v4-btn-primary"
+                style={{ width: "100%" }}
+                onClick={handleSavePack}
+              >
                 บันทึกราคาแยกท็อปปิ้ง
               </button>
             </div>
+            {packError && <div className="v4-notice error">{packError}</div>}
           </section>
 
           {optionGroups.map((group) => (
-            <section className="v4-card" key={group.id}>
+            <section className="v4-card" key={group.id} id={`v4-group-${group.id}`}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.45rem", marginBottom: "0.75rem" }}>
                 <div>
                   <h2 style={{ fontSize: "1.05rem", fontWeight: 900 }}>

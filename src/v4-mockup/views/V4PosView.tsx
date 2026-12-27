@@ -16,7 +16,7 @@ import {
   packagingSurchargePerUnit,
   paymentMethodsForChannel,
 } from "../../lib";
-import type { CartItem, Product } from "../../types";
+import type { CartItem, OrderChannel, Product, PromotionsSettings } from "../../types";
 import { resolveProductPromotion } from "../../utils/discountPricing";
 import { V4_CHANNEL_META, useV4Mockup } from "../mockContext";
 import {
@@ -26,6 +26,18 @@ import {
 } from "../mockData";
 import V4OptionModal from "./V4OptionModal";
 import V4Thumb from "./V4Thumb";
+
+function cartItemIsZeroPlatform(
+  products: Product[],
+  productId: string,
+  channel: OrderChannel,
+  promotions: PromotionsSettings,
+): boolean {
+  if (channel !== "Lineman" && channel !== "Grab") return false;
+  const prod = products.find((p) => p.id === productId);
+  if (!prod) return false;
+  return resolveProductPromotion(prod, channel, promotions).originalPrice === 0;
+}
 
 export default function V4PosView() {
   const {
@@ -50,6 +62,7 @@ export default function V4PosView() {
     addToCart,
     updateCartItem,
     duplicateCartItem,
+    toggleCartItemPackaging,
     setCartItemQty,
     removeCartItem,
     clearCart,
@@ -62,6 +75,7 @@ export default function V4PosView() {
   const [editingItem, setEditingItem] = useState<CartItem | null>(null);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [cashReceived, setCashReceived] = useState<number | null>(null);
+  const [showDiscountInput, setShowDiscountInput] = useState(false);
 
   const meta = V4_CHANNEL_META[channel];
   const allowedPayments = paymentMethodsForChannel(channel);
@@ -89,6 +103,30 @@ export default function V4PosView() {
 
   const handleProductTap = (product: Product) => {
     if (!product.active) return;
+    // 1-Tap Quick Add for simple ready-to-serve items (optionMode === "none")
+    if (product.optionMode === "none") {
+      const promo = resolveProductPromotion(product, channel, promotions);
+      if (promo.originalPrice === 0 && (channel === "Lineman" || channel === "Grab")) {
+        return;
+      }
+      addToCart({
+        id: `cup-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        productId: product.id,
+        productName: product.name,
+        basePrice: promo.finalPrice,
+        selectedOptions: [],
+        selectedOptionIds: [],
+        quantity: 1,
+        unitPrice: promo.finalPrice,
+        selectedChannel: channel,
+        toppingPackaging: "included",
+        toppingPackagingLabel: "ใส่ท็อปปิ้งเลย",
+        packagingSurchargePerUnit: 0,
+        packagingSurchargeTotal: 0,
+        lineTotal: promo.finalPrice,
+      });
+      return;
+    }
     setEditingItem(null);
     setEditingProduct(product);
   };
@@ -100,10 +138,16 @@ export default function V4PosView() {
     setEditingProduct(product);
   };
 
+  const hasZeroPricePlatformItem = cart.some((item) =>
+    cartItemIsZeroPlatform(products, item.productId, channel, promotions),
+  );
+
   const handleSubmit = () => {
+    if (hasZeroPricePlatformItem) return;
     const created = submitPosOrder();
     if (created) {
       setCashReceived(null);
+      setShowDiscountInput(false);
       setMobileCartOpen(false);
     }
   };
@@ -342,113 +386,135 @@ export default function V4PosView() {
               <small>แตะเมนูทางซ้ายเพื่อเพิ่มออเดอร์ได้ทันที</small>
             </div>
           ) : (
-            cart.map((item) => (
-              <div
-                key={item.id}
-                className={`v4-cart-item ${item.validationError ? "invalid" : ""}`}
-              >
-                <div className="v4-cart-item-top">
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className="v4-cart-item-name">{item.productName}</div>
-                    {item.selectedOptions.length > 0 && (
-                      <div className="v4-cart-item-opts">
-                        {item.selectedOptions.join(", ")}
+            cart.map((item) => {
+              const isZeroPlatform = cartItemIsZeroPlatform(
+                products,
+                item.productId,
+                channel,
+                promotions,
+              );
+              const prod = products.find((p) => p.id === item.productId);
+              return (
+                <div
+                  key={item.id}
+                  className={`v4-cart-item ${item.validationError || isZeroPlatform ? "invalid" : ""}`}
+                >
+                  <div className="v4-cart-item-top">
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="v4-cart-item-name">{item.productName}</div>
+                      {item.selectedOptions.length > 0 && (
+                        <div className="v4-cart-item-opts">
+                          {item.selectedOptions.join(", ")}
+                        </div>
+                      )}
+                      <div style={{ display: "flex", gap: "0.3rem", flexWrap: "wrap", alignItems: "center", marginTop: "0.2rem" }}>
+                        {prod?.supportsSeparatedToppingPackaging !== false ? (
+                          <button
+                            type="button"
+                            className={`v4-pack-toggle-chip ${
+                              item.toppingPackaging === "separated" ? "sep" : "inc"
+                            }`}
+                            onClick={() => toggleCartItemPackaging(item.id)}
+                            aria-label={`สลับรูปแบบท็อปปิ้ง ${item.productName}`}
+                            title="แตะเพื่อสลับ ราดเลย / แยกท็อปปิ้ง"
+                          >
+                            {item.toppingPackaging === "separated"
+                              ? `📦 แยก${
+                                  (item.packagingSurchargePerUnit ?? 0) > 0
+                                    ? ` +${item.packagingSurchargePerUnit}฿`
+                                    : ""
+                                }`
+                              : "🥣 ราดเลย"}
+                          </button>
+                        ) : (
+                          <span className="v4-pack-badge inc">พร้อมเสิร์ฟ</span>
+                        )}
+                        {(item.discountAmount ?? 0) > 0 && (
+                          <span className="v4-badge v4-badge-promo">
+                            ลด {item.discountAmount}฿/แก้ว
+                          </span>
+                        )}
                       </div>
-                    )}
-                    <div style={{ display: "flex", gap: "0.3rem", flexWrap: "wrap", marginTop: "0.25rem" }}>
-                      <span
-                        className={`v4-pack-badge ${
-                          item.toppingPackaging === "separated" ? "sep" : "inc"
-                        }`}
-                      >
-                        {item.toppingPackaging === "separated"
-                          ? `แยกท็อปปิ้ง${
-                              (item.packagingSurchargePerUnit ?? 0) > 0
-                                ? ` +${item.packagingSurchargePerUnit}฿`
-                                : ""
-                            }`
-                          : "ราดเลย"}
-                      </span>
-                      {(item.discountAmount ?? 0) > 0 && (
-                        <span className="v4-badge v4-badge-promo">
-                          ลด {item.discountAmount}฿/แก้ว
-                        </span>
+                      {isZeroPlatform && (
+                        <small style={{ color: "#a8223d", fontWeight: 800, display: "block", marginTop: "0.2rem" }}>
+                          ยังไม่ตั้งราคาขายบน {meta.label} (0฿) กรุณาลบหรือเปลี่ยนช่องทาง
+                        </small>
+                      )}
+                      {item.validationError && (
+                        <small style={{ color: "#a8223d", fontWeight: 700, display: "block", marginTop: "0.2rem" }}>
+                          {item.validationError}
+                        </small>
                       )}
                     </div>
-                    {item.validationError && (
-                      <small style={{ color: "#a8223d", fontWeight: 700, display: "block", marginTop: "0.25rem" }}>
-                        {item.validationError}
-                      </small>
-                    )}
+                    <div style={{ textAlign: "right", flexShrink: 0 }}>
+                      {(item.discountAmount ?? 0) > 0 && (
+                        <div className="v4-price-orig">
+                          {money((item.originalUnitPrice ?? item.unitPrice) * item.quantity)}
+                        </div>
+                      )}
+                      <strong className="v4-price-final">
+                        {money(item.unitPrice * item.quantity)}
+                      </strong>
+                    </div>
                   </div>
-                  <div style={{ textAlign: "right", flexShrink: 0 }}>
-                    {(item.discountAmount ?? 0) > 0 && (
-                      <div className="v4-price-orig">
-                        {money((item.originalUnitPrice ?? item.unitPrice) * item.quantity)}
-                      </div>
-                    )}
-                    <strong className="v4-price-final">
-                      {money(item.unitPrice * item.quantity)}
-                    </strong>
-                  </div>
-                </div>
-                <div className="v4-cart-item-actions">
-                  <div className="v4-qty-group">
-                    <button
-                      type="button"
-                      className="v4-qty-btn"
-                      aria-label={`ลดจำนวน ${item.productName}`}
-                      onClick={() => setCartItemQty(item.id, item.quantity - 1)}
-                    >
-                      <Minus size={15} />
-                    </button>
-                    <span className="v4-qty-val">{item.quantity}</span>
-                    <button
-                      type="button"
-                      className="v4-qty-btn"
-                      aria-label={`เพิ่มจำนวน ${item.productName}`}
-                      onClick={() => setCartItemQty(item.id, item.quantity + 1)}
-                    >
-                      <Plus size={15} />
-                    </button>
-                  </div>
-                  <div style={{ display: "flex", gap: "0.25rem" }}>
-                    <button
-                      type="button"
-                      className="v4-btn v4-btn-secondary v4-btn-icon"
-                      title="ทำซ้ำแก้วนี้"
-                      aria-label={`ทำซ้ำแก้ว ${item.productName}`}
-                      onClick={() => duplicateCartItem(item.id)}
-                    >
-                      <Copy size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      className="v4-btn v4-btn-secondary v4-btn-icon"
-                      title="แก้ไขตัวเลือก"
-                      aria-label={`แก้ไข ${item.productName}`}
-                      onClick={() => handleEditCartItem(item)}
-                    >
-                      <Edit3 size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      className="v4-btn v4-btn-danger v4-btn-icon"
-                      title="ลบรายการ"
-                      aria-label={`ลบ ${item.productName}`}
-                      onClick={() => removeCartItem(item.id)}
-                    >
-                      <Trash2 size={16} />
-                    </button>
+                  <div className="v4-cart-item-actions">
+                    <div className="v4-qty-group">
+                      <button
+                        type="button"
+                        className="v4-qty-btn"
+                        aria-label={`ลดจำนวน ${item.productName}`}
+                        onClick={() => setCartItemQty(item.id, item.quantity - 1)}
+                      >
+                        <Minus size={15} />
+                      </button>
+                      <span className="v4-qty-val">{item.quantity}</span>
+                      <button
+                        type="button"
+                        className="v4-qty-btn"
+                        aria-label={`เพิ่มจำนวน ${item.productName}`}
+                        onClick={() => setCartItemQty(item.id, item.quantity + 1)}
+                      >
+                        <Plus size={15} />
+                      </button>
+                    </div>
+                    <div style={{ display: "flex", gap: "0.25rem" }}>
+                      <button
+                        type="button"
+                        className="v4-btn v4-btn-secondary v4-btn-icon"
+                        title="ทำซ้ำแก้วนี้"
+                        aria-label={`ทำซ้ำแก้ว ${item.productName}`}
+                        onClick={() => duplicateCartItem(item.id)}
+                      >
+                        <Copy size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        className="v4-btn v4-btn-secondary v4-btn-icon"
+                        title="แก้ไขตัวเลือก"
+                        aria-label={`แก้ไข ${item.productName}`}
+                        onClick={() => handleEditCartItem(item)}
+                      >
+                        <Edit3 size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        className="v4-btn v4-btn-danger v4-btn-icon"
+                        title="ลบรายการ"
+                        aria-label={`ลบ ${item.productName}`}
+                        onClick={() => removeCartItem(item.id)}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 
         <div className="v4-cart-footer">
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 90px", gap: "0.4rem" }}>
+          <div style={{ display: "flex", gap: "0.35rem", alignItems: "center" }}>
             <input
               type="text"
               placeholder={
@@ -461,18 +527,30 @@ export default function V4PosView() {
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
               aria-label="ชื่อลูกค้าหรือเลขออเดอร์"
+              style={{ flex: 1 }}
             />
+            <button
+              type="button"
+              className={`v4-btn ${showDiscountInput || manualDiscount > 0 ? "v4-btn-primary" : "v4-btn-secondary"}`}
+              style={{ padding: "0 0.65rem", fontSize: "0.8rem" }}
+              onClick={() => setShowDiscountInput((v) => !v)}
+              aria-expanded={showDiscountInput}
+            >
+              {manualDiscount > 0 ? `ลด ${manualDiscount}฿` : "+ ลดบิล"}
+            </button>
+          </div>
+          {(showDiscountInput || manualDiscount > 0) && (
             <input
               type="number"
               min={0}
-              placeholder="ลดท้ายบิล"
+              placeholder="กรอกส่วนลดท้ายบิล (บาท)"
               value={manualDiscount || ""}
               onChange={(e) =>
                 setManualDiscount(Math.max(0, Number(e.target.value) || 0))
               }
               aria-label="ส่วนลดท้ายบิล"
             />
-          </div>
+          )}
 
           <div className="v4-pay-row" role="radiogroup" aria-label="วิธีชำระเงิน">
             {allowedPayments.map((method) => (
@@ -547,26 +625,34 @@ export default function V4PosView() {
           <button
             type="button"
             className="v4-btn v4-btn-primary v4-btn-block"
-            style={{ minHeight: 50, fontSize: "0.98rem" }}
-            disabled={!cart.length || cart.some((i) => i.validationError)}
+            style={{ minHeight: 48, fontSize: "0.96rem" }}
+            disabled={
+              !cart.length ||
+              hasZeroPricePlatformItem ||
+              cart.some((i) => i.validationError)
+            }
             onClick={handleSubmit}
           >
-            ยืนยัน &amp; ส่งคิว ({totalCups} แก้ว)
+            {hasZeroPricePlatformItem
+              ? `มีรายการราคา 0฿ บน ${meta.label}`
+              : `ยืนยัน & ส่งคิว (${totalCups} แก้ว)`}
           </button>
         </div>
       </aside>
 
-      {/* Mobile Sticky Cart Trigger */}
-      <button
-        type="button"
-        className="v4-mobile-cart-bar"
-        onClick={() => setMobileCartOpen(true)}
-      >
-        <span>
-          {meta.label} · {totalCups} แก้ว
-        </span>
-        <strong>{money(totals.total)} · ดูตะกร้า</strong>
-      </button>
+      {/* Mobile Sticky Cart Trigger (hidden when cart empty) */}
+      {totalCups > 0 && (
+        <button
+          type="button"
+          className="v4-mobile-cart-bar"
+          onClick={() => setMobileCartOpen(true)}
+        >
+          <span>
+            {meta.label} · {totalCups} แก้ว
+          </span>
+          <strong>{money(totals.total)} · ดูตะกร้า</strong>
+        </button>
+      )}
 
       {/* Mobile Backdrop */}
       {mobileCartOpen && (

@@ -99,6 +99,7 @@ export interface V4MockupContextValue {
   addToCart: (item: CartItem) => void;
   updateCartItem: (item: CartItem) => void;
   duplicateCartItem: (itemId: string) => void;
+  toggleCartItemPackaging: (itemId: string) => void;
   setCartItemQty: (itemId: string, qty: number) => void;
   removeCartItem: (itemId: string) => void;
   clearCart: () => void;
@@ -107,6 +108,7 @@ export interface V4MockupContextValue {
   // KDS queue & Undo toast
   checkedCups: Record<string, Record<string, boolean>>;
   toggleCupCheck: (orderId: string, cupKey: string) => void;
+  checkAllOrderCups: (orderId: string, cupKeys: string[]) => void;
   setOrderStatus: (orderId: string, status: ShopOrder["status"]) => void;
   toast: UndoToastState | null;
   dismissToast: () => void;
