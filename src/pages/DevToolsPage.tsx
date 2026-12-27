@@ -33,8 +33,15 @@ import { useAuth, useData } from "../store";
 type DevTab = "images" | "backup" | "health";
 
 export default function DevToolsPage() {
-  const { products, optionGroups, catalogueError, orders, importBackup } =
-    useData();
+  const {
+    products,
+    optionGroups,
+    promotions,
+    packagingPricing,
+    catalogueError,
+    orders,
+    importBackup,
+  } = useData();
   const { user } = useAuth();
   const showLegacyFields = useShowLegacyFields();
   const input = useRef<HTMLInputElement>(null);
@@ -112,6 +119,8 @@ export default function DevToolsPage() {
           createdAt,
           products,
           optionGroups: backupOptionGroups,
+          promotions,
+          packagingPricing,
           orders: backupOrders.rows,
         },
         null,

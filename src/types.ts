@@ -4,8 +4,98 @@ export type ChoiceSurchargeChannel = OrderChannel | "customerQr";
 export type PaymentMethod = "สด" | "โอน" | "โครงการ" | "Platform";
 export type StaffPaymentMethod = Exclude<PaymentMethod, "Platform">;
 export type ToppingPackaging = "included" | "separated";
+export type ProductDisabledSource = "menu" | "availability";
+
+export interface SeparatedPackagingPricing {
+  walkInQr: number;
+  lineman: number;
+  grab: number;
+  updatedAt?: string;
+}
+
+export interface PublicSeparatedPackagingPricing {
+  schemaVersion: 1;
+  walkInQr: number;
+}
 export type OptionMode = "none" | "granola" | "toppings";
 export type ChannelGroup = "storefront" | "platform";
+
+export type PromotionChannel = "walkInQr" | "lineman" | "grab";
+export type DiscountType = "fixed_baht" | "percent";
+export type PromotionScheduleMode = "manual" | "date_range";
+export type AppliedPromotionSource = "store_default" | "item_override" | "none";
+
+export interface ChannelDiscountConfig {
+  enabled: boolean;
+  type: DiscountType;
+  value: number;
+}
+
+export interface PromotionSchedule {
+  mode: PromotionScheduleMode;
+  startDate?: string;
+  endDate?: string;
+}
+
+export interface PromotionChannelMap {
+  walkInQr?: ChannelDiscountConfig;
+  lineman?: ChannelDiscountConfig;
+  grab?: ChannelDiscountConfig;
+}
+
+export interface StorePromotionConfig {
+  enabled: boolean;
+  applyToToppings: boolean;
+  schedule: PromotionSchedule;
+  channels: PromotionChannelMap;
+}
+
+export interface ProductPromotionConfig {
+  inheritStoreDiscount: boolean;
+  overrideMode?: "none" | "custom";
+  schedule?: PromotionSchedule;
+  channels?: PromotionChannelMap;
+}
+
+export interface ChoicePromotionConfig {
+  inheritStoreDiscount: boolean;
+  overrideMode?: "none" | "custom";
+  schedule?: PromotionSchedule;
+  channels?: PromotionChannelMap;
+}
+
+export interface PromotionsSettings {
+  storePromotion: StorePromotionConfig;
+  choicePromotions: Record<string, ChoicePromotionConfig>;
+  updatedAt?: string;
+}
+
+export interface PublicWalkInPromoRule {
+  enabled: boolean;
+  type: DiscountType;
+  value: number;
+  scheduleMode: PromotionScheduleMode;
+  startDate?: string;
+  endDate?: string;
+}
+
+export type PublicPromoOverrideEntry =
+  | { mode: "none" }
+  | { mode: "custom"; rule: PublicWalkInPromoRule };
+
+export interface PublicPromotionsProjection {
+  schemaVersion: 1;
+  storePromotion: (PublicWalkInPromoRule & { applyToToppings: boolean }) | null;
+  productOverrides: Record<string, PublicPromoOverrideEntry>;
+  choiceOverrides: Record<string, PublicPromoOverrideEntry>;
+}
+
+export interface AppliedPromotionSnapshot {
+  source: AppliedPromotionSource;
+  type: DiscountType | null;
+  value: number;
+  channel: PromotionChannel;
+}
 
 export interface Topping {
   id: string;
@@ -85,6 +175,8 @@ export interface Product {
   channelRules?: Partial<Record<ChannelGroup, ChannelToppingRules>>;
   supportsSeparatedToppingPackaging?: boolean;
   optionGroupAssignments?: ProductOptionGroupAssignment[];
+  promotion?: ProductPromotionConfig;
+  disabledSource?: ProductDisabledSource | null;
 }
 
 /** The only product fields that may be written to the Customer QR public menu. */
@@ -133,6 +225,13 @@ export interface CartItem {
   toppingPackagingLabel?: string;
   packagingSurchargePerUnit?: number;
   packagingSurchargeTotal?: number;
+  originalUnitPrice?: number;
+  discountAmount?: number;
+  finalUnitPrice?: number;
+  appliedPromotion?: AppliedPromotionSnapshot;
+  baseOriginalPrice?: number;
+  baseDiscountAmount?: number;
+  toppingDiscountAmount?: number;
 }
 
 export interface ShopOrder {
@@ -147,6 +246,8 @@ export interface ShopOrder {
   subtotal: number;
   discount: number;
   total: number;
+  originalSubtotal?: number;
+  promoDiscountTotal?: number;
   createdAt: string;
   updatedAt: string;
   completedAt?: string;

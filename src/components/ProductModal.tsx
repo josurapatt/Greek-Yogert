@@ -9,7 +9,7 @@ import {
 import { toppings } from "../data";
 import { effectiveProductOptionGroups } from "../optionCatalogue";
 import {
-  calculatePriceBreakdown,
+  calculateDiscountedPriceBreakdown,
   channelLabels,
   getChoiceSurcharge,
   getChannelGroup,
@@ -25,12 +25,15 @@ import {
   toppingPackagingLabels,
   validateSelection,
 } from "../lib";
+import { formatPromotionBadge } from "../utils/discountPricing";
 import type {
   CartItem,
   ChoiceSurchargeChannel,
   OptionGroup,
   OrderChannel,
   Product,
+  PromotionsSettings,
+  SeparatedPackagingPricing,
   ToppingAvailability,
   ToppingPackaging,
 } from "../types";
@@ -41,6 +44,8 @@ interface Props {
   initial?: CartItem;
   availability?: ToppingAvailability;
   optionGroups?: OptionGroup[];
+  promotions?: PromotionsSettings;
+  packagingPricing?: SeparatedPackagingPricing;
   customerLimits?: boolean;
   surchargeChannel?: ChoiceSurchargeChannel;
   onClose(): void;
@@ -53,6 +58,8 @@ export default function ProductModal({
   initial,
   availability = {},
   optionGroups,
+  promotions,
+  packagingPricing,
   customerLimits = false,
   surchargeChannel,
   onClose,
@@ -99,15 +106,22 @@ export default function ProductModal({
   const isPlatform = getChannelGroup(channel) === "platform";
   const priceState = useMemo(() => {
     try {
+      const result = calculateDiscountedPriceBreakdown(
+        product,
+        selected,
+        toppings,
+        channel,
+        optionGroups,
+        choiceChannel,
+        promotions,
+      );
       return {
-        breakdown: calculatePriceBreakdown(
-          product,
-          selected,
-          toppings,
-          channel,
-          optionGroups,
-          choiceChannel,
-        ),
+        breakdown: result.breakdown,
+        originalBreakdown: result.originalBreakdown,
+        baseDiscountAmount: result.baseDiscountAmount,
+        toppingDiscountAmount: result.toppingDiscountAmount,
+        discountAmount: result.discountAmount,
+        appliedPromotion: result.appliedPromotion,
         error: "",
       };
     } catch (cause) {
@@ -116,20 +130,38 @@ export default function ProductModal({
         cause,
       });
       const fallbackBasePrice = getProductPrice(product, channel);
+      const fallback = {
+        basePrice: fallbackBasePrice,
+        premiumIncludedSurcharge: 0,
+        extraToppingCharges: 0,
+        unitPrice: fallbackBasePrice,
+      };
       return {
-        breakdown: {
-          basePrice: fallbackBasePrice,
-          premiumIncludedSurcharge: 0,
-          extraToppingCharges: 0,
-          unitPrice: fallbackBasePrice,
-        },
+        breakdown: fallback,
+        originalBreakdown: fallback,
+        baseDiscountAmount: 0,
+        toppingDiscountAmount: 0,
+        discountAmount: 0,
+        appliedPromotion: undefined,
         error: "ข้อมูลราคากำลังอัปเดต กรุณารอสักครู่แล้วลองเปิดสินค้าอีกครั้ง",
       };
     }
-  }, [product, selected, channel, optionGroups, choiceChannel]);
+  }, [product, selected, channel, optionGroups, choiceChannel, promotions]);
   const breakdown = priceState.breakdown;
-  const packagingSurcharge = packagingSurchargePerUnit(channel, packaging);
+  const originalBreakdown = priceState.originalBreakdown;
+  const packagingSurcharge = packagingSurchargePerUnit(
+    channel,
+    packaging,
+    packagingPricing,
+  );
+  const separatedOptionSurcharge = packagingSurchargePerUnit(
+    channel,
+    "separated",
+    packagingPricing,
+  );
+  const originalUnitPrice = originalBreakdown.unitPrice + packagingSurcharge;
   const unitPrice = breakdown.unitPrice + packagingSurcharge;
+  const promoBadge = formatPromotionBadge(priceState.appliedPromotion);
   const globalSeparatedAvailable =
     availability[separatedPackagingAvailabilityId] !== false;
   const productSupportsSeparated = productSupportsSeparatedPackaging(product);
@@ -222,6 +254,15 @@ export default function ProductModal({
       toppingPackagingLabel: toppingPackagingLabels[packaging],
       packagingSurchargePerUnit: packagingSurcharge,
       packagingSurchargeTotal: packagingSurcharge * quantity,
+      originalUnitPrice,
+      discountAmount: originalUnitPrice - unitPrice,
+      finalUnitPrice: unitPrice,
+      ...(priceState.appliedPromotion
+        ? { appliedPromotion: priceState.appliedPromotion }
+        : {}),
+      baseOriginalPrice: originalBreakdown.basePrice,
+      baseDiscountAmount: priceState.baseDiscountAmount,
+      toppingDiscountAmount: priceState.toppingDiscountAmount,
     });
   };
   const isPremium = (id: string) =>
@@ -247,7 +288,19 @@ export default function ProductModal({
           <div>
             <p className="eyebrow">{channelLabels[channel]}</p>
             <h2>{product.name}</h2>
-            <strong>{money(breakdown.basePrice)}</strong>
+            {priceState.baseDiscountAmount > 0 ? (
+              <div className="price-promo-group">
+                <s className="price-original">
+                  {money(originalBreakdown.basePrice)}
+                </s>
+                <strong className="price-discounted">
+                  {money(breakdown.basePrice)}
+                </strong>
+                {promoBadge && <span className="promo-badge">{promoBadge}</span>}
+              </div>
+            ) : (
+              <strong>{money(breakdown.basePrice)}</strong>
+            )}
           </div>
         </div>
         <ul className="contents-list">
@@ -512,17 +565,33 @@ export default function ProductModal({
               {globalSeparatedAvailable && !productSupportsSeparated && (
                 <small className="sold-out-label"> ไม่รองรับ</small>
               )}
-              {packagingSurcharge > 0 && ` +${money(packagingSurcharge)}/ถ้วย`}
+              {separatedOptionSurcharge > 0 &&
+                ` +${money(separatedOptionSurcharge)}/ถ้วย`}
             </span>
           </label>
         </fieldset>
         <div className="price-breakdown">
-          <span>ราคาหลัก {money(breakdown.basePrice)}</span>
+          <span>
+            ราคาหลัก{" "}
+            {priceState.baseDiscountAmount > 0 ? (
+              <>
+                <s>{money(originalBreakdown.basePrice)}</s>{" "}
+                <b>{money(breakdown.basePrice)}</b>
+              </>
+            ) : (
+              money(breakdown.basePrice)
+            )}
+          </span>
           {breakdown.premiumIncludedSurcharge > 0 && (
             <span>พรีเมียม +{money(breakdown.premiumIncludedSurcharge)}</span>
           )}
           {breakdown.extraToppingCharges > 0 && (
             <span>เพิ่มพิเศษ +{money(breakdown.extraToppingCharges)}</span>
+          )}
+          {priceState.discountAmount > 0 && (
+            <span className="promo-saving-text">
+              ส่วนลดโปรโมชั่น -{money(priceState.discountAmount)}/ถ้วย
+            </span>
           )}
           {packagingSurcharge > 0 && (
             <span>ค่าบรรจุภัณฑ์ +{money(packagingSurcharge)}/ถ้วย</span>

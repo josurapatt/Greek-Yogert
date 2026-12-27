@@ -115,3 +115,38 @@
   color: #775e80;
   text-align: right;
 }
+.customer-price-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.customer-price-original {
+  color: #8b7b95;
+  font-size: 0.85rem;
+  text-decoration: line-through;
+  white-space: nowrap;
+}
+.customer-price-discounted {
+  color: #b42318;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.customer-promo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: #fde8e8;
+  color: #b42318;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.customer-promo-saving {
+  color: #2f7d44;
+  font-size: 0.85rem;
+  font-weight: 700;
+}

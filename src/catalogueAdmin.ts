@@ -64,17 +64,33 @@ export function catalogueAdminErrorMessage(
         : "";
   if (!message) return fallback;
 
+  const isOffline =
+    typeof navigator !== "undefined" && navigator.onLine === false;
+  if (code) {
+    console.error("Catalogue operation error", {
+      code,
+      online: !isOffline,
+      message,
+    });
+  }
+
   if (
     code.includes("permission-denied") ||
     /\bPERMISSION_DENIED\b|Missing or insufficient permissions/i.test(message)
   )
     return "บัญชีนี้ไม่มีสิทธิ์บันทึกแคตตาล็อก กรุณาตรวจสอบสิทธิ์พนักงาน";
-  if (
-    code.includes("unavailable") ||
-    code.includes("deadline-exceeded") ||
-    code.includes("network-request-failed")
-  )
-    return "ไม่สามารถเชื่อมต่อเพื่อบันทึกแคตตาล็อกได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่";
+  if (code.includes("deadline-exceeded"))
+    return isOffline
+      ? "อุปกรณ์ไม่ได้เชื่อมต่ออินเทอร์เน็ต กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่"
+      : "การบันทึกใช้เวลานานกว่าปกติ ระบบอาจบันทึกข้อมูลแล้ว กรุณารอสักครู่หรือรีเฟรชเพื่อตรวจสอบ";
+  if (code.includes("aborted"))
+    return "ระบบกำลังบันทึกข้อมูลพร้อมกัน กรุณารอสักครู่แล้วลองใหม่";
+  if (code.includes("network-request-failed"))
+    return "อุปกรณ์ไม่ได้เชื่อมต่ออินเทอร์เน็ต กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่";
+  if (code.includes("unavailable"))
+    return isOffline
+      ? "อุปกรณ์ไม่ได้เชื่อมต่ออินเทอร์เน็ต กรุณาตรวจสอบการเชื่อมต่อแล้วลองใหม่"
+      : "ไม่สามารถเชื่อมต่อเพื่อบันทึกแคตตาล็อกได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่";
 
   const groupChoiceLimit = message.match(
     /^Option group (.+) exceeds (?:the maximum of |the )?(\d+)(?: choices\.|-choice limit)$/,

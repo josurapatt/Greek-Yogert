@@ -1,6 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { catalogueAdminErrorMessage } from "../catalogueAdmin";
-import { separatedPackagingAvailabilityId } from "../lib";
+import {
+  DEFAULT_PACKAGING_PRICING,
+  money,
+  normalizePackagingPricing,
+  separatedPackagingAvailabilityId,
+} from "../lib";
 import { useData } from "../store";
 import {
   AVAILABILITY_WRITE_TIMEOUT_MS,
@@ -12,7 +17,14 @@ export default function GlobalPackagingAvailabilityToggle({
 }: {
   className?: string;
 }) {
-  const { toppingAvailability, setToppingAvailability } = useData();
+  const {
+    toppingAvailability,
+    packagingPricing: storedPackagingPricing,
+    setToppingAvailability,
+  } = useData();
+  const packagingPricing = normalizePackagingPricing(
+    storedPackagingPricing ?? DEFAULT_PACKAGING_PRICING,
+  );
   const [saving, setSaving] = useState(false);
   const [optimisticAvailable, setOptimisticAvailable] = useState<
     boolean | null
@@ -22,6 +34,14 @@ export default function GlobalPackagingAvailabilityToggle({
   const available =
     toppingAvailability[separatedPackagingAvailabilityId] !== false;
   const effectiveAvailable = optimisticAvailable ?? available;
+
+  // Clear optimistic override only after store state reflects the committed value
+  // (avoids visual snap-back when Firestore long-polling snapshot lags behind commit).
+  useEffect(() => {
+    if (optimisticAvailable !== null && available === optimisticAvailable) {
+      setOptimisticAvailable(null);
+    }
+  }, [available, optimisticAvailable]);
 
   const handleToggle = async (nextAvailable: boolean) => {
     if (saving) return;
@@ -46,7 +66,6 @@ export default function GlobalPackagingAvailabilityToggle({
       );
     } finally {
       setSaving(false);
-      setOptimisticAvailable(null);
     }
   };
 
@@ -56,7 +75,12 @@ export default function GlobalPackagingAvailabilityToggle({
         <div>
           <strong>แยกท็อปปิ้ง</strong>
           <p>เปิดหรือปิดตัวเลือกแยกท็อปปิ้งสำหรับสินค้าทั้งหมด</p>
-          <small>ใส่ท็อปปิ้งเลยยังเลือกได้เสมอ</small>
+          <small>
+            ค่าแยกท็อปปิ้ง: หน้าร้าน/QR {money(packagingPricing.walkInQr)} •
+            LINE MAN {money(packagingPricing.lineman)} • Grab{" "}
+            {money(packagingPricing.grab)} (แก้ไขได้ที่แท็บ “กลุ่มตัวเลือก &amp;
+            ท็อปปิ้ง”)
+          </small>
           <span className={effectiveAvailable ? "available" : "sold-out"}>
             {effectiveAvailable ? "เปิดใช้งาน" : "หมด"}
           </span>

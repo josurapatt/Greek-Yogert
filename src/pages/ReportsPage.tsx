@@ -58,7 +58,13 @@ export default function ReportsPage() {
   const inRange = orders.filter(
     (order) => order.businessDate >= start && order.businessDate <= end,
   );
-  const { completed: valid, sales, cups } = completedSalesSummary(inRange);
+  const {
+    completed: valid,
+    sales,
+    cups,
+    promoDiscountTotal,
+    totalDiscount,
+  } = completedSalesSummary(inRange);
   const exportable = inRange.filter((order) => order.status !== "pending");
   const ranked = (values: string[]) =>
     Object.entries(
@@ -197,6 +203,14 @@ export default function ReportsPage() {
           <span>ยอดเฉลี่ย/ออเดอร์</span>
           <strong>{money(valid.length ? sales / valid.length : 0)}</strong>
           <small>เฉพาะรายการพร้อมส่ง</small>
+        </article>
+        <article>
+          <span>ส่วนลดรวม</span>
+          <strong>{money(totalDiscount)}</strong>
+          <small>
+            โปรโมชั่น {money(promoDiscountTotal)} • ท้ายบิล{" "}
+            {money(totalDiscount - promoDiscountTotal)}
+          </small>
         </article>
       </section>
       <section className="sales-channel-layout">

@@ -8,11 +8,20 @@ import {
   selectedOptionLabels,
   toPublicOptionGroup,
 } from "./optionCatalogue";
+import { toPublicPackagingPricing } from "./lib";
+import {
+  hasAnyPublicPromotion,
+  toPublicPromotionsProjection,
+} from "./utils/discountPricing";
 import type {
   OptionGroup,
   Product,
+  PromotionsSettings,
   PublicCustomerProduct,
   PublicOptionGroup,
+  PublicPromotionsProjection,
+  PublicSeparatedPackagingPricing,
+  SeparatedPackagingPricing,
   ToppingAvailability,
 } from "./types";
 
@@ -78,6 +87,8 @@ export interface PublicProjection {
   menu: Record<string, PublicCustomerProduct>;
   optionGroups: Record<string, PublicOptionGroup>;
   availability: ToppingAvailability;
+  promotions: PublicPromotionsProjection;
+  packagingPricing: PublicSeparatedPackagingPricing;
   requestPolicy: PublicCustomerRequestPolicyV3;
   control: PublicProjectionControlV3;
   fingerprint: string;
@@ -98,6 +109,8 @@ export interface PublicProjectionWritePlan {
   menuIds: string[];
   optionGroupIds: string[];
   updatePolicyAndControl: boolean;
+  updatePromotions: boolean;
+  updatePackagingPricing: boolean;
 }
 
 function stableStringify(value: unknown): string {
@@ -182,6 +195,8 @@ export function buildPublicProjection(
   products: Product[],
   availability: ToppingAvailability,
   optionGroups: OptionGroup[] = fallbackOptionGroups,
+  promotions?: PromotionsSettings,
+  packagingPricing?: SeparatedPackagingPricing,
 ): PublicProjection {
   const productIds = products.map((product) => product.id);
   if (productIds.some((id) => !id))
@@ -254,13 +269,27 @@ export function buildPublicProjection(
       ];
     }),
   );
-  const fingerprint = projectionFingerprint({
+  const publicPromotions = toPublicPromotionsProjection(
+    normalizedProducts,
+    promotions,
+  );
+  const publicPackagingPricing = toPublicPackagingPricing(packagingPricing);
+  const fingerprintInput: Record<string, unknown> = {
     schemaVersion: publicProjectionSchemaVersion,
     menu,
     optionGroups: projectedOptionGroups,
     availability: canonicalAvailability,
     productLimits,
-  });
+  };
+  // Include promotions / packagingPricing in the fingerprint only when non-default
+  // so the baseline V3 fingerprint stays stable when defaults are active.
+  if (hasAnyPublicPromotion(publicPromotions)) {
+    fingerprintInput.promotions = publicPromotions;
+  }
+  if (publicPackagingPricing.walkInQr !== 0) {
+    fingerprintInput.packagingPricing = publicPackagingPricing;
+  }
+  const fingerprint = projectionFingerprint(fingerprintInput);
   const requestPolicy: PublicCustomerRequestPolicyV3 = {
     schemaVersion: publicProjectionSchemaVersion,
     fingerprint,
@@ -270,6 +299,8 @@ export function buildPublicProjection(
     menu,
     optionGroups: projectedOptionGroups,
     availability: canonicalAvailability,
+    promotions: publicPromotions,
+    packagingPricing: publicPackagingPricing,
     fingerprint,
     requestPolicy,
   };
@@ -322,6 +353,11 @@ export function publicProjectionWritePlan(
     menuIds: [...diff.create, ...diff.update],
     optionGroupIds: [...diff.groupsCreate, ...diff.groupsUpdate],
     updatePolicyAndControl: current.fingerprint !== next.fingerprint,
+    updatePromotions: !samePublicValue(current.promotions, next.promotions),
+    updatePackagingPricing: !samePublicValue(
+      current.packagingPricing,
+      next.packagingPricing,
+    ),
   };
 }
 

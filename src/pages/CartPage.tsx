@@ -44,6 +44,8 @@ export default function CartPage() {
   const {
     products,
     optionGroups,
+    promotions,
+    packagingPricing,
     catalogueError,
     toppingAvailability,
     submitOrder,
@@ -76,8 +78,22 @@ export default function CartPage() {
   useEffect(() => {
     if (!channel) return;
     setPayment((current) => normalizePaymentMethod(channel, current));
-    revalidate(products, toppingAvailability, optionGroups);
-  }, [channel, products, optionGroups, toppingAvailability, revalidate]);
+    revalidate(
+      products,
+      toppingAvailability,
+      optionGroups,
+      promotions,
+      packagingPricing,
+    );
+  }, [
+    channel,
+    products,
+    optionGroups,
+    promotions,
+    packagingPricing,
+    toppingAvailability,
+    revalidate,
+  ]);
   const totals = useMemo(() => orderTotals(items, discount), [items, discount]);
   const invalidItems = items.filter((item) => item.validationError);
 
@@ -90,7 +106,14 @@ export default function CartPage() {
       )
     )
       return;
-    changeChannel(next, products, toppingAvailability, optionGroups);
+    changeChannel(
+      next,
+      products,
+      toppingAvailability,
+      optionGroups,
+      promotions,
+      packagingPricing,
+    );
     setPayment((current) => normalizePaymentMethod(next, current));
   };
   const submit = async (event: FormEvent) => {
@@ -206,6 +229,12 @@ export default function CartPage() {
                     <CartItemOptions options={item.selectedOptions ?? []} />
                     <ToppingPackagingDetails item={item} />
                     <strong>{money(item.unitPrice)} / ชิ้น</strong>
+                    {(item.discountAmount ?? 0) > 0 && (
+                      <small className="promo-saving-text">
+                        ราคาปกติ {money(item.originalUnitPrice ?? item.unitPrice)}{" "}
+                        • ส่วนลดโปร -{money(item.discountAmount ?? 0)}/ชิ้น
+                      </small>
+                    )}
                     {item.priceBreakdown && (
                       <small className="snapshot-line">
                         ราคาหลัก {money(item.priceBreakdown.basePrice)}
@@ -357,6 +386,8 @@ export default function CartPage() {
             <ProductModal
               product={product}
               optionGroups={optionGroups}
+              promotions={promotions}
+              packagingPricing={packagingPricing}
               channel={channel}
               surchargeChannel={orderSurchargeChannel(editingOrder, channel)}
               availability={toppingAvailability}
@@ -371,6 +402,9 @@ export default function CartPage() {
                   toppingAvailability,
                   optionGroups,
                   orderSurchargeChannel(editingOrder, channel),
+                  promotions,
+                  undefined,
+                  packagingPricing,
                 );
                 update(item.id, {
                   ...repriced,

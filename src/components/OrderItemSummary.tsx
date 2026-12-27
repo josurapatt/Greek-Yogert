@@ -26,6 +26,11 @@ export default function OrderItemSummary({ item }: { item: CartItem }) {
           • เพิ่มพิเศษ +{money(item.priceBreakdown.extraToppingCharges)}
         </small>
       ) : null}
+      {(item.discountAmount ?? 0) > 0 ? (
+        <small className="promo-saving-text">
+          • ส่วนลดโปร -{money(item.discountAmount ?? 0)}/ชิ้น
+        </small>
+      ) : null}
     </div>
   );
 }

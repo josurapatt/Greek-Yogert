@@ -210,13 +210,20 @@ export function normalizeProduct(product: Product): Product {
     product.channelPrices?.Grab ??
     seeded?.channelPrices?.Grab ??
     prices.Lineman;
-  return {
+  const normalizedDisabledSource =
+    product.active === false &&
+    (product.disabledSource === "menu" ||
+      product.disabledSource === "availability")
+      ? product.disabledSource
+      : undefined;
+  const normalized: Product = {
     ...(seeded ?? {}),
     ...product,
     price: prices["หน้าร้าน"],
     channelPrices: prices,
     supportsSeparatedToppingPackaging:
       product.supportsSeparatedToppingPackaging !== false,
+    ...(product.promotion !== undefined ? { promotion: product.promotion } : {}),
     maxSelectedOptions:
       product.optionMode === "none"
         ? 0
@@ -240,6 +247,12 @@ export function normalizeProduct(product: Product): Product {
       },
     },
   };
+  if (normalizedDisabledSource) {
+    normalized.disabledSource = normalizedDisabledSource;
+  } else {
+    delete normalized.disabledSource;
+  }
+  return normalized;
 }
 
 export function mergeProducts(products: Product[]): Product[] {

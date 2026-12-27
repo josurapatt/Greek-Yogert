@@ -2,8 +2,14 @@ import { toppings } from "./data";
 import {
   customerOptionLabels,
   customerStorefrontChannel,
+  toCustomerRequestItem,
 } from "./customerOrder";
-import { orderTotals, prepareOrderItems } from "./lib";
+import {
+  normalizeToppingPackaging,
+  orderTotals,
+  packagingSurchargePerUnit,
+  prepareOrderItems,
+} from "./lib";
 import { assertCustomerRequestPolicy } from "./customerRequestPolicy";
 import { selectedOptionLabels } from "./optionCatalogue";
 import type {
@@ -11,6 +17,8 @@ import type {
   CustomerOrderRequest,
   OptionGroup,
   Product,
+  PromotionsSettings,
+  SeparatedPackagingPricing,
   ToppingAvailability,
 } from "./types";
 
@@ -72,6 +80,10 @@ function assertSnapshotMatches(submitted: CartItem, canonical: CartItem): void {
     "toppingPackagingLabel",
     "packagingSurchargePerUnit",
     "packagingSurchargeTotal",
+    "originalUnitPrice",
+    "discountAmount",
+    "finalUnitPrice",
+    "appliedPromotion",
   ];
   const different = exactFields.find(
     (field) => !sameValue(submitted[field], canonical[field]),
@@ -97,6 +109,9 @@ export function rebuildTrustedCustomerConfirmation(
   privateProducts: Product[],
   availability: ToppingAvailability,
   privateOptionGroups?: OptionGroup[],
+  promotions?: PromotionsSettings,
+  now?: Date | string | number,
+  packagingPricing?: SeparatedPackagingPricing,
 ): TrustedCustomerConfirmation {
   try {
     assertCustomerRequestPolicy(request, privateProducts, {
@@ -135,9 +150,9 @@ export function rebuildTrustedCustomerConfirmation(
       submitted.selectedOptionIds,
       privateOptionGroups,
     );
-    let canonical: CartItem;
+    let canonicalFull: CartItem;
     try {
-      [canonical] = prepareOrderItems(
+      [canonicalFull] = prepareOrderItems(
         [
           {
             id: submitted.id,
@@ -158,16 +173,25 @@ export function rebuildTrustedCustomerConfirmation(
         availability,
         privateOptionGroups,
         "customerQr",
+        promotions,
+        now,
+        packagingPricing,
       );
     } catch (cause) {
       mismatch(
         cause instanceof Error ? cause.message : "ตัวเลือกสินค้าไม่ถูกต้อง",
       );
     }
-    if (canonical.packagingSurchargePerUnit !== 0)
-      mismatch("คำขอลูกค้าต้องไม่มีค่าบริการแยกท็อปปิ้ง");
+    const canonical = toCustomerRequestItem(canonicalFull);
+    const expectedSurcharge = packagingSurchargePerUnit(
+      customerStorefrontChannel,
+      normalizeToppingPackaging(submitted.toppingPackaging),
+      packagingPricing,
+    );
+    if (canonical.packagingSurchargePerUnit !== expectedSurcharge)
+      mismatch("ค่าบริการแยกท็อปปิ้งไม่ตรงกับเมนูปัจจุบัน");
     assertSnapshotMatches(submitted, canonical);
-    return canonical;
+    return canonicalFull;
   });
 
   const totals = orderTotals(items);

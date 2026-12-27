@@ -1,0 +1,1093 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAnonymousCustomer() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+    function nonAnonymousUser() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+    function staffDocument() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function isAuthorizedStaff() {
+      return nonAnonymousUser()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && staffDocument().role == 'staff'
+        && staffDocument().active == true;
+    }
+    function canManageCustomerOrdering() {
+      return isAuthorizedStaff()
+        && staffDocument().canManageCustomerOrdering == true;
+    }
+    function validStatus(value) {
+      return value in ['pending', 'completed', 'cancelled'];
+    }
+    function validOrder(data) {
+      return data.id is string
+        && data.queueNumber is string
+        && data.businessDate is string
+        && data.customerName is string
+        && data.items is list
+        && data.items.size() > 0
+        && data.subtotal is number
+        && data.discount is number
+        && data.total is number
+        && data.total >= 0
+        && data.status == 'pending';
+    }
+    function waitingForShop(value) { return value == 'รอร้านยืนยัน'; }
+    function validMoney(value) {
+      return value is int && value >= 0 && value <= 5000;
+    }
+    function validBoundedString(value, maximum) {
+      return value is string && value.size() <= maximum;
+    }
+    function validOptionList(values) {
+      return values is list && values.size() <= 10;
+    }
+    function validPriceBreakdown(value) {
+      return value is map
+        && value.keys().hasOnly([
+          'basePrice', 'premiumIncludedSurcharge', 'extraToppingCharges',
+          'unitPrice'
+        ])
+        && value.keys().hasAll([
+          'basePrice', 'premiumIncludedSurcharge', 'extraToppingCharges',
+          'unitPrice'
+        ])
+        && validMoney(value.basePrice)
+        && validMoney(value.premiumIncludedSurcharge)
+        && validMoney(value.extraToppingCharges)
+        && validMoney(value.unitPrice);
+    }
+    function validAppliedPromotion(value) {
+      return value is map
+        && value.keys().hasOnly(['source', 'type', 'value', 'channel'])
+        && value.keys().hasAll(['source', 'type', 'value', 'channel'])
+        && value.source in ['store_default', 'item_override', 'none']
+        && (value.type == null || value.type in ['fixed_baht', 'percent'])
+        && value.value is number
+        && value.value >= 0
+        && value.value <= 5000
+        && value.channel == 'walkInQr';
+    }
+    function validCustomerItemPromo(item) {
+      let hasAnyPromo = item.keys().hasAny([
+        'originalUnitPrice', 'discountAmount', 'finalUnitPrice', 'appliedPromotion'
+      ]);
+      return !hasAnyPromo
+        || (item.keys().hasAll([
+            'originalUnitPrice', 'discountAmount', 'finalUnitPrice', 'appliedPromotion'
+          ])
+          && validMoney(item.originalUnitPrice)
+          && validMoney(item.discountAmount)
+          && validMoney(item.finalUnitPrice)
+          && item.finalUnitPrice == item.unitPrice
+          && item.originalUnitPrice - item.discountAmount == item.finalUnitPrice
+          && validAppliedPromotion(item.appliedPromotion));
+    }
+    function validCustomerItem(item) {
+      return item is map
+        && item.keys().hasOnly([
+          'id', 'productId', 'productName', 'basePrice', 'selectedOptions',
+          'selectedOptionIds', 'quantity', 'unitPrice', 'selectedChannel',
+          'priceBreakdown', 'lineTotal', 'toppingPackaging',
+          'toppingPackagingLabel', 'packagingSurchargePerUnit',
+          'packagingSurchargeTotal',
+          'originalUnitPrice', 'discountAmount', 'finalUnitPrice',
+          'appliedPromotion'
+        ])
+        && item.keys().hasAll([
+          'id', 'productId', 'productName', 'basePrice', 'selectedOptions',
+          'selectedOptionIds', 'quantity', 'unitPrice', 'selectedChannel',
+          'priceBreakdown', 'lineTotal', 'toppingPackaging',
+          'toppingPackagingLabel', 'packagingSurchargePerUnit',
+          'packagingSurchargeTotal'
+        ])
+        && validBoundedString(item.id, 128)
+        && validBoundedString(item.productId, 128)
+        && validBoundedString(item.productName, 120)
+        && validOptionList(item.selectedOptions)
+        && validOptionList(item.selectedOptionIds)
+        && item.selectedOptions.size() == item.selectedOptionIds.size()
+        && item.quantity is int
+        && item.quantity >= 1
+        && item.quantity <= 10
+        && item.selectedChannel == 'หน้าร้าน'
+        && item.toppingPackaging in ['included', 'separated']
+        && validBoundedString(item.toppingPackagingLabel, 80)
+        && validMoney(item.basePrice)
+        && validMoney(item.unitPrice)
+        && validMoney(item.lineTotal)
+        && validMoney(item.packagingSurchargePerUnit)
+        && validMoney(item.packagingSurchargeTotal)
+        && validPriceBreakdown(item.priceBreakdown)
+        && item.lineTotal == item.unitPrice * item.quantity
+        && item.packagingSurchargeTotal
+          == item.packagingSurchargePerUnit * item.quantity
+        && item.unitPrice
+          == item.priceBreakdown.unitPrice + item.packagingSurchargePerUnit
+        && validCustomerItemPromo(item);
+    }
+    function requestPolicy() {
+      return get(/databases/$(database)/documents/publicSettings/customerRequestPolicy).data;
+    }
+    function projectionControl() {
+      return get(/databases/$(database)/documents/publicProjectionControl/current).data;
+    }
+    function validProjectedRequestPolicy() {
+      return exists(/databases/$(database)/documents/publicSettings/customerRequestPolicy)
+        && exists(/databases/$(database)/documents/publicProjectionControl/current)
+        && requestPolicy().schemaVersion in [2, 3]
+        && requestPolicy().fingerprint is string
+        && requestPolicy().fingerprint == projectionControl().fingerprint
+        && projectionControl().schemaVersion == requestPolicy().schemaVersion
+        && requestPolicy().productLimits is map;
+    }
+    function validProjectedOptionCount(item) {
+      return requestPolicy().productLimits[item.productId] is map
+        && requestPolicy().productLimits[item.productId].minimum is int
+        && requestPolicy().productLimits[item.productId].maximum is int
+        && requestPolicy().productLimits[item.productId].allowedIds is list
+        && requestPolicy().productLimits[item.productId].allowedLabels is list
+        && requestPolicy().productLimits[item.productId].minimum >= 0
+        && requestPolicy().productLimits[item.productId].maximum
+          >= requestPolicy().productLimits[item.productId].minimum
+        && requestPolicy().productLimits[item.productId].maximum <= 10
+        && item.selectedOptionIds.size()
+          >= requestPolicy().productLimits[item.productId].minimum
+        && item.selectedOptionIds.size()
+          <= requestPolicy().productLimits[item.productId].maximum
+        && item.selectedOptionIds.toSet().difference(
+          requestPolicy().productLimits[item.productId].allowedIds.toSet()
+        ).size() == 0
+        && item.selectedOptions.toSet().difference(
+          requestPolicy().productLimits[item.productId].allowedLabels.toSet()
+        ).size() == 0;
+    }
+    function validRuntimeIntakeControl() {
+      return exists(/databases/$(database)/documents/settings/customerOrdering)
+        && validPrivateControlShape(
+          get(/databases/$(database)/documents/settings/customerOrdering).data
+        )
+        && get(/databases/$(database)/documents/settings/customerOrdering).data.enabled == true;
+    }
+    function validCustomerRequestCreate(data, requestId) {
+      return data.keys().hasOnly([
+          'schemaVersion', 'id', 'retryId', 'ownerUid', 'status', 'channel',
+          'customerName', 'customerNote', 'lineCount', 'itemIds',
+          'itemGroupIds',
+          'subtotal', 'total', 'itemCount', 'createdAt', 'updatedAt',
+          'submittedAt'
+        ])
+        && data.keys().hasAll([
+          'schemaVersion', 'id', 'retryId', 'ownerUid', 'status', 'channel',
+          'lineCount', 'itemIds', 'itemGroupIds', 'subtotal', 'total', 'itemCount',
+          'createdAt', 'updatedAt', 'submittedAt'
+        ])
+        && data.schemaVersion == 2
+        && data.id == requestId
+        && data.retryId == requestId
+        && validBoundedString(data.id, 128)
+        && data.ownerUid == request.auth.uid
+        && validBoundedString(data.ownerUid, 128)
+        && waitingForShop(data.status)
+        && data.channel == 'หน้าร้าน'
+        && (!data.keys().hasAny(['customerName'])
+          || validBoundedString(data.customerName, 40))
+        && (!data.keys().hasAny(['customerNote'])
+          || validBoundedString(data.customerNote, 200))
+        && data.lineCount is int
+        && data.lineCount >= 1
+        && data.lineCount <= 12
+        && validParentItemIds(data.itemIds, data.lineCount)
+        && data.itemGroupIds is list
+        && data.itemGroupIds.size() >= 1
+        && data.itemGroupIds.size() <= 2
+        && data.itemGroupIds[0] == '0'
+        && (data.itemGroupIds.size() < 2 || data.itemGroupIds[1] == '1')
+        && ((data.lineCount <= 6 && data.itemGroupIds.size() == 1)
+          || (data.lineCount > 6 && data.itemGroupIds.size() == 2))
+        && data.itemCount is int
+        && data.itemCount >= 1
+        && data.itemCount <= 30
+        && validMoney(data.subtotal)
+        && validMoney(data.total)
+        && data.total == data.subtotal
+        && validBoundedString(data.createdAt, 40)
+        && validBoundedString(data.updatedAt, 40)
+        && data.submittedAt is timestamp
+        && data.submittedAt == request.time
+        && validParentGroupSummaries(data, requestId)
+        && validRuntimeIntakeControl();
+    }
+    function validParentItemIds(itemIds, lineCount) {
+      return itemIds is list
+        && itemIds.size() == lineCount
+        && itemIds[0] == '00'
+        && (lineCount < 2 || itemIds[1] == '01')
+        && (lineCount < 3 || itemIds[2] == '02')
+        && (lineCount < 4 || itemIds[3] == '03')
+        && (lineCount < 5 || itemIds[4] == '04')
+        && (lineCount < 6 || itemIds[5] == '05')
+        && (lineCount < 7 || itemIds[6] == '06')
+        && (lineCount < 8 || itemIds[7] == '07')
+        && (lineCount < 9 || itemIds[8] == '08')
+        && (lineCount < 10 || itemIds[9] == '09')
+        && (lineCount < 11 || itemIds[10] == '10')
+        && (lineCount < 12 || itemIds[11] == '11');
+    }
+    function firstGroupAfter(requestId) {
+      return getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)/itemGroups/0).data;
+    }
+    function secondGroupAfter(requestId) {
+      return getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)/itemGroups/1).data;
+    }
+    function validParentGroupSummaries(data, requestId) {
+      let first = firstGroupAfter(requestId);
+      let secondLineCount = data.itemGroupIds.size() == 2
+        ? secondGroupAfter(requestId).lineCount : 0;
+      let secondItemCount = data.itemGroupIds.size() == 2
+        ? secondGroupAfter(requestId).itemCount : 0;
+      let secondSubtotal = data.itemGroupIds.size() == 2
+        ? secondGroupAfter(requestId).subtotal : 0;
+      let secondItemIds = data.itemGroupIds.size() == 2
+        ? secondGroupAfter(requestId).itemIds : [];
+      return first.requestId == requestId
+        && first.ownerUid == data.ownerUid
+        && first.groupIndex == 0
+        && first.lineCount >= 1
+        && first.lineCount <= 6
+        && (data.itemGroupIds.size() == 1
+          || (secondGroupAfter(requestId).requestId == requestId
+            && secondGroupAfter(requestId).ownerUid == data.ownerUid
+            && secondGroupAfter(requestId).groupIndex == 1
+            && secondLineCount >= 1
+            && secondLineCount <= 6))
+        && data.itemIds == first.itemIds.concat(secondItemIds)
+        && data.lineCount == first.lineCount + secondLineCount
+        && data.itemCount == first.itemCount + secondItemCount
+        && data.subtotal == first.subtotal + secondSubtotal;
+    }
+    function validItemDocumentId(itemId, itemIndex) {
+      return (itemId == '00' && itemIndex == 0)
+        || (itemId == '01' && itemIndex == 1)
+        || (itemId == '02' && itemIndex == 2)
+        || (itemId == '03' && itemIndex == 3)
+        || (itemId == '04' && itemIndex == 4)
+        || (itemId == '05' && itemIndex == 5)
+        || (itemId == '06' && itemIndex == 6)
+        || (itemId == '07' && itemIndex == 7)
+        || (itemId == '08' && itemIndex == 8)
+        || (itemId == '09' && itemIndex == 9)
+        || (itemId == '10' && itemIndex == 10)
+        || (itemId == '11' && itemIndex == 11);
+    }
+    function validCustomerItemDocument(data, requestId, itemId) {
+      return data.keys().hasOnly([
+          'schemaVersion', 'requestId', 'ownerUid', 'itemIndex', 'item',
+          'quantity', 'lineTotal'
+        ])
+        && data.keys().hasAll([
+          'schemaVersion', 'requestId', 'ownerUid', 'itemIndex', 'item',
+          'quantity', 'lineTotal'
+        ])
+        && data.schemaVersion == 2
+        && data.requestId == requestId
+        && data.ownerUid == request.auth.uid
+        && data.itemIndex is int
+        && validItemDocumentId(itemId, data.itemIndex)
+        && validCustomerItem(data.item)
+        && data.quantity == data.item.quantity
+        && data.lineTotal == data.item.lineTotal
+        && validProjectedRequestPolicy()
+        && validProjectedOptionCount(data.item);
+    }
+    function itemAfter(requestId, itemId) {
+      return getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)/items/$(itemId)).data;
+    }
+    function groupQuantityAt(requestId, itemIds, index) {
+      return itemIds.size() > index ? itemAfter(requestId, itemIds[index]).quantity : 0;
+    }
+    function groupLineTotalAt(requestId, itemIds, index) {
+      return itemIds.size() > index ? itemAfter(requestId, itemIds[index]).lineTotal : 0;
+    }
+    function validGroupItemRef(requestId, ownerUid, itemIds, index) {
+      return itemIds.size() <= index
+        || (itemAfter(requestId, itemIds[index]).requestId == requestId
+          && itemAfter(requestId, itemIds[index]).ownerUid == ownerUid);
+    }
+    function validCustomerItemGroup(data, requestId, groupId) {
+      return data.keys().hasOnly([
+          'schemaVersion', 'requestId', 'ownerUid', 'groupIndex', 'itemIds',
+          'lineCount', 'itemCount', 'subtotal'
+        ])
+        && data.keys().hasAll([
+          'schemaVersion', 'requestId', 'ownerUid', 'groupIndex', 'itemIds',
+          'lineCount', 'itemCount', 'subtotal'
+        ])
+        && data.schemaVersion == 2
+        && data.requestId == requestId
+        && data.ownerUid == request.auth.uid
+        && ((groupId == '0' && data.groupIndex == 0)
+          || (groupId == '1' && data.groupIndex == 1))
+        && data.itemIds is list
+        && data.itemIds.size() >= 1
+        && data.itemIds.size() <= 6
+        && data.lineCount == data.itemIds.size()
+        && validGroupItemRef(requestId, data.ownerUid, data.itemIds, 0)
+        && validGroupItemRef(requestId, data.ownerUid, data.itemIds, 1)
+        && validGroupItemRef(requestId, data.ownerUid, data.itemIds, 2)
+        && validGroupItemRef(requestId, data.ownerUid, data.itemIds, 3)
+        && validGroupItemRef(requestId, data.ownerUid, data.itemIds, 4)
+        && validGroupItemRef(requestId, data.ownerUid, data.itemIds, 5)
+        && data.itemCount == groupQuantityAt(requestId, data.itemIds, 0)
+          + groupQuantityAt(requestId, data.itemIds, 1)
+          + groupQuantityAt(requestId, data.itemIds, 2)
+          + groupQuantityAt(requestId, data.itemIds, 3)
+          + groupQuantityAt(requestId, data.itemIds, 4)
+          + groupQuantityAt(requestId, data.itemIds, 5)
+        && data.subtotal == groupLineTotalAt(requestId, data.itemIds, 0)
+          + groupLineTotalAt(requestId, data.itemIds, 1)
+          + groupLineTotalAt(requestId, data.itemIds, 2)
+          + groupLineTotalAt(requestId, data.itemIds, 3)
+          + groupLineTotalAt(requestId, data.itemIds, 4)
+          + groupLineTotalAt(requestId, data.itemIds, 5);
+    }
+    function customerOwns(data) {
+      return isAnonymousCustomer() && data.ownerUid == request.auth.uid;
+    }
+    function validStaffPayment(value) {
+      return value in ['สด', 'โอน', 'โครงการ'];
+    }
+    function validStaffConfirmation() {
+      return waitingForShop(resource.data.status)
+        && request.resource.data.status == 'ร้านรับออเดอร์แล้ว'
+        && request.resource.data.keys().hasAll([
+          'confirmedOrderId', 'queueNumber', 'paymentMethod', 'paymentMethods',
+          'linePaymentMethods', 'confirmedAt', 'updatedAt'
+        ])
+        && request.resource.data.confirmedOrderId is string
+        && request.resource.data.queueNumber is string
+        && validStaffPayment(request.resource.data.paymentMethod)
+        && request.resource.data.paymentMethods is list
+        && request.resource.data.linePaymentMethods is map
+        && request.resource.data.confirmedAt is string
+        && request.resource.data.updatedAt is string
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'confirmedOrderId', 'queueNumber', 'paymentMethod',
+          'paymentMethods', 'linePaymentMethods', 'confirmedAt', 'updatedAt'
+        ]);
+    }
+    function validStaffRejection() {
+      return waitingForShop(resource.data.status)
+        && request.resource.data.status == 'ปฏิเสธ'
+        && request.resource.data.rejectedAt is string
+        && request.resource.data.updatedAt is string
+        && (!request.resource.data.keys().hasAny(['rejectionReason'])
+          || validBoundedString(request.resource.data.rejectionReason, 200))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'rejectionReason', 'rejectedAt', 'updatedAt'
+        ]);
+    }
+    function validPublicMenu(data, productId) {
+      return data.keys().hasOnly([
+          'id', 'name', 'emoji', 'description', 'active', 'storefrontPrice',
+          'optionMode', 'includedToppings', 'maxSelectedOptions',
+          'granolaOptions', 'availableToppingIds', 'premiumToppingIds',
+          'premiumIncludedSurcharge', 'extraNormalPrice', 'extraPremiumPrice',
+          'supportsSeparatedToppingPackaging', 'optionGroupAssignments'
+        ])
+        && data.keys().hasAll([
+          'id', 'name', 'emoji', 'description', 'active', 'storefrontPrice',
+          'optionMode', 'includedToppings', 'maxSelectedOptions',
+          'granolaOptions', 'availableToppingIds',
+          'premiumIncludedSurcharge', 'extraNormalPrice', 'extraPremiumPrice',
+          'supportsSeparatedToppingPackaging'
+        ])
+        && data.id == productId
+        && data.id is string
+        && data.name is string
+        && data.emoji is string
+        && data.description is list
+        && data.active is bool
+        && data.storefrontPrice is number
+        && data.storefrontPrice >= 0
+        && data.optionMode in ['none', 'granola', 'toppings']
+        && data.includedToppings is int
+        && data.includedToppings >= 0
+        && data.maxSelectedOptions is int
+        && data.maxSelectedOptions >= data.includedToppings
+        && data.maxSelectedOptions <= 10
+        && data.granolaOptions is list
+        && data.availableToppingIds is list
+        && (!data.keys().hasAny(['premiumToppingIds']) || data.premiumToppingIds is list)
+        && data.premiumIncludedSurcharge is number
+        && data.extraNormalPrice is number
+        && data.extraPremiumPrice is number
+        && data.supportsSeparatedToppingPackaging is bool
+        && (!data.keys().hasAny(['optionGroupAssignments'])
+          || (data.optionGroupAssignments is list
+            && data.optionGroupAssignments.size() <= 10
+            && validProductAssignmentAt(data.optionGroupAssignments, 0)
+            && validProductAssignmentAt(data.optionGroupAssignments, 1)
+            && validProductAssignmentAt(data.optionGroupAssignments, 2)
+            && validProductAssignmentAt(data.optionGroupAssignments, 3)
+            && validProductAssignmentAt(data.optionGroupAssignments, 4)
+            && validProductAssignmentAt(data.optionGroupAssignments, 5)
+            && validProductAssignmentAt(data.optionGroupAssignments, 6)
+            && validProductAssignmentAt(data.optionGroupAssignments, 7)
+            && validProductAssignmentAt(data.optionGroupAssignments, 8)
+            && validProductAssignmentAt(data.optionGroupAssignments, 9)));
+    }
+    function validProductAssignmentAt(assignments, index) {
+      return assignments.size() <= index
+        || validProductAssignment(assignments[index]);
+    }
+    function validProductAssignment(assignment) {
+      return assignment is map
+        && assignment.keys().hasOnly([
+          'groupId', 'choiceIds', 'required', 'minSelections', 'maxSelections'
+        ])
+        && assignment.keys().hasAll(['groupId'])
+        && validBoundedString(assignment.groupId, 120)
+        && assignment.groupId.size() > 0
+        && (!assignment.keys().hasAny(['choiceIds'])
+          || (assignment.choiceIds is list
+            && assignment.choiceIds.size() <= 50))
+        && (!assignment.keys().hasAny(['required'])
+          || assignment.required is bool)
+        && (!assignment.keys().hasAny(['minSelections'])
+          || (assignment.minSelections is int
+            && assignment.minSelections >= 0
+            && assignment.minSelections <= 10))
+        && (!assignment.keys().hasAny(['maxSelections'])
+          || (assignment.maxSelections is int
+            && assignment.maxSelections >= 0
+            && assignment.maxSelections <= 10))
+        && (!assignment.keys().hasAny(['minSelections', 'maxSelections'])
+          || !assignment.keys().hasAll(['minSelections', 'maxSelections'])
+          || assignment.maxSelections >= assignment.minSelections);
+    }
+    function validChoiceChannelSurcharges(value) {
+      return value is map
+        && value.keys().hasOnly([
+          'หน้าร้าน', 'Openchat', 'Lineman', 'Grab', 'customerQr'
+        ])
+        && (!value.keys().hasAny(['หน้าร้าน']) || validMoney(value['หน้าร้าน']))
+        && (!value.keys().hasAny(['Openchat']) || validMoney(value.Openchat))
+        && (!value.keys().hasAny(['Lineman']) || validMoney(value.Lineman))
+        && (!value.keys().hasAny(['Grab']) || validMoney(value.Grab))
+        && (!value.keys().hasAny(['customerQr']) || validMoney(value.customerQr));
+    }
+    function validStrictOptionChoice(c, k, cls) {
+      return c.keys().hasOnly(k)
+        && c.id > ''
+        && c.name > ''
+        && c.active is bool
+        && c.displayOrder is int
+        && c.classification in cls
+        && c.surcharge is int && c.surcharge >= 0 && c.surcharge <= 5000;
+    }
+    function validStrictChoices0To9(cs, n, k, cls) {
+      return validStrictOptionChoice(cs[0], k, cls)
+        && (n <= 1 || validStrictOptionChoice(cs[1], k, cls))
+        && (n <= 2 || validStrictOptionChoice(cs[2], k, cls))
+        && (n <= 3 || validStrictOptionChoice(cs[3], k, cls))
+        && (n <= 4 || validStrictOptionChoice(cs[4], k, cls))
+        && (n <= 5 || validStrictOptionChoice(cs[5], k, cls))
+        && (n <= 6 || validStrictOptionChoice(cs[6], k, cls))
+        && (n <= 7 || validStrictOptionChoice(cs[7], k, cls))
+        && (n <= 8 || validStrictOptionChoice(cs[8], k, cls))
+        && (n <= 9 || validStrictOptionChoice(cs[9], k, cls));
+    }
+    function validPublicChoiceCore(c, k) {
+      return c.keys().hasOnly(k)
+        && c.surcharge is int && c.surcharge >= 0 && c.surcharge <= 5000;
+    }
+    function validCoreChoices0To9(cs, k) {
+      return validPublicChoiceCore(cs[0], k)
+        && validPublicChoiceCore(cs[1], k)
+        && validPublicChoiceCore(cs[2], k)
+        && validPublicChoiceCore(cs[3], k)
+        && validPublicChoiceCore(cs[4], k)
+        && validPublicChoiceCore(cs[5], k)
+        && validPublicChoiceCore(cs[6], k)
+        && validPublicChoiceCore(cs[7], k)
+        && validPublicChoiceCore(cs[8], k)
+        && validPublicChoiceCore(cs[9], k);
+    }
+    function validCoreChoices10To19(cs, n, k) {
+      return validPublicChoiceCore(cs[10], k)
+        && (n <= 11 || validPublicChoiceCore(cs[11], k))
+        && (n <= 12 || validPublicChoiceCore(cs[12], k))
+        && (n <= 13 || validPublicChoiceCore(cs[13], k))
+        && (n <= 14 || validPublicChoiceCore(cs[14], k))
+        && (n <= 15 || validPublicChoiceCore(cs[15], k))
+        && (n <= 16 || validPublicChoiceCore(cs[16], k))
+        && (n <= 17 || validPublicChoiceCore(cs[17], k))
+        && (n <= 18 || validPublicChoiceCore(cs[18], k))
+        && (n <= 19 || validPublicChoiceCore(cs[19], k));
+    }
+    function validPublicChoiceKeys0To9(cs, k) {
+      return cs[0].keys().hasOnly(k)
+        && cs[1].keys().hasOnly(k)
+        && cs[2].keys().hasOnly(k)
+        && cs[3].keys().hasOnly(k)
+        && cs[4].keys().hasOnly(k)
+        && cs[5].keys().hasOnly(k)
+        && cs[6].keys().hasOnly(k)
+        && cs[7].keys().hasOnly(k)
+        && cs[8].keys().hasOnly(k)
+        && cs[9].keys().hasOnly(k);
+    }
+    function validPublicChoiceKeys10To19(cs, k) {
+      return cs[10].keys().hasOnly(k)
+        && cs[11].keys().hasOnly(k)
+        && cs[12].keys().hasOnly(k)
+        && cs[13].keys().hasOnly(k)
+        && cs[14].keys().hasOnly(k)
+        && cs[15].keys().hasOnly(k)
+        && cs[16].keys().hasOnly(k)
+        && cs[17].keys().hasOnly(k)
+        && cs[18].keys().hasOnly(k)
+        && cs[19].keys().hasOnly(k);
+    }
+    function validPublicChoiceKeys20To29(cs, n, k) {
+      return cs[20].keys().hasOnly(k)
+        && (n <= 21 || cs[21].keys().hasOnly(k))
+        && (n <= 22 || cs[22].keys().hasOnly(k))
+        && (n <= 23 || cs[23].keys().hasOnly(k))
+        && (n <= 24 || cs[24].keys().hasOnly(k))
+        && (n <= 25 || cs[25].keys().hasOnly(k))
+        && (n <= 26 || cs[26].keys().hasOnly(k))
+        && (n <= 27 || cs[27].keys().hasOnly(k))
+        && (n <= 28 || cs[28].keys().hasOnly(k))
+        && (n <= 29 || cs[29].keys().hasOnly(k));
+    }
+    function validPublicChoiceKeys30To39(cs, n, k) {
+      return cs[30].keys().hasOnly(k)
+        && (n <= 31 || cs[31].keys().hasOnly(k))
+        && (n <= 32 || cs[32].keys().hasOnly(k))
+        && (n <= 33 || cs[33].keys().hasOnly(k))
+        && (n <= 34 || cs[34].keys().hasOnly(k))
+        && (n <= 35 || cs[35].keys().hasOnly(k))
+        && (n <= 36 || cs[36].keys().hasOnly(k))
+        && (n <= 37 || cs[37].keys().hasOnly(k))
+        && (n <= 38 || cs[38].keys().hasOnly(k))
+        && (n <= 39 || cs[39].keys().hasOnly(k));
+    }
+    function validPublicChoiceKeys40To49(cs, n, k) {
+      return cs[40].keys().hasOnly(k)
+        && (n <= 41 || cs[41].keys().hasOnly(k))
+        && (n <= 42 || cs[42].keys().hasOnly(k))
+        && (n <= 43 || cs[43].keys().hasOnly(k))
+        && (n <= 44 || cs[44].keys().hasOnly(k))
+        && (n <= 45 || cs[45].keys().hasOnly(k))
+        && (n <= 46 || cs[46].keys().hasOnly(k))
+        && (n <= 47 || cs[47].keys().hasOnly(k))
+        && (n <= 48 || cs[48].keys().hasOnly(k))
+        && (n <= 49 || cs[49].keys().hasOnly(k));
+    }
+    function validOptionChoices(choices) {
+      // Three-tier validation stays safely within Firestore's 1,000-expression ceiling:
+      // - Tier 1 (<=10 choices): strict key allowlist plus all 6 required fields.
+      // - Tier 2 (11..20 choices, covering live groups): key allowlist plus
+      //   strict integer surcharge bounds (0..5000) per choice.
+      // - Tier 3 (21..50 choices): per-choice key allowlist across all 50 slots
+      //   to block leaked private fields (everUsed, channelSurcharges).
+      // Full per-choice bounds remain enforced on canonical private
+      // optionGroups/{groupId}/choices/{choiceId} documents.
+      let n = choices.size();
+      let k = ['id', 'name', 'active', 'displayOrder', 'classification', 'surcharge', 'availabilityId'];
+      let cls = ['normal', 'premium'];
+      return choices is list
+        && n <= 50
+        && (n == 0
+          || (n <= 10
+            ? validStrictChoices0To9(choices, n, k, cls)
+            : (n <= 20
+              ? validCoreChoices0To9(choices, k)
+                && validCoreChoices10To19(choices, n, k)
+              : validPublicChoiceKeys0To9(choices, k)
+                && validPublicChoiceKeys10To19(choices, k)
+                && validPublicChoiceKeys20To29(choices, n, k)
+                && (n <= 30 || validPublicChoiceKeys30To39(choices, n, k))
+                && (n <= 40 || validPublicChoiceKeys40To49(choices, n, k)))));
+    }
+    function validOptionGroup(data, groupId) {
+      return data.keys().hasOnly([
+          'id', 'displayName', 'active', 'displayOrder', 'required',
+          'minSelections', 'maxSelections', 'allowDuplicates', 'pricingMode',
+          'choices'
+        ])
+        && data.keys().hasAll([
+          'id', 'displayName', 'active', 'displayOrder', 'required',
+          'minSelections', 'maxSelections', 'allowDuplicates', 'pricingMode',
+          'choices'
+        ])
+        && data.id == groupId
+        && validBoundedString(data.id, 120)
+        && validBoundedString(data.displayName, 120)
+        && data.displayName.size() > 0
+        && data.active is bool
+        && data.displayOrder is int
+        && data.displayOrder >= 0
+        && data.displayOrder <= 10000
+        && data.required is bool
+        && data.minSelections is int
+        && data.minSelections >= 0
+        && data.maxSelections is int
+        && data.maxSelections >= data.minSelections
+        && data.maxSelections <= 10
+        && data.allowDuplicates is bool
+        && data.pricingMode in ['legacy-topping', 'choice-surcharge']
+        && validOptionChoices(data.choices);
+    }
+    function validPrivateOptionGroup(data, groupId) {
+      return data.keys().hasOnly([
+          'id', 'displayName', 'active', 'displayOrder', 'required',
+          'minSelections', 'maxSelections', 'allowDuplicates', 'pricingMode'
+        ])
+        && data.keys().hasAll([
+          'id', 'displayName', 'active', 'displayOrder', 'required',
+          'minSelections', 'maxSelections', 'allowDuplicates', 'pricingMode'
+        ])
+        && data.id == groupId
+        && validBoundedString(data.id, 120)
+        && validBoundedString(data.displayName, 120)
+        && data.displayName.size() > 0
+        && data.active is bool
+        && data.displayOrder is int
+        && data.displayOrder >= 0
+        && data.displayOrder <= 10000
+        && data.required is bool
+        && data.minSelections is int
+        && data.minSelections >= 0
+        && data.maxSelections is int
+        && data.maxSelections >= data.minSelections
+        && data.maxSelections <= 10
+        && data.allowDuplicates is bool
+        && data.pricingMode in ['legacy-topping', 'choice-surcharge'];
+    }
+    function validPrivateOptionChoiceDocument(data) {
+      return data.keys().hasOnly([
+          'name', 'active', 'displayOrder', 'classification', 'surcharge',
+          'channelSurcharges', 'availabilityId', 'everUsed'
+        ])
+        && data.keys().hasAll([
+          'name', 'active', 'displayOrder', 'classification', 'surcharge',
+          'everUsed'
+        ])
+        && validBoundedString(data.name, 120)
+        && data.name.size() > 0
+        && data.active is bool
+        && data.displayOrder is int
+        && data.displayOrder >= 0
+        && data.displayOrder <= 10000
+        && data.classification in ['normal', 'premium']
+        && data.surcharge is int
+        && data.surcharge >= 0
+        && data.surcharge <= 5000
+        && (!data.keys().hasAny(['channelSurcharges'])
+          || validChoiceChannelSurcharges(data.channelSurcharges))
+        && data.everUsed is bool
+        && (!data.keys().hasAny(['availabilityId'])
+          || (validBoundedString(data.availabilityId, 120)
+            && data.availabilityId.size() > 0));
+    }
+    function validPublicAvailability(data) {
+      return data.keys().hasOnly(['availability']) && data.availability is map;
+    }
+    function validPublicRequestPolicy(data) {
+      return data.keys().hasOnly(['schemaVersion', 'fingerprint', 'productLimits'])
+        && data.keys().hasAll(['schemaVersion', 'fingerprint', 'productLimits'])
+        && data.schemaVersion in [2, 3]
+        && validBoundedString(data.fingerprint, 64)
+        && data.productLimits is map;
+    }
+    function validProjectionControlData(data) {
+      return (
+          (data.schemaVersion == 2
+            && data.keys().hasOnly(['schemaVersion', 'fingerprint', 'menuIds'])
+            && data.keys().hasAll(['schemaVersion', 'fingerprint', 'menuIds']))
+          || (data.schemaVersion == 3
+            && data.keys().hasOnly([
+              'schemaVersion', 'fingerprint', 'menuIds', 'optionGroupIds'
+            ])
+            && data.keys().hasAll([
+              'schemaVersion', 'fingerprint', 'menuIds', 'optionGroupIds'
+            ])
+            && data.optionGroupIds is list
+            && data.optionGroupIds.size() <= 20)
+        )
+        && validBoundedString(data.fingerprint, 64)
+        && data.menuIds is list
+        && data.menuIds.size() <= 100;
+    }
+    function validPrivateControlShape(data) {
+      return data.keys().hasOnly([
+          'schemaVersion', 'enabled', 'message', 'reason', 'updatedAt',
+          'updatedBy', 'changeId', 'disabledAt'
+        ])
+        && data.keys().hasAll([
+          'schemaVersion', 'enabled', 'message', 'reason', 'updatedAt',
+          'updatedBy', 'changeId', 'disabledAt'
+        ])
+        && data.schemaVersion == 1
+        && data.enabled is bool
+        && validBoundedString(data.message, 160)
+        && validBoundedString(data.reason, 200)
+        && data.reason.size() > 0
+        && data.updatedAt is timestamp
+        && validBoundedString(data.updatedBy, 128)
+        && validBoundedString(data.changeId, 128)
+        && ((data.enabled == true && data.disabledAt == null)
+          || (data.enabled == false && data.disabledAt is timestamp));
+    }
+    function validPrivateControl(data) {
+      return validPrivateControlShape(data)
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid
+        && (data.enabled == true || data.disabledAt == request.time);
+    }
+    function validPublicControl(data) {
+      return data.keys().hasOnly([
+          'schemaVersion', 'enabled', 'message', 'updatedAt', 'changeId'
+        ])
+        && data.keys().hasAll([
+          'schemaVersion', 'enabled', 'message', 'updatedAt', 'changeId'
+        ])
+        && data.schemaVersion == 1
+        && data.enabled is bool
+        && validBoundedString(data.message, 160)
+        && data.updatedAt == request.time
+        && validBoundedString(data.changeId, 128);
+    }
+    function validControlAudit(data, previousState, newState, changeId) {
+      return data.keys().hasOnly([
+          'eventType', 'controlSchemaVersion', 'previousState', 'newState',
+          'actorUid', 'reason', 'occurredAt', 'changeId'
+        ])
+        && data.keys().hasAll([
+          'eventType', 'controlSchemaVersion', 'previousState', 'newState',
+          'actorUid', 'reason', 'occurredAt', 'changeId'
+        ])
+        && data.eventType == 'control_change'
+        && data.controlSchemaVersion == 1
+        && data.previousState == previousState
+        && data.newState == newState
+        && data.actorUid == request.auth.uid
+        && validBoundedString(data.reason, 200)
+        && data.reason.size() > 0
+        && data.occurredAt == request.time
+        && data.changeId == changeId;
+    }
+    function validAtomicControlChange(privateData, previousState) {
+      let publicData = getAfter(/databases/$(database)/documents/publicSettings/customerOrdering).data;
+      let auditData = getAfter(/databases/$(database)/documents/customerOrderingAuditEvents/$(privateData.changeId)).data;
+      return validPrivateControl(privateData)
+        && validPublicControl(publicData)
+        && publicData.enabled == privateData.enabled
+        && publicData.message == privateData.message
+        && publicData.updatedAt == privateData.updatedAt
+        && publicData.changeId == privateData.changeId
+        && validControlAudit(
+          auditData,
+          previousState,
+          privateData.enabled ? 'enabled' : 'disabled',
+          privateData.changeId
+        );
+    }
+    function validOperationalAudit(data) {
+      return data.keys().hasOnly([
+          'eventType', 'outcome', 'actorUid', 'requestId', 'occurredAt',
+          'schemaVersion'
+        ])
+        && data.keys().hasAll([
+          'eventType', 'outcome', 'actorUid', 'requestId', 'occurredAt',
+          'schemaVersion'
+        ])
+        && data.schemaVersion == 1
+        && data.eventType in ['confirmation_attempt', 'request_decision']
+        && data.outcome in [
+          'confirmed', 'trusted_mismatch', 'already_processed',
+          'permission_failure', 'unexpected_failure', 'rejected'
+        ]
+        && data.actorUid == request.auth.uid
+        && validBoundedString(data.requestId, 128)
+        && data.occurredAt == request.time;
+    }
+    function validProductImage(data, productId) {
+      return validBoundedString(productId, 128)
+        && productId.size() > 0
+        && data.keys().hasOnly([
+          'dataUrl', 'mimeType', 'width', 'height', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasAll([
+          'dataUrl', 'mimeType', 'width', 'height', 'updatedAt', 'updatedBy'
+        ])
+        && data.dataUrl is string
+        && data.dataUrl.size() > 23
+        && data.dataUrl.size() <= 140000
+        && (
+          (data.dataUrl[0:23] == 'data:image/webp;base64,'
+            && data.mimeType == 'image/webp')
+          || (data.dataUrl[0:23] == 'data:image/jpeg;base64,'
+            && data.mimeType == 'image/jpeg')
+        )
+        && data.width is int
+        && data.width >= 1
+        && data.width <= 400
+        && data.height is int
+        && data.height >= 1
+        && data.height <= 400
+        && validBoundedString(data.updatedAt, 40)
+        && data.updatedAt.size() > 0
+        && data.updatedBy is string
+        && data.updatedBy == request.auth.uid
+        && data.updatedBy.size() <= 128;
+    }
+
+    match /publicMenu/{productId} {
+      allow get: if isAnonymousCustomer() || isAuthorizedStaff();
+      allow list: if (isAnonymousCustomer() || isAuthorizedStaff())
+        && request.query.limit <= 100;
+      allow create, update: if isAuthorizedStaff()
+        && validPublicMenu(request.resource.data, productId);
+      allow delete: if false;
+    }
+    match /optionGroups/{groupId} {
+      allow get: if isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && request.query.limit <= 20;
+      allow create, update: if isAuthorizedStaff()
+        && validPrivateOptionGroup(request.resource.data, groupId);
+      allow delete: if false;
+
+      match /choices/{choiceId} {
+        allow get: if isAuthorizedStaff();
+        allow list: if isAuthorizedStaff() && request.query.limit <= 51;
+        allow create: if isAuthorizedStaff()
+          && validBoundedString(choiceId, 120)
+          && choiceId.size() > 0
+          && validPrivateOptionChoiceDocument(request.resource.data);
+        allow update: if isAuthorizedStaff()
+          && validBoundedString(choiceId, 120)
+          && choiceId.size() > 0
+          && validPrivateOptionChoiceDocument(request.resource.data)
+          && (!resource.data.everUsed || request.resource.data.everUsed);
+        allow delete: if false;
+      }
+    }
+    match /publicOptionGroups/{groupId} {
+      allow get: if isAnonymousCustomer() || isAuthorizedStaff();
+      allow list: if (isAnonymousCustomer() || isAuthorizedStaff())
+        && request.query.limit <= 20;
+      allow create, update: if isAuthorizedStaff()
+        && validOptionGroup(request.resource.data, groupId);
+      allow delete: if false;
+    }
+    function validPublicPromotions(data) {
+      return data.keys().hasOnly([
+          'schemaVersion', 'storePromotion', 'productOverrides', 'choiceOverrides'
+        ])
+        && data.keys().hasAll([
+          'schemaVersion', 'storePromotion', 'productOverrides', 'choiceOverrides'
+        ])
+        && data.schemaVersion == 1
+        && (data.storePromotion == null || data.storePromotion is map)
+        && data.productOverrides is map
+        && data.choiceOverrides is map;
+    }
+
+    match /publicSettings/toppingAvailability {
+      allow get: if isAnonymousCustomer() || isAuthorizedStaff();
+      allow create, update: if isAuthorizedStaff()
+        && validPublicAvailability(request.resource.data);
+      allow delete: if false;
+    }
+    function validPublicPackagingPricing(data) {
+      return data.keys().hasOnly(['schemaVersion', 'walkInQr'])
+        && data.keys().hasAll(['schemaVersion', 'walkInQr'])
+        && data.schemaVersion == 1
+        && validMoney(data.walkInQr);
+    }
+
+    match /publicSettings/promotions {
+      allow get: if isAnonymousCustomer() || isAuthorizedStaff();
+      allow create, update: if isAuthorizedStaff()
+        && validPublicPromotions(request.resource.data);
+      allow delete: if false;
+    }
+    match /publicSettings/packagingPricing {
+      allow get: if isAnonymousCustomer() || isAuthorizedStaff();
+      allow create, update: if isAuthorizedStaff()
+        && validPublicPackagingPricing(request.resource.data);
+      allow delete: if false;
+    }
+    match /publicSettings/customerOrdering {
+      allow get: if isAnonymousCustomer() || isAuthorizedStaff();
+      allow create, update: if isAuthorizedStaff()
+        && validPublicControl(request.resource.data)
+        && getAfter(/databases/$(database)/documents/settings/customerOrdering).data.changeId
+          == request.resource.data.changeId
+        && getAfter(/databases/$(database)/documents/settings/customerOrdering).data.enabled
+          == request.resource.data.enabled
+        && getAfter(/databases/$(database)/documents/settings/customerOrdering).data.message
+          == request.resource.data.message;
+      allow delete: if false;
+    }
+    match /publicSettings/customerRequestPolicy {
+      allow get: if isAnonymousCustomer() || isAuthorizedStaff();
+      allow create: if isAuthorizedStaff()
+        && validPublicRequestPolicy(request.resource.data)
+        && getAfter(/databases/$(database)/documents/publicProjectionControl/current).data.fingerprint
+          == request.resource.data.fingerprint
+        && getAfter(/databases/$(database)/documents/publicProjectionControl/current).data.schemaVersion
+          == request.resource.data.schemaVersion;
+      allow update: if isAuthorizedStaff()
+        && validPublicRequestPolicy(request.resource.data)
+        && (resource.data.schemaVersion != 3
+          || request.resource.data.schemaVersion == 3)
+        && getAfter(/databases/$(database)/documents/publicProjectionControl/current).data.fingerprint
+          == request.resource.data.fingerprint
+        && getAfter(/databases/$(database)/documents/publicProjectionControl/current).data.schemaVersion
+          == request.resource.data.schemaVersion;
+      allow delete: if false;
+    }
+    match /customerOrderRequests/{requestId} {
+      allow create: if isAnonymousCustomer()
+        && validCustomerRequestCreate(request.resource.data, requestId);
+      allow get: if isAuthorizedStaff() || customerOwns(resource.data);
+      allow list: if isAuthorizedStaff() && request.query.limit <= 250;
+      allow update: if isAuthorizedStaff()
+        && (validStaffConfirmation() || validStaffRejection());
+      allow delete: if false;
+
+      match /items/{itemId} {
+        allow create: if isAnonymousCustomer()
+          && validCustomerItemDocument(request.resource.data, requestId, itemId)
+          && getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)).data.id == requestId
+          && getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)).data.ownerUid == request.auth.uid
+          && getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)).data.itemIds.hasAny([itemId]);
+        allow get: if isAuthorizedStaff()
+          || (isAnonymousCustomer() && resource.data.ownerUid == request.auth.uid);
+        allow list: if isAuthorizedStaff() && request.query.limit <= 12;
+        allow update, delete: if false;
+      }
+      match /itemGroups/{groupId} {
+        allow create: if isAnonymousCustomer()
+          && validCustomerItemGroup(request.resource.data, requestId, groupId)
+          && getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)).data.id == requestId
+          && getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)).data.itemGroupIds.hasAny([groupId]);
+        allow get: if isAuthorizedStaff();
+        allow list, update, delete: if false;
+      }
+    }
+    match /products/{productId} {
+      allow get: if isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && request.query.limit <= 100;
+      allow create, update: if isAuthorizedStaff();
+      allow delete: if false;
+    }
+    match /product_images/{productId} {
+      allow get: if isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && request.query.limit <= 100;
+      allow create, update: if isAuthorizedStaff()
+        && validProductImage(request.resource.data, productId);
+      allow delete: if isAuthorizedStaff();
+    }
+    match /orders/{orderId} {
+      allow get: if isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && request.query.limit <= 250;
+      allow create: if isAuthorizedStaff()
+        && request.resource.data.id == orderId
+        && validOrder(request.resource.data);
+      allow update: if isAuthorizedStaff()
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.businessDate == resource.data.businessDate
+        && request.resource.data.createdAt == resource.data.createdAt
+        && validStatus(request.resource.data.status)
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.total is number
+        && request.resource.data.total >= 0;
+      allow delete: if false;
+    }
+    match /counters/{businessDate} {
+      allow read, create, update: if isAuthorizedStaff();
+      allow delete: if false;
+    }
+    match /settings/customerOrdering {
+      allow get: if isAuthorizedStaff();
+      allow create: if isAuthorizedStaff()
+        && request.resource.data.enabled == false
+        && validAtomicControlChange(request.resource.data, 'missing');
+      allow update: if isAuthorizedStaff()
+        && validPrivateControlShape(resource.data)
+        && (
+          request.resource.data.enabled == false
+          || (resource.data.enabled == false
+            && request.resource.data.enabled == true
+            && canManageCustomerOrdering())
+        )
+        && validAtomicControlChange(
+          request.resource.data,
+          resource.data.enabled ? 'enabled' : 'disabled'
+        );
+      allow delete: if false;
+    }
+    match /settings/{document} {
+      allow read, create, update: if isAuthorizedStaff()
+        && document != 'customerOrdering';
+      allow delete: if false;
+    }
+    match /customerOrderingAuditEvents/{eventId} {
+      allow get: if isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && request.query.limit <= 250;
+      allow create: if isAuthorizedStaff()
+        && (
+          (eventId == request.resource.data.changeId
+            && validControlAudit(
+              request.resource.data,
+              request.resource.data.previousState,
+              request.resource.data.newState,
+              eventId
+            )
+            && getAfter(/databases/$(database)/documents/settings/customerOrdering).data.changeId == eventId
+            && getAfter(/databases/$(database)/documents/publicSettings/customerOrdering).data.changeId == eventId)
+          || validOperationalAudit(request.resource.data)
+        );
+      allow update, delete: if false;
+    }
+    match /publicProjectionControl/current {
+      allow get: if isAuthorizedStaff();
+      allow create: if isAuthorizedStaff()
+        && validProjectionControlData(request.resource.data)
+        && getAfter(/databases/$(database)/documents/publicSettings/customerRequestPolicy).data.fingerprint
+          == request.resource.data.fingerprint
+        && getAfter(/databases/$(database)/documents/publicSettings/customerRequestPolicy).data.schemaVersion
+          == request.resource.data.schemaVersion;
+      allow update: if isAuthorizedStaff()
+        && validProjectionControlData(request.resource.data)
+        && (resource.data.schemaVersion != 3
+          || request.resource.data.schemaVersion == 3)
+        && getAfter(/databases/$(database)/documents/publicSettings/customerRequestPolicy).data.fingerprint
+          == request.resource.data.fingerprint
+        && getAfter(/databases/$(database)/documents/publicSettings/customerRequestPolicy).data.schemaVersion
+          == request.resource.data.schemaVersion;
+      allow list, delete: if false;
+    }
+    match /users/{userId} {
+      allow get: if nonAnonymousUser() && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

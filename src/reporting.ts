@@ -182,12 +182,30 @@ export function aggregateSalesChannels(orders: ShopOrder[]) {
 
 export function completedSalesSummary(orders: ShopOrder[]) {
   const completed = orders.filter((order) => order.status === "completed");
+  const promoDiscountTotal = completed.reduce((sum, order) => {
+    if (Number.isFinite(order.promoDiscountTotal))
+      return sum + (order.promoDiscountTotal as number);
+    return (
+      sum +
+      order.items.reduce(
+        (itemSum, item) => itemSum + (item.discountAmount ?? 0) * item.quantity,
+        0,
+      )
+    );
+  }, 0);
+  const manualDiscountTotal = completed.reduce(
+    (sum, order) => sum + (Number.isFinite(order.discount) ? order.discount : 0),
+    0,
+  );
   return {
     completed,
     sales: completed.reduce((sum, order) => sum + order.total, 0),
     cups: completed
       .flatMap((order) => order.items)
       .reduce((sum, item) => sum + item.quantity, 0),
+    promoDiscountTotal,
+    manualDiscountTotal,
+    totalDiscount: promoDiscountTotal + manualDiscountTotal,
   };
 }
 
@@ -195,31 +213,51 @@ export function buildOrderExportRows(orders: ShopOrder[]) {
   return orders
     .filter((order) => order.status !== "pending")
     .flatMap((order) =>
-      order.items.map((item) => ({
-        เลขออเดอร์: order.id,
-        เลขคิว: order.queueNumber,
-        วันที่และเวลา: order.createdAt,
-        ชื่อลูกค้า: order.customerName,
-        สินค้า: item.productName,
-        "ท็อปปิ้ง/ตัวเลือก": (item.selectedOptions ?? []).join(", "),
-        จำนวน: item.quantity,
-        ราคาหลัก: item.priceBreakdown?.basePrice ?? item.basePrice,
-        ค่าพรีเมียม: item.priceBreakdown?.premiumIncludedSurcharge ?? 0,
-        ค่าเพิ่มพิเศษ: item.priceBreakdown?.extraToppingCharges ?? 0,
-        รูปแบบท็อปปิ้ง: toppingPackagingLabel(item),
-        ค่าบรรจุภัณฑ์ต่อถ้วย: item.packagingSurchargePerUnit ?? 0,
-        ค่าบรรจุภัณฑ์รวม:
-          item.packagingSurchargeTotal ??
-          (item.packagingSurchargePerUnit ?? 0) * item.quantity,
-        ราคาต่อชิ้น: item.unitPrice,
-        ยอดรวมรายการ: item.lineTotal ?? item.unitPrice * item.quantity,
-        ส่วนลดทั้งออเดอร์: order.discount,
-        ยอดสุทธิทั้งออเดอร์: order.total,
-        วิธีชำระเงิน: item.paymentMethod
-          ? paymentMethodLabel(item.paymentMethod)
-          : orderPaymentLabel(order),
-        ช่องทางการขาย: channelLabels[order.channel] ?? order.channel,
-        สถานะ: order.status === "completed" ? "พร้อมส่ง" : "ยกเลิก",
-      })),
+      order.items.map((item) => {
+        const promoDiscountPerUnit = item.discountAmount ?? 0;
+        const originalUnitPrice = item.originalUnitPrice ?? item.unitPrice;
+        const orderPromoDiscount =
+          order.promoDiscountTotal ??
+          order.items.reduce(
+            (sum, entry) => sum + (entry.discountAmount ?? 0) * entry.quantity,
+            0,
+          );
+        const promoSource =
+          item.appliedPromotion?.source === "store_default"
+            ? "โปรทั้งร้าน"
+            : item.appliedPromotion?.source === "item_override"
+              ? "โปรเฉพาะเมนู"
+              : "ไม่มี";
+        return {
+          เลขออเดอร์: order.id,
+          เลขคิว: order.queueNumber,
+          วันที่และเวลา: order.createdAt,
+          ชื่อลูกค้า: order.customerName,
+          สินค้า: item.productName,
+          "ท็อปปิ้ง/ตัวเลือก": (item.selectedOptions ?? []).join(", "),
+          จำนวน: item.quantity,
+          ราคาหลัก: item.priceBreakdown?.basePrice ?? item.basePrice,
+          ค่าพรีเมียม: item.priceBreakdown?.premiumIncludedSurcharge ?? 0,
+          ค่าเพิ่มพิเศษ: item.priceBreakdown?.extraToppingCharges ?? 0,
+          รูปแบบท็อปปิ้ง: toppingPackagingLabel(item),
+          ค่าบรรจุภัณฑ์ต่อถ้วย: item.packagingSurchargePerUnit ?? 0,
+          ค่าบรรจุภัณฑ์รวม:
+            item.packagingSurchargeTotal ??
+            (item.packagingSurchargePerUnit ?? 0) * item.quantity,
+          ราคาปกติต่อชิ้น: originalUnitPrice,
+          ส่วนลดโปรโมชั่นต่อชิ้น: promoDiscountPerUnit,
+          แหล่งโปรโมชั่น: promoSource,
+          ราคาต่อชิ้น: item.unitPrice,
+          ยอดรวมรายการ: item.lineTotal ?? item.unitPrice * item.quantity,
+          ส่วนลดโปรโมชั่นทั้งออเดอร์: orderPromoDiscount,
+          ส่วนลดทั้งออเดอร์: order.discount,
+          ยอดสุทธิทั้งออเดอร์: order.total,
+          วิธีชำระเงิน: item.paymentMethod
+            ? paymentMethodLabel(item.paymentMethod)
+            : orderPaymentLabel(order),
+          ช่องทางการขาย: channelLabels[order.channel] ?? order.channel,
+          สถานะ: order.status === "completed" ? "พร้อมส่ง" : "ยกเลิก",
+        };
+      }),
     );
 }

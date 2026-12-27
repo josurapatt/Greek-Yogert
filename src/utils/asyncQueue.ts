@@ -1,6 +1,7 @@
 export const AVAILABILITY_WRITE_TIMEOUT_MS = 15_000;
+export const CATALOGUE_WRITE_TIMEOUT_MS = 30_000;
 export const AVAILABILITY_TIMEOUT_MESSAGE =
-  "การบันทึกใช้เวลานานเกินไป กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่";
+  "การบันทึกใช้เวลานานกว่าปกติ ระบบอาจบันทึกข้อมูลแล้ว กรุณารอสักครู่หรือรีเฟรชเพื่อตรวจสอบ";
 
 export interface SerialQueue {
   enqueue<T>(task: () => Promise<T>): Promise<T>;
