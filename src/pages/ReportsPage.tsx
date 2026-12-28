@@ -79,10 +79,12 @@ export default function ReportsPage() {
   const queryEnd = bounds.end ?? todayStr;
 
   useEffect(() => {
-    if (!db) {
-      setOrders(localOrders);
-      return;
-    }
+    if (db) return;
+    setOrders(localOrders);
+  }, [localOrders]);
+
+  useEffect(() => {
+    if (!db) return;
     let active = true;
     setLoading(true);
     setLoadError("");
@@ -97,7 +99,7 @@ export default function ReportsPage() {
     return () => {
       active = false;
     };
-  }, [queryStart, queryEnd, localOrders]);
+  }, [queryStart, queryEnd]);
 
   const [managedCategories] = useState(() => loadManagedCategories());
   const [categoryOverrides] = useState(() => loadProductCategoryOverrides());
@@ -229,13 +231,20 @@ export default function ReportsPage() {
   };
 
   const exportExcel = async () => {
-    if (!complete) throw new Error("ไม่สามารถส่งออกข้อมูลที่โหลดไม่ครบ");
-    const XLSX = await import("xlsx");
-    const rows = buildOrderExportRows(exportable);
-    const sheet = XLSX.utils.json_to_sheet(rows);
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, "Orders");
-    XLSX.writeFile(book, `GreekMore-${queryStart}-${queryEnd}.xlsx`);
+    try {
+      setLoadError("");
+      if (!complete) throw new Error("ไม่สามารถส่งออกข้อมูลที่โหลดไม่ครบ");
+      const XLSX = await import("xlsx");
+      const rows = buildOrderExportRows(exportable);
+      const sheet = XLSX.utils.json_to_sheet(rows);
+      const book = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(book, sheet, "Orders");
+      XLSX.writeFile(book, `GreekMore-${queryStart}-${queryEnd}.xlsx`);
+    } catch (cause) {
+      setLoadError(
+        cause instanceof Error ? cause.message : "ส่งออกข้อมูล Excel ไม่สำเร็จ",
+      );
+    }
   };
 
   const Chart = ({

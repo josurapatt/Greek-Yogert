@@ -22,21 +22,32 @@ export default function CustomerStatusPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!db || !uid || !requestId) return;
     let active = true;
+    let seq = 0;
+    setRequest(null);
+    setError("");
+    if (!db || !uid || !requestId) {
+      return () => {
+        active = false;
+      };
+    }
+    const firestore = db;
     const stop = onSnapshot(
-      doc(db, "customerOrderRequests", requestId),
+      doc(firestore, "customerOrderRequests", requestId),
       (snapshot) => {
+        if (!active) return;
+        const snapshotSeq = ++seq;
         if (!snapshot.exists()) {
+          setRequest(null);
           setError("ไม่พบคำขอ");
           return;
         }
         void hydrateCustomerRequest(
-          db!,
+          firestore,
           snapshot.data() as CustomerOrderRequest,
         )
           .then((value) => {
-            if (!active) return;
+            if (!active || snapshotSeq !== seq) return;
             if (value.ownerUid !== uid) {
               setError("ไม่มีสิทธิ์ดูคำขอนี้");
               return;
@@ -47,9 +58,16 @@ export default function CustomerStatusPage() {
             setError("");
             setRequest(value);
           })
-          .catch(() => active && setError("ข้อมูลรายการสินค้าไม่ครบ"));
+          .catch(() => {
+            if (active && snapshotSeq === seq)
+              setError("ข้อมูลรายการสินค้าไม่ครบ");
+          });
       },
-      () => setError("ไม่สามารถเปิดสถานะคำขอได้"),
+      () => {
+        if (!active) return;
+        seq += 1;
+        setError("ไม่สามารถเปิดสถานะคำขอได้");
+      },
     );
     return () => {
       active = false;

@@ -69,5 +69,5 @@ function createFirestore(firebaseApp: FirebaseApp): Firestore {
 export const auth = app ? getAuth(app) : null;
 export const db = app ? createFirestore(app) : null;
 export const authPersistenceReady = auth
-  ? setPersistence(auth, browserLocalPersistence)
+  ? setPersistence(auth, browserLocalPersistence).catch(() => undefined)
   : Promise.resolve();

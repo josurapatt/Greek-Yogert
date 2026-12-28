@@ -64,6 +64,7 @@ export default function OrderDetailPage() {
     setLoadingOrder(true);
     void getOrderById(db, id)
       .then((value) => active && setLoadedOrder(value))
+      .catch(() => active && setError("เปิดออเดอร์ไม่สำเร็จ"))
       .finally(() => active && setLoadingOrder(false));
     return () => {
       active = false;
@@ -80,6 +81,7 @@ export default function OrderDetailPage() {
     return (
       <div className="page">
         <div className="empty">
+          {error && <p className="validation">{error}</p>}
           <h2>ไม่พบออเดอร์</h2>
           <Link className="primary" to="/queue">
             กลับไปหน้าคิว

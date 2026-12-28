@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 import { useAuth, useData } from "../store";
@@ -46,7 +46,14 @@ export default function CustomerOrderingOperationsPanel({
   mode = "full",
 }: Props) {
   const { user } = useAuth();
-  const { products, toppingAvailability, customerRequests } = useData();
+  const {
+    products,
+    toppingAvailability,
+    customerRequests,
+    optionGroups,
+    promotions,
+    packagingPricing,
+  } = useData();
   const [control, setControl] = useState<PrivateCustomerOrderingControl | null>(
     null,
   );
@@ -64,61 +71,91 @@ export default function CustomerOrderingOperationsPanel({
 
   const showControls = mode !== "indicators-only";
   const showIndicators = mode !== "controls-only";
-
-  const refresh = useCallback(async () => {
-    if (!db || !showIndicators) return;
-    try {
-      const result = await loadOperationalIndicators(db, {
-        pending: customerRequests,
-        products,
-        availability: toppingAvailability,
-      });
-      setIndicators(result.indicators);
-      setControl(result.control);
-    } catch {
-      setIndicators((current) => [
-        ...current.filter((item) => item.id !== "monitoring-load"),
-        {
-          id: "monitoring-load",
-          label: "การโหลดตัวชี้วัด",
-          severity: "critical",
-          detail: "โหลดข้อมูลแบบจำกัดไม่สำเร็จ ต้องตรวจสอบด้วยตนเอง",
-        },
-      ]);
-    }
-  }, [customerRequests, products, showIndicators, toppingAvailability]);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    if (!db) return;
-    let active = true;
-    const stop = showControls
-      ? onSnapshot(
-          doc(db, "settings", "customerOrdering"),
-          (snapshot) => {
-            if (!active) return;
-            if (!snapshot.exists()) {
-              setControl(null);
-              setControlMissing(true);
-              setControlMalformed(false);
-              return;
-            }
-            setControlMissing(false);
-            const value = snapshot.data() as PrivateCustomerOrderingControl;
-            const valid =
-              value.schemaVersion === customerOrderingControlSchemaVersion &&
-              typeof value.enabled === "boolean";
-            setControl(valid ? value : null);
-            setControlMalformed(!valid);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const refresh = useCallback(
+    async (isActive: () => boolean = () => mountedRef.current) => {
+      if (!db || !showIndicators) return;
+      try {
+        const result = await loadOperationalIndicators(db, {
+          pending: customerRequests,
+          products,
+          availability: toppingAvailability,
+          optionGroups,
+          promotions,
+          packagingPricing,
+        });
+        if (!isActive()) return;
+        setIndicators(result.indicators);
+        setControl(result.control);
+      } catch {
+        if (!isActive()) return;
+        setIndicators((current) => [
+          ...current.filter((item) => item.id !== "monitoring-load"),
+          {
+            id: "monitoring-load",
+            label: "การโหลดตัวชี้วัด",
+            severity: "critical",
+            detail: "โหลดข้อมูลแบบจำกัดไม่สำเร็จ ต้องตรวจสอบด้วยตนเอง",
           },
-          () => active && setControlMalformed(true),
-        )
-      : () => undefined;
-    if (showIndicators) void refresh();
+        ]);
+      }
+    },
+    [
+      customerRequests,
+      optionGroups,
+      packagingPricing,
+      products,
+      promotions,
+      showIndicators,
+      toppingAvailability,
+    ],
+  );
+
+  useEffect(() => {
+    if (!db || !showControls) return;
+    let active = true;
+    const stop = onSnapshot(
+      doc(db, "settings", "customerOrdering"),
+      (snapshot) => {
+        if (!active) return;
+        if (!snapshot.exists()) {
+          setControl(null);
+          setControlMissing(true);
+          setControlMalformed(false);
+          return;
+        }
+        setControlMissing(false);
+        const value = snapshot.data() as PrivateCustomerOrderingControl;
+        const valid =
+          value.schemaVersion === customerOrderingControlSchemaVersion &&
+          typeof value.enabled === "boolean";
+        setControl(valid ? value : null);
+        setControlMalformed(!valid);
+      },
+      () => active && setControlMalformed(true),
+    );
     return () => {
       active = false;
       stop();
     };
-  }, [refresh, showControls, showIndicators]);
+  }, [showControls]);
+
+  useEffect(() => {
+    if (!showIndicators) return;
+    let active = true;
+    void refresh(() => active);
+    return () => {
+      active = false;
+    };
+  }, [refresh, showIndicators]);
 
   const change = async (enabled: boolean) => {
     if (!db || !user || busy) return;

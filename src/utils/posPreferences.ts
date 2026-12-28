@@ -231,6 +231,8 @@ export function saveSoundEnabled(enabled: boolean): void {
   notifyPrefsChanged();
 }
 
+let notificationAudioContext: AudioContext | null = null;
+
 export function playNotificationBeep(): boolean {
   try {
     const AudioCtor =
@@ -238,7 +240,17 @@ export function playNotificationBeep(): boolean {
       (window as typeof window & { webkitAudioContext?: typeof AudioContext })
         .webkitAudioContext;
     if (!AudioCtor) return false;
-    const context = new AudioCtor();
+    if (
+      !notificationAudioContext ||
+      notificationAudioContext.state === "closed"
+    ) {
+      notificationAudioContext = new AudioCtor();
+    }
+    if (notificationAudioContext.state === "suspended")
+      void Promise.resolve(notificationAudioContext.resume()).catch(
+        () => undefined,
+      );
+    const context = notificationAudioContext;
     const oscillator = context.createOscillator();
     const gain = context.createGain();
     oscillator.frequency.value = 880;

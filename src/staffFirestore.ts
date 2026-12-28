@@ -14,7 +14,7 @@ import {
   type QueryDocumentSnapshot,
 } from "firebase/firestore";
 import { waitingForShop } from "./customerOrder";
-import type { CustomerOrderRequest, ShopOrder } from "./types";
+import type { CartItem, CustomerOrderRequest, ShopOrder } from "./types";
 import { hydrateCustomerRequest } from "./customerRequestChunks";
 
 export const staffPageSize = 50;
@@ -90,12 +90,65 @@ export function subscribePendingCustomerRequests(
   let legacyRows: CustomerOrderRequest[] = [];
   let v2Full = false;
   let legacyFull = false;
+  let v2Gen = 0;
+  let legacyGen = 0;
+  const v2ItemCache = new Map<string, CartItem[]>();
+  const isPersistedV2 = (value: unknown): boolean => {
+    if (!value || typeof value !== "object") return false;
+    const record = value as { schemaVersion?: unknown };
+    return record.schemaVersion === 2 && !("items" in record);
+  };
   const emit = () => {
     if (!active) return;
     const rows = uniqueById([...v2Rows, ...legacyRows]).sort(
       (left, right) => customerRequestTime(left) - customerRequestTime(right),
     );
     onRows(rows, v2Full || legacyFull);
+  };
+  const hydrateSnapshot = async (
+    snapshot: {
+      docs: Array<{ id: string; data(): unknown }>;
+      size: number;
+    },
+    isLatest: () => boolean,
+    acceptRows: (rows: CustomerOrderRequest[], full: boolean) => void,
+    cacheV2Items?: Map<string, CartItem[]>,
+  ) => {
+    const results = await Promise.allSettled(
+      snapshot.docs.map((entry) => {
+        const data = entry.data();
+        return hydrateCustomerRequest(
+          firestore,
+          data as CustomerOrderRequest,
+          cacheV2Items && isPersistedV2(data)
+            ? cacheV2Items.get(entry.id)
+            : undefined,
+        );
+      }),
+    );
+    if (!active || !isLatest()) return;
+    const rows: CustomerOrderRequest[] = [];
+    let failure: unknown;
+    let rejectedCount = 0;
+    results.forEach((result, index) => {
+      const entry = snapshot.docs[index];
+      if (result.status === "fulfilled") {
+        rows.push(result.value);
+        if (cacheV2Items && isPersistedV2(entry.data()))
+          cacheV2Items.set(entry.id, result.value.items);
+        return;
+      }
+      rejectedCount += 1;
+      if (failure === undefined) failure = result.reason;
+      if (cacheV2Items && isPersistedV2(entry.data()))
+        cacheV2Items.delete(entry.id);
+    });
+    if (failure !== undefined)
+      onError(
+        failure instanceof Error ? failure : new Error("Hydration failed"),
+      );
+    if (!rows.length && rejectedCount > 0) return;
+    acceptRows(rows, snapshot.size === staffPageSize);
   };
   const v2Query = query(
     collection(firestore, "customerOrderRequests"),
@@ -112,47 +165,48 @@ export function subscribePendingCustomerRequests(
   const stopV2 = onSnapshot(
     v2Query,
     (snapshot) => {
-      void Promise.all(
-        snapshot.docs.map((entry) =>
-          hydrateCustomerRequest(
-            firestore,
-            entry.data() as CustomerOrderRequest,
-          ),
-        ),
-      )
-        .then((rows) => {
-          if (!active) return;
+      const generation = ++v2Gen;
+      const presentIds = new Set(snapshot.docs.map((entry) => entry.id));
+      for (const cachedId of [...v2ItemCache.keys()]) {
+        if (!presentIds.has(cachedId)) v2ItemCache.delete(cachedId);
+      }
+      void hydrateSnapshot(
+        snapshot,
+        () => active && generation === v2Gen,
+        (rows, full) => {
           v2Rows = rows;
-          v2Full = snapshot.size === staffPageSize;
+          v2Full = full;
           emit();
-        })
-        .catch((cause) => active && onError(cause));
+        },
+        v2ItemCache,
+      );
     },
     (cause) => active && onError(cause),
   );
   const stopLegacy = onSnapshot(
     legacyQuery,
     (snapshot) => {
-      void Promise.all(
-        snapshot.docs.map((entry) =>
-          hydrateCustomerRequest(
-            firestore,
-            entry.data() as CustomerOrderRequest,
-          ),
-        ),
-      )
-        .then((rows) => {
-          if (!active) return;
+      const generation = ++legacyGen;
+      const docs = snapshot.docs.filter(
+        (entry) => !isPersistedV2(entry.data()),
+      );
+      void hydrateSnapshot(
+        { docs, size: snapshot.size },
+        () => active && generation === legacyGen,
+        (rows, full) => {
           legacyRows = rows;
-          legacyFull = snapshot.size === staffPageSize;
+          legacyFull = full;
           emit();
-        })
-        .catch((cause) => active && onError(cause));
+        },
+      );
     },
     (cause) => active && onError(cause),
   );
   return () => {
     active = false;
+    v2Gen += 1;
+    legacyGen += 1;
+    v2ItemCache.clear();
     stopV2();
     stopLegacy();
   };

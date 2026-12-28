@@ -208,6 +208,7 @@ export function normalizeProduct(product: Product): Product {
     basePrice;
   prices.Grab =
     product.channelPrices?.Grab ??
+    product.channelPrices?.Lineman ??
     seeded?.channelPrices?.Grab ??
     prices.Lineman;
   const normalizedDisabledSource =

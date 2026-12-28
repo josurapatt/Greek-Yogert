@@ -49,13 +49,25 @@ export default function CustomerRequestDetailPage() {
   );
 
   useEffect(() => {
+    setLoadedRequest(null);
+    setError("");
+    setPaymentAttempted(false);
+    setPayments({});
+    setRejectOpen(false);
+    setRejectReason("");
+  }, [id]);
+
+  useEffect(() => {
     if (!db || !id || cachedRequest) {
       setLoadingRequest(false);
       return;
     }
     let active = true;
-    void getCustomerRequestById(db, id)
+    const firestore = db;
+    setLoadingRequest(true);
+    void getCustomerRequestById(firestore, id)
       .then((value) => active && setLoadedRequest(value))
+      .catch(() => active && setError("เปิดคำขอไม่สำเร็จ"))
       .finally(() => active && setLoadingRequest(false));
     return () => {
       active = false;
@@ -82,7 +94,11 @@ export default function CustomerRequestDetailPage() {
         <Link className="back-link" to="/customer-requests">
           <ArrowLeft /> กลับคำขอลูกค้า
         </Link>
-        <div className="empty">ไม่พบคำขอที่รอยืนยัน</div>
+        {error ? (
+          <p className="validation">{error}</p>
+        ) : (
+          <div className="empty">ไม่พบคำขอที่รอยืนยัน</div>
+        )}
       </div>
     );
 
@@ -129,7 +145,13 @@ export default function CustomerRequestDetailPage() {
       dismissCustomerRequest(id);
       navigate("/customer-requests");
     } catch (cause) {
-      await reconcile();
+      try {
+        await reconcile();
+      } catch {
+        console.error("Customer request reconciliation failed", {
+          requestId: id,
+        });
+      }
       setError(cause instanceof Error ? cause.message : "ปฏิเสธไม่สำเร็จ");
     } finally {
       setBusy(false);

@@ -28,9 +28,14 @@ import {
   serializePrivateOptionChoice,
   serializePrivateOptionGroup,
 } from "./optionCataloguePersistence";
-import type { OptionGroup, Product, PublicOptionGroup } from "./types";
+import type {
+  OptionChoice,
+  OptionGroup,
+  Product,
+  PublicOptionGroup,
+} from "./types";
 
-export const optionGroupReadLimit = maxOptionGroupsPerCatalogue;
+export const optionGroupReadLimit = maxOptionGroupsPerCatalogue + 1;
 
 export interface PrivateCatalogueWriter {
   set(reference: DocumentReference, data: DocumentData): unknown;
@@ -143,8 +148,66 @@ export function subscribePrivateOptionGroups(
   update: (groups: OptionGroup[]) => void,
   onError?: (cause: Error) => void,
 ): Unsubscribe {
-  let childUnsubscribes: Unsubscribe[] = [];
-  let generation = 0;
+  interface ChildEntry {
+    unsubscribe: Unsubscribe;
+    metadata: { id: string; data(): unknown };
+    choices: OptionChoice[] | null;
+  }
+  let stopped = false;
+  let subscribing = false;
+  const groups = new Map<string, OptionGroup>();
+  const children = new Map<string, ChildEntry>();
+  const pending = new Set<string>();
+  const emit = () => {
+    if (stopped || pending.size) return;
+    try {
+      update(mergeOptionGroupsWithFallback([...groups.values()]));
+    } catch (cause) {
+      onError?.(
+        cause instanceof Error
+          ? cause
+          : new Error("Invalid option catalogue"),
+      );
+    }
+  };
+  const subscribeChild = (id: string, entry: ChildEntry) => {
+    entry.unsubscribe = onSnapshot(
+      query(
+        collection(firestore, "optionGroups", id, "choices"),
+        orderBy("displayOrder"),
+        limit(optionChoiceReadLimit),
+      ),
+      (choices) => {
+        if (stopped || children.get(id) !== entry) return;
+        try {
+          assertOptionChoiceCount(id, choices.docs.length);
+          const normalizedChoices = choices.docs.map((choice) =>
+            normalizePrivateOptionChoiceDocument(choice.id, choice.data()),
+          );
+          entry.choices = normalizedChoices;
+          groups.set(
+            id,
+            normalizePrivateOptionGroupDocument(
+              id,
+              entry.metadata.data(),
+              normalizedChoices,
+            ),
+          );
+          pending.delete(id);
+          if (!subscribing) emit();
+        } catch (cause) {
+          onError?.(
+            cause instanceof Error
+              ? cause
+              : new Error("Invalid option group"),
+          );
+        }
+      },
+      (cause) => {
+        if (!stopped && children.get(id) === entry) onError?.(cause);
+      },
+    );
+  };
   const stopGroups = onSnapshot(
     query(
       collection(firestore, "optionGroups"),
@@ -152,64 +215,56 @@ export function subscribePrivateOptionGroups(
       limit(optionGroupReadLimit),
     ),
     (snapshot) => {
-      generation += 1;
-      const currentGeneration = generation;
-      childUnsubscribes.forEach((unsubscribe) => unsubscribe());
-      childUnsubscribes = [];
-      const groups = new Map<string, OptionGroup>();
-      const canonical = snapshot.docs.filter((group) => {
+      if (stopped) return;
+      const currentIds = new Set<string>();
+      const canonicalDocs: Array<{ id: string; data(): unknown }> = [];
+      snapshot.docs.forEach((group) => {
         try {
           const legacy = normalizeLegacyPrivateOptionGroupDocument(
             group.id,
             group.data(),
           );
-          if (legacy) groups.set(group.id, legacy);
-          return !legacy;
+          if (legacy) {
+            groups.set(group.id, legacy);
+            currentIds.add(group.id);
+            return;
+          }
         } catch (cause) {
           onError?.(
             cause instanceof Error ? cause : new Error("Invalid option group"),
           );
-          return false;
+          return;
         }
+        canonicalDocs.push(group);
+        currentIds.add(group.id);
       });
-      const pending = new Set(canonical.map((group) => group.id));
-      const emit = () => {
-        if (currentGeneration !== generation || pending.size) return;
-        try {
-          update(mergeOptionGroupsWithFallback([...groups.values()]));
-        } catch (cause) {
-          onError?.(
-            cause instanceof Error
-              ? cause
-              : new Error("Invalid option catalogue"),
-          );
-        }
-      };
-      canonical.forEach((group) => {
-        const unsubscribe = onSnapshot(
-          query(
-            collection(firestore, "optionGroups", group.id, "choices"),
-            orderBy("displayOrder"),
-            limit(optionChoiceReadLimit),
-          ),
-          (choices) => {
+      const canonicalIds = new Set(
+        canonicalDocs.map((group) => group.id),
+      );
+      for (const [id, entry] of [...children.entries()]) {
+        if (canonicalIds.has(id)) continue;
+        entry.unsubscribe();
+        children.delete(id);
+        pending.delete(id);
+      }
+      for (const id of [...groups.keys()]) {
+        if (!currentIds.has(id)) groups.delete(id);
+      }
+      const newChildren: Array<{ id: string; entry: ChildEntry }> = [];
+      canonicalDocs.forEach((group) => {
+        const existing = children.get(group.id);
+        if (existing) {
+          existing.metadata = group;
+          if (existing.choices !== null) {
             try {
-              assertOptionChoiceCount(group.id, choices.docs.length);
               groups.set(
                 group.id,
                 normalizePrivateOptionGroupDocument(
                   group.id,
                   group.data(),
-                  choices.docs.map((choice) =>
-                    normalizePrivateOptionChoiceDocument(
-                      choice.id,
-                      choice.data(),
-                    ),
-                  ),
+                  existing.choices,
                 ),
               );
-              pending.delete(group.id);
-              emit();
             } catch (cause) {
               onError?.(
                 cause instanceof Error
@@ -217,20 +272,35 @@ export function subscribePrivateOptionGroups(
                   : new Error("Invalid option group"),
               );
             }
-          },
-          (cause) => onError?.(cause),
-        );
-        childUnsubscribes.push(unsubscribe);
+          }
+          return;
+        }
+        const entry: ChildEntry = {
+          unsubscribe: () => undefined,
+          metadata: group,
+          choices: null,
+        };
+        children.set(group.id, entry);
+        pending.add(group.id);
+        newChildren.push({ id: group.id, entry });
       });
-      if (!canonical.length) emit();
+      subscribing = true;
+      try {
+        newChildren.forEach(({ id, entry }) => subscribeChild(id, entry));
+      } finally {
+        subscribing = false;
+      }
+      emit();
     },
     (cause) => onError?.(cause),
   );
   return () => {
-    generation += 1;
+    stopped = true;
     stopGroups();
-    childUnsubscribes.forEach((unsubscribe) => unsubscribe());
-    childUnsubscribes = [];
+    children.forEach((entry) => entry.unsubscribe());
+    children.clear();
+    pending.clear();
+    groups.clear();
   };
 }
 
@@ -245,7 +315,17 @@ export function subscribePublicOptionGroups(
       orderBy("displayOrder"),
       limit(optionGroupReadLimit),
     ),
-    (snapshot) => update(publicGroupsFromDocuments(snapshot.docs)),
+    (snapshot) => {
+      try {
+        update(publicGroupsFromDocuments(snapshot.docs));
+      } catch (cause) {
+        onError?.(
+          cause instanceof Error
+            ? cause
+            : new Error("Invalid option catalogue"),
+        );
+      }
+    },
     (cause) => onError?.(cause),
   );
 }
