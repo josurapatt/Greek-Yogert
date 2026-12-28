@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -200,7 +201,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       unsubscribe();
     };
   }, []);
-  const login = async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string) => {
     setAuthorizationError("");
     if (auth) {
       await signInWithEmailAndPassword(auth, email, password);
@@ -210,26 +211,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error("กรุณากรอกอีเมลและรหัสผ่านอย่างน้อย 6 ตัวอักษร");
     localStorage.setItem("gym-demo-email", email.trim());
     setUser({ uid: "demo-user", email: email.trim() });
-  };
-  const logout = async () => {
+  }, []);
+  const logout = useCallback(async () => {
     if (auth) await signOut(auth);
     localStorage.removeItem("gym-demo-email");
     setUser(null);
-  };
+  }, []);
+  const value = useMemo<AuthValue>(
+    () => ({
+      user,
+      loading,
+      isDemo: !firebaseReady,
+      isAnonymous: Boolean(user?.isAnonymous),
+      authorizationError,
+      login,
+      logout,
+    }),
+    [user, loading, authorizationError, login, logout],
+  );
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        loading,
-        isDemo: !firebaseReady,
-        isAnonymous: Boolean(user?.isAnonymous),
-        authorizationError,
-        login,
-        logout,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+    <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
   );
 }
 
@@ -329,51 +330,55 @@ export function DataProvider({ children }: { children: ReactNode }) {
     optionGroupsRef.current = optionGroups;
   }, [optionGroups]);
 
-  const loadProductsAndCatalogue = async (
-    firestore: Firestore,
-    forceRefresh = false,
-  ): Promise<{ products: Product[]; catalogue: OptionGroup[] }> => {
-    if (
-      !forceRefresh &&
-      productsRef.current.length > 0 &&
-      optionGroupsRef.current.length > 0
-    ) {
-      return {
-        products: productsRef.current.map(normalizeProduct),
-        catalogue: optionGroupsRef.current,
-      };
-    }
-    const [current, catalogue] = await Promise.all([
-      getDocs(query(collection(firestore, "products"), limit(100))),
-      readPrivateOptionGroups(firestore),
-    ]);
-    const products = current.docs.map((entry) =>
-      normalizeProduct(entry.data() as Product),
-    );
-    productsRef.current = products;
-    optionGroupsRef.current = catalogue;
-    return { products, catalogue };
-  };
-
-  const runWithContentionRetry = async <T,>(
-    task: () => Promise<T>,
-  ): Promise<T> => {
-    try {
-      return await task();
-    } catch (cause) {
-      const code =
-        cause &&
-        typeof cause === "object" &&
-        "code" in cause &&
-        typeof cause.code === "string"
-          ? cause.code.toLowerCase()
-          : "";
-      if (code.includes("aborted")) {
-        return task();
+  const loadProductsAndCatalogue = useCallback(
+    async (
+      firestore: Firestore,
+      forceRefresh = false,
+    ): Promise<{ products: Product[]; catalogue: OptionGroup[] }> => {
+      if (
+        !forceRefresh &&
+        productsRef.current.length > 0 &&
+        optionGroupsRef.current.length > 0
+      ) {
+        return {
+          products: productsRef.current.map(normalizeProduct),
+          catalogue: optionGroupsRef.current,
+        };
       }
-      throw cause;
-    }
-  };
+      const [current, catalogue] = await Promise.all([
+        getDocs(query(collection(firestore, "products"), limit(100))),
+        readPrivateOptionGroups(firestore),
+      ]);
+      const products = current.docs.map((entry) =>
+        normalizeProduct(entry.data() as Product),
+      );
+      productsRef.current = products;
+      optionGroupsRef.current = catalogue;
+      return { products, catalogue };
+    },
+    [],
+  );
+
+  const runWithContentionRetry = useCallback(
+    async <T,>(task: () => Promise<T>): Promise<T> => {
+      try {
+        return await task();
+      } catch (cause) {
+        const code =
+          cause &&
+          typeof cause === "object" &&
+          "code" in cause &&
+          typeof cause.code === "string"
+            ? cause.code.toLowerCase()
+            : "";
+        if (code.includes("aborted")) {
+          return task();
+        }
+        throw cause;
+      }
+    },
+    [],
+  );
   const [orders, setOrders] = useState<ShopOrder[]>(() =>
     firebaseReady ? [] : readLocal(ORDERS_KEY, []),
   );
@@ -591,114 +596,132 @@ export function DataProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  const replaceOrder = async (
-    id: string,
-    draft: OrderDraft,
-    existingOrder?: ShopOrder,
-  ) =>
-    trackSaving(async () => {
-      const current =
-        orders.find((order) => order.id === id) ??
-        existingOrder ??
-        (db ? await getOrderById(db, id) : null);
-      if (!current) throw new Error("ไม่พบออเดอร์ที่ต้องการแก้ไข");
-      const paymentError = validatePaymentMethod(
-        draft.channel,
-        draft.paymentMethod,
-      );
-      if (paymentError) throw new Error(paymentError);
-      const items = prepareOrderItems(
-        draft.items,
-        products,
-        draft.channel,
-        toppings,
-        toppingAvailability,
-        optionGroups,
-        orderSurchargeChannel(current, draft.channel),
-        promotions,
-        undefined,
-        packagingPricing,
-      );
-      const totals = orderTotals(items, draft.discount);
-      const patch = toFirestoreData({
-        customerName: draft.customerName.trim() || "ลูกค้าทั่วไป",
-        channel: draft.channel,
-        paymentMethod: draft.paymentMethod,
-        items,
-        ...totals,
-        updatedAt: new Date().toISOString(),
-      });
-      if (db) await updateDoc(doc(db, "orders", id), patch);
-      else
-        setOrders((rows) =>
-          rows.map((order) =>
-            order.id === id ? { ...order, ...patch } : order,
-          ),
+  const replaceOrder = useCallback(
+    async (id: string, draft: OrderDraft, existingOrder?: ShopOrder) =>
+      trackSaving(async () => {
+        const current =
+          orders.find((order) => order.id === id) ??
+          existingOrder ??
+          (db ? await getOrderById(db, id) : null);
+        if (!current) throw new Error("ไม่พบออเดอร์ที่ต้องการแก้ไข");
+        const paymentError = validatePaymentMethod(
+          draft.channel,
+          draft.paymentMethod,
         );
-    });
-
-  const setOrderStatus = async (id: string, status: ShopOrder["status"]) =>
-    trackSaving(async () => {
-      const now = new Date().toISOString();
-      const patch: Partial<ShopOrder> = { status, updatedAt: now };
-      if (status === "completed") patch.completedAt = now;
-      if (status === "cancelled") patch.cancelledAt = now;
-      if (status === "pending") {
-        patch.completedAt = undefined;
-        patch.cancelledAt = undefined;
-      }
-      if (db) {
-        const firebasePatch =
-          status === "pending"
-            ? { ...patch, completedAt: deleteField(), cancelledAt: deleteField() }
-            : patch;
-        await setDoc(doc(db, "orders", id), firebasePatch, { merge: true });
-      } else
-        setOrders((rows) =>
-          rows.map((order) =>
-            order.id === id ? { ...order, ...patch } : order,
-          ),
+        if (paymentError) throw new Error(paymentError);
+        const items = prepareOrderItems(
+          draft.items,
+          products,
+          draft.channel,
+          toppings,
+          toppingAvailability,
+          optionGroups,
+          orderSurchargeChannel(current, draft.channel),
+          promotions,
+          undefined,
+          packagingPricing,
         );
-    });
+        const totals = orderTotals(items, draft.discount);
+        const patch = toFirestoreData({
+          customerName: draft.customerName.trim() || "ลูกค้าทั่วไป",
+          channel: draft.channel,
+          paymentMethod: draft.paymentMethod,
+          items,
+          ...totals,
+          updatedAt: new Date().toISOString(),
+        });
+        if (db) await updateDoc(doc(db, "orders", id), patch);
+        else
+          setOrders((rows) =>
+            rows.map((order) =>
+              order.id === id ? { ...order, ...patch } : order,
+            ),
+          );
+      }),
+    [
+      trackSaving,
+      orders,
+      products,
+      toppingAvailability,
+      optionGroups,
+      promotions,
+      packagingPricing,
+    ],
+  );
 
-  const writePublicProjectionChanges = (
-    transaction: Parameters<typeof writePrivateOptionGroup>[0],
-    firestore: Firestore,
-    current: PublicProjection,
-    next: PublicProjection,
-  ) => {
-    const plan = publicProjectionWritePlan(current, next);
-    plan.menuIds.forEach((id) =>
-      transaction.set(doc(firestore, "publicMenu", id), next.menu[id]),
-    );
-    plan.optionGroupIds.forEach((id) =>
-      transaction.set(
-        doc(firestore, "publicOptionGroups", id),
-        next.optionGroups[id],
-      ),
-    );
-    if (plan.updatePromotions)
-      transaction.set(
-        doc(firestore, "publicSettings", "promotions"),
-        next.promotions,
-      );
-    if (plan.updatePackagingPricing)
-      transaction.set(
-        doc(firestore, "publicSettings", "packagingPricing"),
-        next.packagingPricing,
-      );
-    if (!plan.updatePolicyAndControl) return;
-    transaction.set(
-      doc(firestore, "publicSettings", "customerRequestPolicy"),
-      next.requestPolicy,
-    );
-    transaction.set(
-      doc(firestore, "publicProjectionControl", publicProjectionControlId),
-      next.control,
-    );
-  };
+  const setOrderStatus = useCallback(
+    async (id: string, status: ShopOrder["status"]) =>
+      trackSaving(async () => {
+        const now = new Date().toISOString();
+        const patch: Partial<ShopOrder> = { status, updatedAt: now };
+        if (status === "completed") patch.completedAt = now;
+        if (status === "cancelled") patch.cancelledAt = now;
+        if (status === "pending") {
+          patch.completedAt = undefined;
+          patch.cancelledAt = undefined;
+        }
+        if (db) {
+          const firebasePatch =
+            status === "pending"
+              ? {
+                  ...patch,
+                  completedAt: deleteField(),
+                  cancelledAt: deleteField(),
+                }
+              : patch;
+          await setDoc(doc(db, "orders", id), firebasePatch, { merge: true });
+        } else
+          setOrders((rows) =>
+            rows.map((order) =>
+              order.id === id ? { ...order, ...patch } : order,
+            ),
+          );
+      }),
+    [trackSaving],
+  );
 
-  const saveProduct = async (product: Product) => {
+  const writePublicProjectionChanges = useCallback(
+    (
+      transaction: Parameters<typeof writePrivateOptionGroup>[0],
+      firestore: Firestore,
+      current: PublicProjection,
+      next: PublicProjection,
+    ) => {
+      const plan = publicProjectionWritePlan(current, next);
+      plan.menuIds.forEach((id) =>
+        transaction.set(doc(firestore, "publicMenu", id), next.menu[id]),
+      );
+      plan.optionGroupIds.forEach((id) =>
+        transaction.set(
+          doc(firestore, "publicOptionGroups", id),
+          next.optionGroups[id],
+        ),
+      );
+      if (plan.updatePromotions)
+        transaction.set(
+          doc(firestore, "publicSettings", "promotions"),
+          next.promotions,
+        );
+      if (plan.updatePackagingPricing)
+        transaction.set(
+          doc(firestore, "publicSettings", "packagingPricing"),
+          next.packagingPricing,
+        );
+      if (!plan.updatePolicyAndControl) return;
+      transaction.set(
+        doc(firestore, "publicSettings", "customerRequestPolicy"),
+        next.requestPolicy,
+      );
+      transaction.set(
+        doc(firestore, "publicProjectionControl", publicProjectionControlId),
+        next.control,
+      );
+    },
+    [],
+  );
+
+  const saveProduct = useCallback(
+    async (product: Product) => {
     const normalized = normalizeProduct(product);
     if (db) {
       const firestore = db;
@@ -832,12 +855,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
       setProducts(prepared.products);
       setOptionGroups(prepared.catalogue);
     }
-  };
+    },
+    [
+      loadProductsAndCatalogue,
+      optionGroups,
+      products,
+      runWithContentionRetry,
+      writePublicProjectionChanges,
+    ],
+  );
 
-  const saveOptionGroup = async (
-    group: OptionGroup,
-    previous?: OptionGroup,
-  ) => {
+  const saveOptionGroup = useCallback(
+    async (group: OptionGroup, previous?: OptionGroup) => {
     const normalized = normalizeOptionGroup(group);
     if (db) {
       const firestore = db;
@@ -963,9 +992,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
       });
       setOptionGroups(prepared.catalogue);
     }
-  };
+    },
+    [
+      optionGroups,
+      products,
+      runWithContentionRetry,
+      writePublicProjectionChanges,
+    ],
+  );
 
-  const savePromotions = async (next: PromotionsSettings) => {
+  const savePromotions = useCallback(
+    async (next: PromotionsSettings) => {
     const normalized: PromotionsSettings = {
       ...normalizePromotionsSettings(next),
       updatedAt: new Date().toISOString(),
@@ -1060,9 +1097,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
     } else {
       setPromotions(normalized);
     }
-  };
+    },
+    [
+      loadProductsAndCatalogue,
+      runWithContentionRetry,
+      writePublicProjectionChanges,
+    ],
+  );
 
-  const savePackagingPricing = async (next: SeparatedPackagingPricing) => {
+  const savePackagingPricing = useCallback(
+    async (next: SeparatedPackagingPricing) => {
     const normalized: SeparatedPackagingPricing = {
       ...normalizePackagingPricing(next),
       updatedAt: new Date().toISOString(),
@@ -1159,9 +1203,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
     } else {
       setPackagingPricing(normalized);
     }
-  };
+    },
+    [
+      loadProductsAndCatalogue,
+      runWithContentionRetry,
+      writePublicProjectionChanges,
+    ],
+  );
 
-  const setToppingAvailability = async (id: string, available: boolean) => {
+  const setToppingAvailability = useCallback(
+    async (id: string, available: boolean) => {
     if (db) {
       const firestore = db;
       return catalogueWriteQueueRef.current.enqueue(() => {
@@ -1263,15 +1314,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
         );
       });
     } else setAvailability((current) => ({ ...current, [id]: available }));
-  };
+    },
+    [
+      loadProductsAndCatalogue,
+      runWithContentionRetry,
+      writePublicProjectionChanges,
+    ],
+  );
 
-  const importBackup = async (data: {
-    products: Product[];
-    orders: ShopOrder[];
-    optionGroups?: OptionGroup[];
-    promotions?: PromotionsSettings;
-    packagingPricing?: SeparatedPackagingPricing;
-  }) => {
+  const importBackup = useCallback(
+    async (data: {
+      products: Product[];
+      orders: ShopOrder[];
+      optionGroups?: OptionGroup[];
+      promotions?: PromotionsSettings;
+      packagingPricing?: SeparatedPackagingPricing;
+    }) => {
     if (
       !Array.isArray(data.products) ||
       !Array.isArray(data.orders) ||
@@ -1394,35 +1452,67 @@ export function DataProvider({ children }: { children: ReactNode }) {
         setPackagingPricing(normalizePackagingPricing(data.packagingPricing));
       setOrders(data.orders);
     }
-  };
+    },
+    [optionGroups],
+  );
 
-  const dismissCustomerRequest = (id: string) =>
-    setCustomerRequests((rows) => removeCustomerRequest(rows, id));
-  const value = {
-    products,
-    optionGroups,
-    promotions,
-    packagingPricing,
-    catalogueError,
-    syncError,
-    orders,
-    customerRequests,
-    toppingAvailability,
-    loading,
-    isSaving: savingCount > 0,
-    queueIncomplete,
-    customerRequestsIncomplete,
-    dismissCustomerRequest,
-    submitOrder,
-    replaceOrder,
-    setOrderStatus,
-    saveProduct,
-    saveOptionGroup,
-    savePromotions,
-    savePackagingPricing,
-    setToppingAvailability,
-    importBackup,
-  };
+  const dismissCustomerRequest = useCallback(
+    (id: string) =>
+      setCustomerRequests((rows) => removeCustomerRequest(rows, id)),
+    [],
+  );
+  const value = useMemo<DataValue>(
+    () => ({
+      products,
+      optionGroups,
+      promotions,
+      packagingPricing,
+      catalogueError,
+      syncError,
+      orders,
+      customerRequests,
+      toppingAvailability,
+      loading,
+      isSaving: savingCount > 0,
+      queueIncomplete,
+      customerRequestsIncomplete,
+      dismissCustomerRequest,
+      submitOrder,
+      replaceOrder,
+      setOrderStatus,
+      saveProduct,
+      saveOptionGroup,
+      savePromotions,
+      savePackagingPricing,
+      setToppingAvailability,
+      importBackup,
+    }),
+    [
+      products,
+      optionGroups,
+      promotions,
+      packagingPricing,
+      catalogueError,
+      syncError,
+      orders,
+      customerRequests,
+      toppingAvailability,
+      loading,
+      savingCount,
+      queueIncomplete,
+      customerRequestsIncomplete,
+      dismissCustomerRequest,
+      submitOrder,
+      replaceOrder,
+      setOrderStatus,
+      saveProduct,
+      saveOptionGroup,
+      savePromotions,
+      savePackagingPricing,
+      setToppingAvailability,
+      importBackup,
+    ],
+  );
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }
 
@@ -1478,109 +1568,126 @@ export function CartProvider({ children }: { children: ReactNode }) {
     if (firebaseReady) localStorage.removeItem("gym-cart-v1");
     else localStorage.setItem("gym-cart-v1", JSON.stringify(items));
   }, [items]);
-  const add = (item: CartItem) =>
-    setItems((rows) => {
-      const exact = rows.find(
-        (entry) =>
-          entry.productId === item.productId &&
-          normalizeToppingPackaging(entry.toppingPackaging) ===
-            normalizeToppingPackaging(item.toppingPackaging) &&
-          JSON.stringify(entry.selectedOptionIds) ===
-            JSON.stringify(item.selectedOptionIds),
-      );
-      return exact
-        ? rows.map((entry) =>
-            entry.id === exact.id
-              ? applyCartItemUpdate(entry, {
-                  quantity: entry.quantity + item.quantity,
-                })
-              : entry,
-          )
-        : [...rows, item];
-    });
-  const update = (id: string, patch: Partial<CartItem>) =>
-    setItems((rows) =>
-      rows.map((item) =>
-        item.id === id ? applyCartItemUpdate(item, patch) : item,
+  const add = useCallback(
+    (item: CartItem) =>
+      setItems((rows) => {
+        const exact = rows.find(
+          (entry) =>
+            entry.productId === item.productId &&
+            normalizeToppingPackaging(entry.toppingPackaging) ===
+              normalizeToppingPackaging(item.toppingPackaging) &&
+            JSON.stringify(entry.selectedOptionIds) ===
+              JSON.stringify(item.selectedOptionIds),
+        );
+        return exact
+          ? rows.map((entry) =>
+              entry.id === exact.id
+                ? applyCartItemUpdate(entry, {
+                    quantity: entry.quantity + item.quantity,
+                  })
+                : entry,
+            )
+          : [...rows, item];
+      }),
+    [],
+  );
+  const update = useCallback(
+    (id: string, patch: Partial<CartItem>) =>
+      setItems((rows) =>
+        rows.map((item) =>
+          item.id === id ? applyCartItemUpdate(item, patch) : item,
+        ),
       ),
-    );
-  const remove = (id: string) =>
-    setItems((rows) => rows.filter((item) => item.id !== id));
-  const duplicate = (id: string) =>
-    setItems((rows) => {
-      const item = rows.find((entry) => entry.id === id);
-      return item
-        ? [
-            ...rows,
-            applyCartItemUpdate(
-              { ...item, id: crypto.randomUUID() },
-              { quantity: 1 },
-            ),
-          ]
-        : rows;
-    });
-  const clear = () => {
+    [],
+  );
+  const remove = useCallback(
+    (id: string) => setItems((rows) => rows.filter((item) => item.id !== id)),
+    [],
+  );
+  const duplicate = useCallback(
+    (id: string) =>
+      setItems((rows) => {
+        const item = rows.find((entry) => entry.id === id);
+        return item
+          ? [
+              ...rows,
+              applyCartItemUpdate(
+                { ...item, id: crypto.randomUUID() },
+                { quantity: 1 },
+              ),
+            ]
+          : rows;
+      }),
+    [],
+  );
+  const clear = useCallback(() => {
     setItems([]);
     setEditingOrder(null);
     setChannel(null);
-  };
-  const cancelEdit = () => {
+  }, []);
+  const cancelEdit = useCallback(() => {
     setItems([]);
     setEditingOrder(null);
-  };
-  const editOrder = (
-    order: ShopOrder,
-    products: Product[],
-    availability: ToppingAvailability = {},
-    optionGroups?: OptionGroup[],
-    promotions?: PromotionsSettings,
-    packagingPricing?: SeparatedPackagingPricing,
-  ) => {
-    setItems(
-      repriceCartItems(
-        order.items.map((item) => ({
-          ...item,
-          id: crypto.randomUUID(),
-          selectedChannel: order.channel,
-        })),
-        products,
-        order.channel,
-        toppings,
-        availability,
-        optionGroups,
-        orderSurchargeChannel(order, order.channel),
-        promotions,
-        undefined,
-        packagingPricing,
-      ),
-    );
-    setEditingOrder(order);
-    setChannel(order.channel);
-  };
-  const changeChannel = (
-    nextChannel: OrderChannel,
-    products: Product[],
-    availability: ToppingAvailability = {},
-    optionGroups?: OptionGroup[],
-    promotions?: PromotionsSettings,
-    packagingPricing?: SeparatedPackagingPricing,
-  ) => {
-    setItems((rows) =>
-      repriceCartItems(
-        rows,
-        products,
-        nextChannel,
-        toppings,
-        availability,
-        optionGroups,
-        orderSurchargeChannel(editingOrder, nextChannel),
-        promotions,
-        undefined,
-        packagingPricing,
-      ),
-    );
-    setChannel(nextChannel);
-  };
+  }, []);
+  const editOrder = useCallback(
+    (
+      order: ShopOrder,
+      products: Product[],
+      availability: ToppingAvailability = {},
+      optionGroups?: OptionGroup[],
+      promotions?: PromotionsSettings,
+      packagingPricing?: SeparatedPackagingPricing,
+    ) => {
+      setItems(
+        repriceCartItems(
+          order.items.map((item) => ({
+            ...item,
+            id: crypto.randomUUID(),
+            selectedChannel: order.channel,
+          })),
+          products,
+          order.channel,
+          toppings,
+          availability,
+          optionGroups,
+          orderSurchargeChannel(order, order.channel),
+          promotions,
+          undefined,
+          packagingPricing,
+        ),
+      );
+      setEditingOrder(order);
+      setChannel(order.channel);
+    },
+    [],
+  );
+  const changeChannel = useCallback(
+    (
+      nextChannel: OrderChannel,
+      products: Product[],
+      availability: ToppingAvailability = {},
+      optionGroups?: OptionGroup[],
+      promotions?: PromotionsSettings,
+      packagingPricing?: SeparatedPackagingPricing,
+    ) => {
+      setItems((rows) =>
+        repriceCartItems(
+          rows,
+          products,
+          nextChannel,
+          toppings,
+          availability,
+          optionGroups,
+          orderSurchargeChannel(editingOrder, nextChannel),
+          promotions,
+          undefined,
+          packagingPricing,
+        ),
+      );
+      setChannel(nextChannel);
+    },
+    [editingOrder],
+  );
   const revalidate = useCallback(
     (
       products: Product[],
@@ -1607,25 +1714,38 @@ export function CartProvider({ children }: { children: ReactNode }) {
     },
     [channel, editingOrder],
   );
+  const value = useMemo<CartValue>(
+    () => ({
+      items,
+      editingOrder,
+      channel,
+      add,
+      update,
+      remove,
+      duplicate,
+      clear,
+      cancelEdit,
+      editOrder,
+      changeChannel,
+      revalidate,
+    }),
+    [
+      items,
+      editingOrder,
+      channel,
+      add,
+      update,
+      remove,
+      duplicate,
+      clear,
+      cancelEdit,
+      editOrder,
+      changeChannel,
+      revalidate,
+    ],
+  );
   return (
-    <CartContext.Provider
-      value={{
-        items,
-        editingOrder,
-        channel,
-        add,
-        update,
-        remove,
-        duplicate,
-        clear,
-        cancelEdit,
-        editOrder,
-        changeChannel,
-        revalidate,
-      }}
-    >
-      {children}
-    </CartContext.Provider>
+    <CartContext.Provider value={value}>{children}</CartContext.Provider>
   );
 }
 

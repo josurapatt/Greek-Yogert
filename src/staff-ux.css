@@ -18,21 +18,6 @@
   margin-top: 0.8rem;
 }
 
-.queue-item-detail {
-  min-width: 0;
-  padding: 0.7rem 0.8rem;
-  border-radius: 14px;
-  background: #f8f7fa;
-}
-
-.queue-item-detail p,
-.queue-item-detail small {
-  display: block;
-  margin: 0.25rem 0 0;
-  color: #716b79;
-  overflow-wrap: anywhere;
-}
-
 .queue-detail-footer {
   display: flex;
   flex-wrap: wrap;
@@ -167,17 +152,9 @@
   font-weight: 800;
 }
 
-.availability-toggle.sold-out,
-.sold-out-label {
+.availability-toggle.sold-out {
   background: #f9dde2;
   color: #a53d52;
-}
-
-.sold-out-label {
-  border-radius: 999px;
-  padding: 0.15rem 0.4rem;
-  font-size: 0.72rem;
-  font-weight: 800;
 }
 
 .choice:disabled,
@@ -1156,45 +1133,6 @@
 .promo-pill.muted-pill {
   background: #f0ecf5;
   color: #665b73;
-}
-
-.price-promo-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.38rem;
-  min-width: 0;
-}
-
-.price-original {
-  color: #8b7b95;
-  font-size: 0.85rem;
-  text-decoration: line-through;
-  white-space: nowrap;
-}
-
-.price-discounted {
-  color: #b42318;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.promo-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-  background: #fde8e8;
-  color: #b42318;
-  font-size: 0.72rem;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.promo-saving-text {
-  display: block;
-  color: #2f7d44 !important;
-  font-weight: 700;
 }
 
 .promo-saving-row b {

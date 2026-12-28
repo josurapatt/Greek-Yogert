@@ -6,10 +6,10 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 - **Last verified:** 2026-12-28 (Asia/Bangkok)
 - **Repository:** `josurapatt/Greek-Yogert`
-- **Integrated branch:** `main` (App/Production baseline `f562ba8` + PR #45, PR #46, and Lean workflow docs; always verify live `HEAD` via Git)
-- **Active PRs:** None for application code (Draft PR #39 closed; PR #38, #40–#43, #45–#46 all merged).
+- **Integrated branch:** `main` (App/Production baseline `f562ba8` + PR #45, PR #46, PR #47 Package A, and Lean workflow docs; always verify live `HEAD` via Git)
+- **Active PRs:** Draft PR for Package B (`perf/package-b-bundle-split-and-performance`) — pending review (no merge, no Production deploy).
 - **Configurable Catalogue workstream:** Closed (WP-CC-01, 02, 03, 05 complete; WP-CC-04 dropped).
-- **Package A fixes (local branch):** `fix/package-a-high-bugs-and-listeners` implements 10 reliability/auth/listener/cache fixes with lint, `tsc -b`, and tests passing (67/67 files, 605 passed | 1 skipped); pending Draft PR and review.
+- **Package B (Bundle Split & Performance):** `perf/package-b-bundle-split-and-performance` reduces `index-*.js` from 637.90 kB → 346.96 kB (clears Vite `>600 kB` warning) and `index-*.css` from 113.93 kB → 39.49 kB for `/order`, with `tsc -b`, `oxlint`, `vitest` (67/67 files, 606 passed | 1 skipped), and `validateAppCheckBundle.mjs` passing.
 
 ## Live Environment State
 

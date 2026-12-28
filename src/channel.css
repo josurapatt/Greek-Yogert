@@ -147,11 +147,6 @@
   width: auto;
 }
 
-.packaging-detail {
-  display: block;
-  margin: 0.2rem 0;
-  color: #676174;
-}
 .invalid-item {
   border: 2px solid #d7586c;
   background: #fffafb;
@@ -173,19 +168,6 @@
 .snapshot-line {
   display: block;
   margin-top: 0.4rem;
-}
-.price-breakdown {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.45rem;
-  margin-top: 1rem;
-}
-.price-breakdown span {
-  background: #f4f1f8;
-  border-radius: 10px;
-  padding: 0.45rem 0.65rem;
-  font-size: 0.78rem;
-  color: #625b70;
 }
 .extra-grid {
   margin-bottom: 0.8rem;

@@ -37,13 +37,50 @@ const REPORT_RANGES: Array<{ key: ReportTimeRange; label: string }> = [
   { key: "all", label: "ทั้งหมด" },
 ];
 
-const moneyDecimal = (value: number) =>
-  new Intl.NumberFormat("th-TH", {
-    style: "currency",
-    currency: "THB",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(value);
+const moneyDecimalFormatter = new Intl.NumberFormat("th-TH", {
+  style: "currency",
+  currency: "THB",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+const moneyDecimal = (value: number) => moneyDecimalFormatter.format(value);
+
+const ranked = (values: string[]): [string, number][] => {
+  const counts = new Map<string, number>();
+  for (const value of values)
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+};
+
+function Chart({
+  title,
+  rows,
+}: {
+  title: string;
+  rows: [string, number][];
+}) {
+  return (
+    <article className="report-card">
+      <h2>{title}</h2>
+      {rows.slice(0, 6).map(([name, value], index) => (
+        <div className="bar-row" key={name}>
+          <span>{name}</span>
+          <div>
+            <i
+              style={{
+                width: `${Math.max(8, (value / (rows[0]?.[1] || 1)) * 100)}%`,
+              }}
+            />
+          </div>
+          <b>{value}</b>
+          {index === 0 && <small>อันดับ 1</small>}
+        </div>
+      ))}
+      {!rows.length && <p className="muted">ยังไม่มีข้อมูลในช่วงนี้</p>}
+    </article>
+  );
+}
 
 export default function ReportsPage() {
   const { orders: localOrders, products } = useData();
@@ -134,11 +171,14 @@ export default function ReportsPage() {
     cups,
     promoDiscountTotal,
     totalDiscount,
-  } = completedSalesSummary(inRange);
+  } = useMemo(() => completedSalesSummary(inRange), [inRange]);
   const exportable = inRange.filter((order) => order.status !== "pending");
 
-  const channelReport = aggregateSalesChannels(valid);
-  const paymentReport = aggregatePaymentMethodSales(valid);
+  const channelReport = useMemo(() => aggregateSalesChannels(valid), [valid]);
+  const paymentReport = useMemo(
+    () => aggregatePaymentMethodSales(valid),
+    [valid],
+  );
 
   const lmSales =
     channelReport.channels.find((c) => c.channel === "Lineman")?.sales ?? 0;
@@ -171,27 +211,29 @@ export default function ReportsPage() {
     ...channelReport.hourly.map((entry) => entry.total),
   );
 
-  const ranked = (values: string[]) =>
-    Object.entries(
-      values.reduce<Record<string, number>>(
-        (result, name) => ({ ...result, [name]: (result[name] ?? 0) + 1 }),
-        {},
+  const topProducts = useMemo(
+    () =>
+      ranked(
+        valid.flatMap((order) =>
+          order.items.flatMap((item) =>
+            Array(item.quantity).fill(item.productName),
+          ),
+        ),
       ),
-    ).sort((a, b) => b[1] - a[1]);
-
-  const topProducts = ranked(
-    valid.flatMap((order) =>
-      order.items.flatMap((item) =>
-        Array(item.quantity).fill(item.productName),
-      ),
-    ),
+    [valid],
   );
-  const topToppings = ranked(
-    valid.flatMap((order) =>
-      order.items.flatMap((item) =>
-        item.selectedOptions.flatMap((name) => Array(item.quantity).fill(name)),
+  const topToppings = useMemo(
+    () =>
+      ranked(
+        valid.flatMap((order) =>
+          order.items.flatMap((item) =>
+            item.selectedOptions.flatMap((name) =>
+              Array(item.quantity).fill(name),
+            ),
+          ),
+        ),
       ),
-    ),
+    [valid],
   );
 
   const activeExclusionCount =
@@ -246,33 +288,6 @@ export default function ReportsPage() {
       );
     }
   };
-
-  const Chart = ({
-    title,
-    rows,
-  }: {
-    title: string;
-    rows: [string, number][];
-  }) => (
-    <article className="report-card">
-      <h2>{title}</h2>
-      {rows.slice(0, 6).map(([name, value], index) => (
-        <div className="bar-row" key={name}>
-          <span>{name}</span>
-          <div>
-            <i
-              style={{
-                width: `${Math.max(8, (value / (rows[0]?.[1] || 1)) * 100)}%`,
-              }}
-            />
-          </div>
-          <b>{value}</b>
-          {index === 0 && <small>อันดับ 1</small>}
-        </div>
-      ))}
-      {!rows.length && <p className="muted">ยังไม่มีข้อมูลในช่วงนี้</p>}
-    </article>
-  );
 
   return (
     <div className="page v4-reports-page">

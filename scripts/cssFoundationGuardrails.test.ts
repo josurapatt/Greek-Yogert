@@ -60,23 +60,57 @@ describe("Phase V4-0 CSS foundation guardrails", () => {
     }
   });
 
-  it("imports all stylesheets deterministically in src/main.tsx in strict cascade order", () => {
+  it("imports shared stylesheets deterministically in src/main.tsx in strict cascade order", () => {
     const main = readFileSync(resolve(process.cwd(), "src/main.tsx"), "utf8");
     expect(main).not.toContain("\r\n");
 
     const expectedOrder = [
       'import "./tokens.css";',
       'import "./styles.css";',
-      'import "./channel.css";',
-      'import "./catalogue.css";',
-      'import "./staff-ux.css";',
-      'import "./report.css";',
+      'import "./product-modal.css";',
       'import "./customer.css";',
     ];
 
     let lastIndex = -1;
     for (const statement of expectedOrder) {
       const idx = main.indexOf(statement);
+      expect(idx, `Missing import: ${statement}`).toBeGreaterThan(-1);
+      expect(idx, `Out-of-order import: ${statement}`).toBeGreaterThan(lastIndex);
+      lastIndex = idx;
+    }
+
+    const staffOnlyStylesheets = [
+      "channel.css",
+      "catalogue.css",
+      "staff-ux.css",
+      "report.css",
+      "staff-pos-v4.css",
+      "staff-catalogue-v4.css",
+    ];
+    for (const stylesheet of staffOnlyStylesheets) {
+      expect(main).not.toContain(stylesheet);
+    }
+  });
+
+  it("imports Staff-only stylesheets deterministically in src/StaffApp.tsx in strict cascade order (LF)", () => {
+    const staffApp = readFileSync(
+      resolve(process.cwd(), "src/StaffApp.tsx"),
+      "utf8",
+    );
+    expect(staffApp).not.toContain("\r\n");
+
+    const expectedOrder = [
+      'import "./channel.css";',
+      'import "./catalogue.css";',
+      'import "./staff-ux.css";',
+      'import "./report.css";',
+      'import "./staff-pos-v4.css";',
+      'import "./staff-catalogue-v4.css";',
+    ];
+
+    let lastIndex = -1;
+    for (const statement of expectedOrder) {
+      const idx = staffApp.indexOf(statement);
       expect(idx, `Missing import: ${statement}`).toBeGreaterThan(-1);
       expect(idx, `Out-of-order import: ${statement}`).toBeGreaterThan(lastIndex);
       lastIndex = idx;
