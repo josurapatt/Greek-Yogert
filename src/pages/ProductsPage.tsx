@@ -222,7 +222,6 @@ export default function ProductsPage() {
 
   // Promotions Tab state
   const [storePromoOpen, setStorePromoOpen] = useState(false);
-  const [itemPromoModalOpen, setItemPromoModalOpen] = useState(false);
   const [promoSearch, setPromoSearch] = useState("");
   const [promoProductTarget, setPromoProductTarget] = useState<Product | null>(
     null,
@@ -359,7 +358,6 @@ export default function ProductsPage() {
       }
       setSaved(editing.id);
       setEditing(null);
-      setItemPromoModalOpen(false);
       setTimeout(() => setSaved(""), 1800);
     } catch (cause) {
       setSaveError(
@@ -1907,25 +1905,6 @@ export default function ProductsPage() {
               ...promotions,
               storePromotion: nextStorePromotion,
             });
-          }}
-        />
-      )}
-
-      {itemPromoModalOpen && editing && (
-        <PromotionOverrideModal
-          title={`ส่วนลดเฉพาะเมนู ${editing.name}`}
-          subtitle="กำหนดส่วนลดแยกตามช่องทาง และระยะเวลาเป็นเวลาไทย (UTC+7)"
-          initial={editing.promotion}
-          basePrices={{
-            walkInQr: getProductPrice(editing, "หน้าร้าน"),
-            lineman: getProductPrice(editing, "Lineman"),
-            grab: getProductPrice(editing, "Grab"),
-          }}
-          onClose={() => setItemPromoModalOpen(false)}
-          onSave={(nextConfig) => {
-            change("promotion", nextConfig);
-            setSaveError("");
-            setItemPromoModalOpen(false);
           }}
         />
       )}

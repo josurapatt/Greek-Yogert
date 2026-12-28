@@ -55,13 +55,6 @@ const common = {
   extraPremiumPrice: 15,
   active: true,
 };
-export const platformExtraToppingIds = [
-  "granola-banana",
-  "granola-berry",
-  "granola-chocolate",
-  "granola-honey",
-  "biscoff",
-];
 
 const storefrontRules: ChannelToppingRules = {
   allowDuplicateToppings: true,

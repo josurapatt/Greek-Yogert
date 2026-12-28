@@ -68,14 +68,6 @@
   padding: 0.9rem !important;
 }
 
-.catalogue-choice-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  margin-top: 0.75rem;
-}
-
 .catalogue-advanced,
 .catalogue-choice-advanced,
 .assignment-advanced,
@@ -119,45 +111,6 @@
   width: auto;
 }
 
-.availability-card-editor {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.7rem;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  text-align: left;
-}
-
-.availability-card-editor > span {
-  display: grid;
-  gap: 0.15rem;
-}
-
-.availability-card-toggle {
-  flex: 0 0 auto;
-  padding: 0.45rem 0.65rem;
-}
-
-.availability-card-details {
-  justify-items: end;
-  text-align: right;
-}
-
-.availability-card-details b {
-  color: #397144;
-}
-
-.availability-card.sold-out .availability-card-details b {
-  color: #a53d52;
-}
-
 .choice-quick-editor {
   width: min(560px, 100%);
 }
@@ -187,10 +140,5 @@
   .choice-sale-state {
     align-items: flex-start;
     flex-direction: column;
-  }
-
-  .availability-card-details {
-    justify-items: start;
-    text-align: left;
   }
 }
