@@ -760,7 +760,7 @@ The desired result is unchanged quality with less repeated context.
 ## 3-Tier Delegation Workflow (Neon -> DeepSeek -> Helium)
 
 - **Plan:** Gemini Neon plans and defines exact file scope.
-- **Implement:** Delegate coding to DeepSeek via `opencode run --model openrouter/deepseek/deepseek-chat-v3-0324:free "<plan & file scope>"`, then run `npm run build` and `npm run lint`.
+- **Implement:** Delegate coding to DeepSeek via `opencode run --standalone --auto --model opencode/deepseek-v4.1-flash-free "<plan & file scope>" < /dev/null`, then run `npm run build` and `npm run lint`.
 - **Review:** Call `@helium-reviewer` subagent once after build passes.
 - **Circuit Breaker:** Stop and report to user if build fails or reviewer rejects more than 3 times. Never weaken/delete tests.
 - **Final Approval:** Neon reviews final diff and opens Draft PR.
