@@ -27,3 +27,5 @@ raw-images/
 *.njsproj
 *.sln
 *.sw?
+.agents/run-trace.json
+.agents/reports/
