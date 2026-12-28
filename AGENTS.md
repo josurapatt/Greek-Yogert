@@ -7,7 +7,7 @@
    Then run `npm run build` and `npm run lint`.
 3. **Review (Gemini Helium):** Call `@helium-reviewer` subagent once after build passes.
 4. **Circuit Breaker:** Stop and report if build fails or reviewer rejects >3 times. Never weaken/delete tests to pass.
-5. **Trace Report (Zero-Token HTML):** Before opening/updating a Draft PR, write execution summary to `.agents/run-trace.json` (`{ branch, task, generatedAt, steps: [{ order, model, stage, status, durationSec, summary }] }`) and run `node .agents/render-trace.mjs`.
+5. **Trace Report (Zero-Token HTML):** Before opening/updating a Draft PR, write execution summary to `.agents/run-trace.json` (`{ branch, task, generatedAt, steps: [{ order, model, stage, status, durationSec, inputTokens?, outputTokens?, summary }] }`) and run `node .agents/render-trace.mjs`.
 6. **Final Approval (Gemini Neon):** Review final diff and open a Draft PR.
 
 ## 2. Reading Order & Docs-as-Code

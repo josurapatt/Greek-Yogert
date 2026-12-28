@@ -29,11 +29,77 @@ function getStatusStyle(status = '') {
   return { bg: '#1e293b', text: '#94a3b8', border: '#475569' };
 }
 
+function formatTokens(value) {
+  return Number(value || 0).toLocaleString('en-US');
+}
+
+function getTokenTotals(step) {
+  const input = Number(step.inputTokens);
+  const output = Number(step.outputTokens);
+  const hasInput = Number.isFinite(input) && input >= 0 && step.inputTokens != null;
+  const hasOutput = Number.isFinite(output) && output >= 0 && step.outputTokens != null;
+  if (!hasInput && !hasOutput) return null;
+  const safeIn = hasInput ? input : 0;
+  const safeOut = hasOutput ? output : 0;
+  return { input: safeIn, output: safeOut, total: safeIn + safeOut };
+}
+
 function renderHtml(data) {
   const steps = Array.isArray(data.steps) ? data.steps : [];
   const totalSec = steps.reduce((sum, s) => sum + (Number(s.durationSec) || 0), 0);
   const passCount = steps.filter((s) => String(s.status).toUpperCase() === 'PASS').length;
   const failCount = steps.filter((s) => String(s.status).toUpperCase() === 'FAIL').length;
+
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  let hasAnyTokens = false;
+  const byModel = new Map();
+
+  for (const step of steps) {
+    const tokens = getTokenTotals(step);
+    if (!tokens) continue;
+    hasAnyTokens = true;
+    totalInputTokens += tokens.input;
+    totalOutputTokens += tokens.output;
+    const modelName = step.model || 'Unknown Model';
+    const prev = byModel.get(modelName) || { model: modelName, input: 0, output: 0, total: 0 };
+    prev.input += tokens.input;
+    prev.output += tokens.output;
+    prev.total += tokens.total;
+    byModel.set(modelName, prev);
+  }
+
+  const totalTokens = totalInputTokens + totalOutputTokens;
+  const modelRows = Array.from(byModel.values()).sort((a, b) => b.total - a.total);
+  const maxModelTokens = modelRows.reduce((max, r) => Math.max(max, r.total), 0);
+
+  const tokenSummaryHtml = hasAnyTokens
+    ? `
+    <section class="token-panel">
+      <h2>Tokens by Model</h2>
+      ${modelRows
+        .map((row) => {
+          const mStyle = getModelStyle(row.model);
+          const pct = maxModelTokens > 0 ? Math.max(2, (row.total / maxModelTokens) * 100) : 0;
+          return `
+        <div class="token-row">
+          <div class="token-row-head">
+            <span class="badge" style="background:${mStyle.bg};color:${mStyle.text};border-color:${mStyle.border}">
+              ${escapeHtml(row.model)}
+            </span>
+            <span class="token-numbers">
+              <strong>${formatTokens(row.total)}</strong>
+              <span class="muted">(${formatTokens(row.input)} in / ${formatTokens(row.output)} out)</span>
+            </span>
+          </div>
+          <div class="token-bar-bg">
+            <div class="token-bar-fill" style="width:${pct.toFixed(1)}%;background:${mStyle.border}"></div>
+          </div>
+        </div>`;
+        })
+        .join('\n')}
+    </section>`
+    : '';
 
   const timelineItems = steps
     .map((step, idx) => {
@@ -41,6 +107,10 @@ function renderHtml(data) {
       const sStyle = getStatusStyle(step.status);
       const order = step.order ?? idx + 1;
       const duration = step.durationSec != null ? `${Number(step.durationSec)}s` : '-';
+      const tokens = getTokenTotals(step);
+      const tokenPill = tokens
+        ? `<span class="tokens">${formatTokens(tokens.total)} tok (${formatTokens(tokens.input)} in / ${formatTokens(tokens.output)} out)</span>`
+        : '';
 
       return `
       <div class="step">
@@ -55,6 +125,7 @@ function renderHtml(data) {
               <span class="stage">${escapeHtml(step.stage || 'Step')}</span>
             </div>
             <div class="right">
+              ${tokenPill}
               <span class="duration">${escapeHtml(duration)}</span>
               <span class="pill" style="background:${sStyle.bg};color:${sStyle.text};border-color:${sStyle.border}">
                 ${escapeHtml(String(step.status || 'SKIP').toUpperCase())}
@@ -84,13 +155,31 @@ function renderHtml(data) {
     .container { max-width: 860px; margin: 0 auto; }
     header {
       background: #111827; border: 1px solid #1f2937; border-radius: 12px;
-      padding: 20px 24px; margin-bottom: 28px;
+      padding: 20px 24px; margin-bottom: 20px;
     }
     h1 { margin: 0 0 8px; font-size: 20px; color: #f8fafc; }
+    h2 { margin: 0 0 12px; font-size: 14px; color: #cbd5e1; }
     .meta { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: #94a3b8; }
     .meta code { background: #1e293b; color: #38bdf8; padding: 2px 6px; border-radius: 4px; }
-    .stats { display: flex; gap: 16px; margin-top: 14px; font-size: 13px; }
+    .stats { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; font-size: 13px; }
     .stat { background: #0f172a; border: 1px solid #1e293b; padding: 6px 12px; border-radius: 8px; }
+    .token-panel {
+      background: #111827; border: 1px solid #1f2937; border-radius: 12px;
+      padding: 16px 24px; margin-bottom: 24px;
+    }
+    .token-row { margin-bottom: 12px; }
+    .token-row:last-child { margin-bottom: 0; }
+    .token-row-head {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 8px; margin-bottom: 6px; font-size: 13px;
+    }
+    .token-numbers { font-family: monospace; color: #e2e8f0; }
+    .token-numbers .muted { color: #94a3b8; font-size: 12px; }
+    .token-bar-bg {
+      height: 8px; width: 100%; background: #0f172a; border: 1px solid #1e293b;
+      border-radius: 999px; overflow: hidden;
+    }
+    .token-bar-fill { height: 100%; border-radius: 999px; }
     .timeline { position: relative; padding-left: 28px; }
     .timeline::before {
       content: ""; position: absolute; left: 9px; top: 8px; bottom: 8px;
@@ -115,6 +204,10 @@ function renderHtml(data) {
       border-radius: 999px; border: 1px solid;
     }
     .stage { font-weight: 600; color: #f1f5f9; font-size: 14px; }
+    .tokens {
+      font-size: 12px; color: #cbd5e1; font-family: monospace;
+      background: #0f172a; border: 1px solid #1e293b; padding: 2px 8px; border-radius: 6px;
+    }
     .duration { font-size: 12px; color: #94a3b8; font-family: monospace; }
     .summary { margin: 0; font-size: 14px; color: #cbd5e1; white-space: pre-wrap; }
   </style>
@@ -132,8 +225,10 @@ function renderHtml(data) {
         <div class="stat">PASS: <strong style="color:#4ade80">${passCount}</strong></div>
         <div class="stat">FAIL: <strong style="color:#f87171">${failCount}</strong></div>
         <div class="stat">Total: <strong>${totalSec}s</strong></div>
+        ${hasAnyTokens ? `<div class="stat">Tokens: <strong>${formatTokens(totalTokens)}</strong></div>` : ''}
       </div>
     </header>
+    ${tokenSummaryHtml}
     <main class="timeline">
       ${timelineItems || '<p style="color:#94a3b8">No steps recorded.</p>'}
     </main>
