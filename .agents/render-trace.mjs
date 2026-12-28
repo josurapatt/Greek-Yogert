@@ -1,0 +1,155 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const INPUT_PATH = process.argv[2] || path.resolve('.agents/run-trace.json');
+const OUTPUT_DIR = path.resolve('.agents/reports');
+const OUTPUT_PATH = path.join(OUTPUT_DIR, 'latest-trace.html');
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getModelStyle(model = '') {
+  const m = model.toLowerCase();
+  if (m.includes('neon')) return { bg: '#1e3a8a', text: '#93c5fd', border: '#3b82f6' };
+  if (m.includes('deepseek') || m.includes('opencode')) return { bg: '#064e3b', text: '#6ee7b7', border: '#10b981' };
+  if (m.includes('helium') || m.includes('flash')) return { bg: '#78350f', text: '#fcd34d', border: '#f59e0b' };
+  return { bg: '#334155', text: '#cbd5e1', border: '#64748b' };
+}
+
+function getStatusStyle(status = '') {
+  const s = status.toUpperCase();
+  if (s === 'PASS') return { bg: '#052e16', text: '#4ade80', border: '#16a34a' };
+  if (s === 'FAIL') return { bg: '#450a0a', text: '#f87171', border: '#dc2626' };
+  return { bg: '#1e293b', text: '#94a3b8', border: '#475569' };
+}
+
+function renderHtml(data) {
+  const steps = Array.isArray(data.steps) ? data.steps : [];
+  const totalSec = steps.reduce((sum, s) => sum + (Number(s.durationSec) || 0), 0);
+  const passCount = steps.filter((s) => String(s.status).toUpperCase() === 'PASS').length;
+  const failCount = steps.filter((s) => String(s.status).toUpperCase() === 'FAIL').length;
+
+  const timelineItems = steps
+    .map((step, idx) => {
+      const mStyle = getModelStyle(step.model);
+      const sStyle = getStatusStyle(step.status);
+      const order = step.order ?? idx + 1;
+      const duration = step.durationSec != null ? `${Number(step.durationSec)}s` : '-';
+
+      return `
+      <div class="step">
+        <div class="step-dot" style="background:${mStyle.border}"></div>
+        <div class="card">
+          <div class="card-header">
+            <div class="left">
+              <span class="order">#${escapeHtml(order)}</span>
+              <span class="badge" style="background:${mStyle.bg};color:${mStyle.text};border-color:${mStyle.border}">
+                ${escapeHtml(step.model || 'Unknown Model')}
+              </span>
+              <span class="stage">${escapeHtml(step.stage || 'Step')}</span>
+            </div>
+            <div class="right">
+              <span class="duration">${escapeHtml(duration)}</span>
+              <span class="pill" style="background:${sStyle.bg};color:${sStyle.text};border-color:${sStyle.border}">
+                ${escapeHtml(String(step.status || 'SKIP').toUpperCase())}
+              </span>
+            </div>
+          </div>
+          <p class="summary">${escapeHtml(step.summary || '')}</p>
+        </div>
+      </div>`;
+    })
+    .join('\n');
+
+  return `<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent Trace — ${escapeHtml(data.branch || 'latest')}</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 32px 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0b1120; color: #e2e8f0; line-height: 1.5;
+    }
+    .container { max-width: 860px; margin: 0 auto; }
+    header {
+      background: #111827; border: 1px solid #1f2937; border-radius: 12px;
+      padding: 20px 24px; margin-bottom: 28px;
+    }
+    h1 { margin: 0 0 8px; font-size: 20px; color: #f8fafc; }
+    .meta { display: flex; flex-wrap: wrap; gap: 12px; font-size: 13px; color: #94a3b8; }
+    .meta code { background: #1e293b; color: #38bdf8; padding: 2px 6px; border-radius: 4px; }
+    .stats { display: flex; gap: 16px; margin-top: 14px; font-size: 13px; }
+    .stat { background: #0f172a; border: 1px solid #1e293b; padding: 6px 12px; border-radius: 8px; }
+    .timeline { position: relative; padding-left: 28px; }
+    .timeline::before {
+      content: ""; position: absolute; left: 9px; top: 8px; bottom: 8px;
+      width: 2px; background: #1e293b;
+    }
+    .step { position: relative; margin-bottom: 16px; }
+    .step-dot {
+      position: absolute; left: -24px; top: 18px;
+      width: 12px; height: 12px; border-radius: 50%; border: 2px solid #0b1120;
+    }
+    .card {
+      background: #111827; border: 1px solid #1f2937; border-radius: 10px; padding: 14px 18px;
+    }
+    .card-header {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 8px; margin-bottom: 8px;
+    }
+    .left, .right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .order { font-size: 12px; color: #64748b; font-weight: 600; }
+    .badge, .pill {
+      font-size: 12px; font-weight: 600; padding: 2px 8px;
+      border-radius: 999px; border: 1px solid;
+    }
+    .stage { font-weight: 600; color: #f1f5f9; font-size: 14px; }
+    .duration { font-size: 12px; color: #94a3b8; font-family: monospace; }
+    .summary { margin: 0; font-size: 14px; color: #cbd5e1; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>${escapeHtml(data.task || '3-Tier Agent Execution Trace')}</h1>
+      <div class="meta">
+        <span>Branch: <code>${escapeHtml(data.branch || '-')}</code></span>
+        <span>Generated: ${escapeHtml(data.generatedAt || new Date().toISOString())}</span>
+      </div>
+      <div class="stats">
+        <div class="stat">Steps: <strong>${steps.length}</strong></div>
+        <div class="stat">PASS: <strong style="color:#4ade80">${passCount}</strong></div>
+        <div class="stat">FAIL: <strong style="color:#f87171">${failCount}</strong></div>
+        <div class="stat">Total: <strong>${totalSec}s</strong></div>
+      </div>
+    </header>
+    <main class="timeline">
+      ${timelineItems || '<p style="color:#94a3b8">No steps recorded.</p>'}
+    </main>
+  </div>
+</body>
+</html>`;
+}
+
+if (!fs.existsSync(INPUT_PATH)) {
+  console.error(`Trace file not found: ${INPUT_PATH}`);
+  process.exit(1);
+}
+
+const raw = fs.readFileSync(INPUT_PATH, 'utf8');
+const data = JSON.parse(raw);
+
+fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+fs.writeFileSync(OUTPUT_PATH, renderHtml(data), 'utf8');
+console.log(`Generated trace report: ${OUTPUT_PATH}`);
