@@ -6,10 +6,11 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 - **Last verified:** 2026-12-28 (Asia/Bangkok)
 - **Repository:** `josurapatt/Greek-Yogert`
-- **Integrated branch:** `main` (App/Production baseline `f562ba8` + PR #45, PR #46, PR #47 Package A, and Lean workflow docs; always verify live `HEAD` via Git)
-- **Active PRs:** Draft PR for Package B (`perf/package-b-bundle-split-and-performance`) — pending review (no merge, no Production deploy).
+- **Integrated branch:** `main` (App/Production baseline `f562ba8` + PR #45, PR #46, PR #47 Package A, PR #48 Package B, and Lean workflow docs; always verify live `HEAD` via Git)
+- **Active PRs:** Draft PR for Package C (`chore/package-c-safe-cleanliness-dead-code`) — pending review (no merge, no Production deploy).
 - **Configurable Catalogue workstream:** Closed (WP-CC-01, 02, 03, 05 complete; WP-CC-04 dropped).
-- **Package B (Bundle Split & Performance):** `perf/package-b-bundle-split-and-performance` reduces `index-*.js` from 637.90 kB → 346.96 kB (clears Vite `>600 kB` warning) and `index-*.css` from 113.93 kB → 39.49 kB for `/order`, with `tsc -b`, `oxlint`, `vitest` (67/67 files, 606 passed | 1 skipped), and `validateAppCheckBundle.mjs` passing.
+- **Package B (Bundle Split & Performance):** `perf/package-b-bundle-split-and-performance` reduced `index-*.js` from 637.90 kB → 346.96 kB and `index-*.css` from 113.93 kB → 39.49 kB for `/order`; integrated via PR #48.
+- **Package C (Safe Cleanliness & Dead Code):** `chore/package-c-safe-cleanliness-dead-code` removes unused deps (`date-fns`, `@testing-library/jest-dom`), 4 Vite starter assets, dead/duplicate CSS (`index-*.css` 39.49 kB → 33.04 kB, `StaffApp-*.css` 74.53 kB → 65.61 kB), dead code/exports, and extracts `src/utils/crossTabLock.ts` (keeping `firestore.promotional-uat.rules` and `scripts/cropPosterMenuImages.mjs` untouched); `tsc -b`, `oxlint`, `vitest` (66/66 files, 600 passed | 1 skipped), `vite build`, and `validateAppCheckBundle.mjs --mode production-disabled` pass.
 
 ## Live Environment State
 

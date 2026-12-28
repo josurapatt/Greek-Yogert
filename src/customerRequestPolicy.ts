@@ -359,10 +359,4 @@ export function assertCustomerRequestStructuralPolicy(
   });
 }
 
-export function requestPolicyMessage(cause: unknown): string {
-  return cause instanceof Error
-    ? cause.message
-    : "คำขอไม่เป็นไปตามข้อจำกัดของร้าน";
-}
-
 export type CustomerRequestPolicyItem = CartItem;

@@ -826,13 +826,6 @@
   max-height: calc(100vh - 82px);
 }
 
-@media (max-width: 767px) {
-  .v4-pos-cart-pane {
-    position: static;
-    max-height: none;
-  }
-}
-
 .v4-cart-header {
   padding: 0.7rem 0.85rem;
   flex-shrink: 0;
@@ -1102,27 +1095,6 @@
   background: var(--purple-dark);
   border-color: var(--purple-dark);
   color: #fff;
-}
-
-.v4-bill-discount-box {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-.v4-bill-discount-toggle {
-  width: 100%;
-  min-height: 44px;
-  padding: 0 0.75rem;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border: none;
-  background: var(--bg-surface-soft);
-  color: var(--purple-dark);
-  font-weight: 700;
-  font-size: 0.86rem;
-  cursor: pointer;
 }
 
 .v4-bill-discount-body {
@@ -1799,22 +1771,9 @@
   max-width: 100%;
 }
 
-.v4-reports-page .hourly-chart-scroll,
 .v4-reports-page .report-table-scroll {
   max-width: 100%;
   overflow-x: auto;
-}
-
-.v4-stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-
-@media (max-width: 767px) {
-  .v4-stats-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .v4-report-toolbar {
@@ -2115,103 +2074,6 @@
   color: var(--text-secondary);
 }
 
-@media (max-width: 767px) {
-  .v4-payout-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.v4-payout-col {
-  border: 1.5px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 0.75rem 0.85rem;
-  background: var(--bg-surface-soft);
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.v4-payout-col-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem;
-  flex-wrap: wrap;
-}
-
-.v4-gp-input-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  font-size: 0.84rem;
-  font-weight: 700;
-  color: var(--text-secondary);
-}
-
-.v4-gp-input-row input {
-  width: 86px;
-  min-height: 44px;
-  text-align: right;
-  font-weight: 700;
-  border: 1.5px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 0.35rem 0.6rem;
-}
-
-.v4-payout-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.86rem;
-}
-
-.v4-payout-rows > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.v4-payout-rows .is-neg b {
-  color: var(--danger);
-}
-
-.v4-payout-rows .is-net {
-  margin-top: 0.25rem;
-  padding-top: 0.3rem;
-  border-top: 1px dashed var(--border);
-  font-size: 0.96rem;
-}
-
-.v4-payout-rows .is-net strong {
-  color: #166534;
-}
-
-.v4-payout-grand {
-  border-radius: var(--radius-md);
-  padding: 1rem;
-  background: linear-gradient(135deg, var(--purple), var(--purple-dark));
-  color: #fff;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 0.25rem;
-}
-
-.v4-payout-grand > span {
-  font-size: 0.86rem;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.94);
-}
-
-.v4-payout-grand > strong {
-  font-size: 1.65rem;
-  font-weight: 700;
-  line-height: 1.25;
-  color: #ffffff;
-}
-
 .v4-payout-subline {
   display: block;
   font-size: 0.78rem;
@@ -2412,7 +2274,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.65rem;
   padding-top: 0.35rem;
   border-top: 1px dashed var(--border);
 }
@@ -2470,15 +2332,6 @@
   background: #efeaf6;
   overflow: hidden;
   display: flex;
-}
-
-/* ===== V4 History Badge Row ===== */
-.v4-history-badges {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.15rem;
 }
 
 /* ===== V4 Settings Counter Preferences Card ===== */
@@ -2643,24 +2496,13 @@
 }
 
 /* ===== Staff Request Actions & Promo List ===== */
-.v4-request-actions {
-  gap: 0.65rem;
-}
-
 .v4-request-actions .v4-btn-success {
   min-height: 48px;
-}
-
-.v4-promo-list-compact {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
 }
 
 /* ===== Tabular Numerals for Prices, KPIs, Queue & Counters ===== */
 .v4-menu-price,
 .v4-cart-totals,
-.v4-cart-line-price,
 .v4-kds-queue-num,
 .v4-kds-total,
 .v4-wait-badge,
@@ -2670,11 +2512,8 @@
 .v4-kpi strong,
 .v4-payout-item strong,
 .v4-gp-breakdown,
-.v4-payout-grand > strong,
 .v4-payout-subline,
 .v4-cash-change-box strong,
-.v4-stepper-val,
-.v4-option-price-pill,
 .v4-rail-badge {
   font-variant-numeric: tabular-nums;
 }

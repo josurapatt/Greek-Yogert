@@ -2,7 +2,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
   limit,
   onSnapshot,
   query,
@@ -113,12 +112,6 @@ export function useProductImage(
   return images[productId];
 }
 
-export function getCachedProductImage(
-  productId: string,
-): ProductImageRecord | undefined {
-  return cache[productId];
-}
-
 export function resetProductImageCache(
   records: Record<string, ProductImageRecord> = {},
 ): void {
@@ -149,21 +142,6 @@ export function subscribeProductImages(
     stop();
     setCache({});
   };
-}
-
-export async function loadProductImage(
-  firestore: Firestore | null,
-  productId: string,
-): Promise<ProductImageRecord | null> {
-  if (cache[productId]) return cache[productId];
-  if (!firestore) return null;
-  const snapshot = await getDoc(
-    doc(firestore, PRODUCT_IMAGES_COLLECTION, productId),
-  );
-  const data = snapshot.data();
-  if (!snapshot.exists() || !isValidRecord(data)) return null;
-  setCache({ ...cache, [productId]: data });
-  return data;
 }
 
 export async function saveProductImage(

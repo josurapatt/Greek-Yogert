@@ -55,10 +55,6 @@ export function createToggleCoalescer<T>() {
       return states.get(id)?.inFlight === true;
     },
 
-    getCommittedRev(id: string): number {
-      return states.get(id)?.committedRev ?? 0;
-    },
-
     markCommitted(id: string, rev: number): boolean {
       const entry = ensure(id);
       if (rev > entry.committedRev) entry.committedRev = rev;

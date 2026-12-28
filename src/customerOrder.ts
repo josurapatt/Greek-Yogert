@@ -17,7 +17,6 @@ import {
 import type {
   CartItem,
   CustomerOrderRequest,
-  CustomerRequestStatus,
   OptionGroup,
   PublicCustomerProduct,
   Product,
@@ -243,10 +242,6 @@ export function createCustomerRequest(
   };
   assertCustomerRequestPolicy(request, products, { optionGroups });
   return request;
-}
-
-export function customerStatusLabel(status: CustomerRequestStatus): string {
-  return status;
 }
 
 export function rejectCustomerRequest(

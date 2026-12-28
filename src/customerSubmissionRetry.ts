@@ -1,4 +1,5 @@
 import type { CartItem } from "./types";
+import { withCrossTabLock } from "./utils/crossTabLock";
 
 export const customerSubmissionEnvelopeVersion = 1;
 export const customerSubmissionCooldownMs = 5_000;
@@ -238,46 +239,12 @@ export async function withCustomerSubmissionLock<T>(
   task: () => Promise<T>,
 ): Promise<T> {
   void uid;
-  const locks = navigator.locks;
-  if (locks) {
-    return locks.request("greek-more-customer-submit:profile-v1", async () =>
-      task(),
-    );
-  }
-  const owner = crypto.randomUUID();
-  const deadline = Date.now() + 30_000;
-  let acquired = false;
-  while (!acquired && Date.now() < deadline) {
-    const now = Date.now();
-    try {
-      const current = JSON.parse(localStorage.getItem(lockKey) ?? "null") as {
-        owner?: string;
-        expiresAt?: number;
-      } | null;
-      if (!current || !current.expiresAt || current.expiresAt <= now) {
-        localStorage.setItem(
-          lockKey,
-          JSON.stringify({ owner, expiresAt: now + 30_000 }),
-        );
-        await new Promise((resolve) => window.setTimeout(resolve, 25));
-        const latest = JSON.parse(localStorage.getItem(lockKey) ?? "null") as {
-          owner?: string;
-        } | null;
-        acquired = latest?.owner === owner;
-      }
-    } catch {
-      // A malformed lease is treated as busy until another iteration replaces it.
-    }
-    if (!acquired)
-      await new Promise((resolve) => window.setTimeout(resolve, 50));
-  }
-  if (!acquired) throw new Error("กำลังส่งคำขอนี้จากแท็บอื่น กรุณารอสักครู่");
-  try {
-    return await task();
-  } finally {
-    const latest = JSON.parse(localStorage.getItem(lockKey) ?? "null") as {
-      owner?: string;
-    } | null;
-    if (latest?.owner === owner) localStorage.removeItem(lockKey);
-  }
+  return withCrossTabLock(
+    {
+      lockName: "greek-more-customer-submit:profile-v1",
+      leaseKey: lockKey,
+      timeoutMessage: "กำลังส่งคำขอนี้จากแท็บอื่น กรุณารอสักครู่",
+    },
+    task,
+  );
 }
