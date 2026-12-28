@@ -2,9 +2,11 @@
 
 ## 1. 3-Tier Delegation Workflow (Neon -> DeepSeek -> Helium)
 1. **Plan (Gemini Neon):** Read context, verify Git/PR state, and define exact file scope before coding.
-2. **Implement (DeepSeek via OpenCode CLI):** Delegate coding to DeepSeek:
-   `opencode run --standalone --auto --model opencode/deepseek-v4.1-flash-free "<plan & file scope>" < /dev/null`
-   Then run `npm run build` and `npm run lint`.
+2. **Implement (Size-Based Routing):**
+   - **Small tasks (≤2 files & ≤100 changed lines, e.g., hotfixes, minor CSS/copy, comments):** Handle directly with the native Executor (**Gemini Helium**) to avoid delegation overhead. Skip DeepSeek.
+   - **Medium/Large tasks (>2 files or >100 changed lines, refactors, multi-file features):** Delegate coding to DeepSeek via OpenCode CLI:
+     `opencode run --standalone --auto --model opencode/deepseek-v4.1-flash-free "<plan & file scope>" < /dev/null`
+   - After either path, run `npm run build` and `npm run lint` to verify.
 3. **Review (Gemini Helium):** Call `@helium-reviewer` subagent once after build passes.
 4. **Circuit Breaker:** Stop and report if build fails or reviewer rejects >3 times. Never weaken/delete tests to pass.
 5. **Trace Report (Zero-Token HTML):** Before opening/updating a Draft PR, write execution summary to `.agents/run-trace.json` (`{ branch, task, generatedAt, steps: [{ order, model, stage, status, durationSec, inputTokens?, outputTokens?, summary }] }`) and run `node .agents/render-trace.mjs`.
