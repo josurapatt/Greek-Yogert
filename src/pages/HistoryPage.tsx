@@ -45,10 +45,12 @@ export default function HistoryPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!db) {
-      setOrders(localOrders);
-      return;
-    }
+    if (db) return;
+    setOrders(localOrders);
+  }, [localOrders]);
+
+  useEffect(() => {
+    if (!db) return;
     let active = true;
     setLoading(true);
     setError("");
@@ -64,7 +66,7 @@ export default function HistoryPage() {
     return () => {
       active = false;
     };
-  }, [date, status, localOrders]);
+  }, [date, status]);
 
   const rows = useMemo(
     () =>

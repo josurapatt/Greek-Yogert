@@ -696,12 +696,21 @@ export default function ProductsPage() {
       return;
     }
     setPromoError("");
-    await saveProduct({ ...product, promotion: nextConfig });
-    setPromoProductTarget(null);
-    showStaffToast({
-      message: `บันทึกโปรโมชั่นสำหรับ "${product.name}" แล้ว`,
-      durationMs: 2500,
-    });
+    try {
+      await saveProduct({ ...product, promotion: nextConfig });
+      setPromoProductTarget(null);
+      showStaffToast({
+        message: `บันทึกโปรโมชั่นสำหรับ "${product.name}" แล้ว`,
+        durationMs: 2500,
+      });
+    } catch (cause) {
+      setPromoError(
+        catalogueAdminErrorMessage(
+          cause,
+          "ไม่สามารถบันทึกโปรโมชั่นเมนูได้ กรุณาลองใหม่",
+        ),
+      );
+    }
   };
 
   const saveQuickChoicePromo = async (
@@ -718,18 +727,27 @@ export default function ProductsPage() {
       return;
     }
     setPromoError("");
-    await savePromotions?.({
-      ...promotions,
-      choicePromotions: {
-        ...promotions.choicePromotions,
-        [choice.id]: nextConfig,
-      },
-    });
-    setPromoChoiceTarget(null);
-    showStaffToast({
-      message: `บันทึกโปรโมชั่นตัวเลือก "${choice.name}" แล้ว`,
-      durationMs: 2500,
-    });
+    try {
+      await savePromotions?.({
+        ...promotions,
+        choicePromotions: {
+          ...promotions.choicePromotions,
+          [choice.id]: nextConfig,
+        },
+      });
+      setPromoChoiceTarget(null);
+      showStaffToast({
+        message: `บันทึกโปรโมชั่นตัวเลือก "${choice.name}" แล้ว`,
+        durationMs: 2500,
+      });
+    } catch (cause) {
+      setPromoError(
+        catalogueAdminErrorMessage(
+          cause,
+          "ไม่สามารถบันทึกโปรโมชั่นตัวเลือกได้ กรุณาลองใหม่",
+        ),
+      );
+    }
   };
 
   const isEditingExisting = Boolean(

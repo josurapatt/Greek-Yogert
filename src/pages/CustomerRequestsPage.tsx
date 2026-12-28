@@ -78,8 +78,14 @@ export default function CustomerRequestsPage() {
       setRejectingId(null);
       setMessage("ปฏิเสธคำขอแล้ว");
     } catch (cause) {
-      if (db && !(await requestIsStillPending(db, request.id)))
-        dismissCustomerRequest(request.id);
+      try {
+        if (db && !(await requestIsStillPending(db, request.id)))
+          dismissCustomerRequest(request.id);
+      } catch {
+        console.error("Customer request reconciliation failed", {
+          requestId: request.id,
+        });
+      }
       setMessage(cause instanceof Error ? cause.message : "ปฏิเสธไม่สำเร็จ");
     } finally {
       setBusy(null);

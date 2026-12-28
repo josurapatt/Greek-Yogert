@@ -115,28 +115,28 @@ export function splitCustomerRequestForWrite(request: CustomerOrderRequest): {
   };
 }
 
-export function hydrateCustomerRequestDocuments(
+export function assertValidV2Parent(
   parent: PersistedCustomerRequestV2,
-  entries: Array<{ id: string; value: CustomerRequestItemDocument }>,
-): CustomerOrderRequest {
-  const values = [...entries].sort(
-    (left, right) => left.value.itemIndex - right.value.itemIndex,
-  );
+): void {
   if (
+    parent.retryId !== parent.id ||
+    !parent.submittedAt ||
+    !Number.isInteger(parent.lineCount) ||
+    !Array.isArray(parent.itemIds) ||
     parent.itemIds.length !== parent.lineCount ||
-    values.some(
-      (entry, index) =>
-        entry.id !== parent.itemIds[index] ||
-        entry.value.schemaVersion !== 2 ||
-        entry.value.requestId !== parent.id ||
-        entry.value.ownerUid !== parent.ownerUid ||
-        entry.value.itemIndex !== index ||
-        entry.value.quantity !== entry.value.item.quantity ||
-        entry.value.lineTotal !== entry.value.item.lineTotal,
-    )
+    parent.itemIds.length < 1 ||
+    parent.itemIds.length > customerRequestMaxItems ||
+    !Array.isArray(parent.itemGroupIds) ||
+    parent.itemGroupIds.length < 1 ||
+    parent.itemGroupIds.length > 2
   )
-    throw new Error("ข้อมูลเอกสารรายการสินค้าไม่ตรงกับคำขอ");
-  const items = values.map((entry) => entry.value.item);
+    throw new Error("ข้อมูลรายการสินค้าไม่ครบ");
+}
+
+function buildHydratedCustomerRequest(
+  parent: PersistedCustomerRequestV2,
+  items: CartItem[],
+): CustomerOrderRequest {
   if (
     items.length !== parent.lineCount ||
     items.reduce((sum, item) => sum + item.quantity, 0) !== parent.itemCount ||
@@ -158,26 +158,45 @@ export function hydrateCustomerRequestDocuments(
   return { ...request, items };
 }
 
+export function hydrateCustomerRequestDocuments(
+  parent: PersistedCustomerRequestV2,
+  entries: Array<{ id: string; value: CustomerRequestItemDocument }>,
+): CustomerOrderRequest {
+  const values = [...entries].sort(
+    (left, right) => left.value.itemIndex - right.value.itemIndex,
+  );
+  if (
+    parent.itemIds.length !== parent.lineCount ||
+    values.some(
+      (entry, index) =>
+        entry.id !== parent.itemIds[index] ||
+        entry.value.schemaVersion !== 2 ||
+        entry.value.requestId !== parent.id ||
+        entry.value.ownerUid !== parent.ownerUid ||
+        entry.value.itemIndex !== index ||
+        entry.value.quantity !== entry.value.item.quantity ||
+        entry.value.lineTotal !== entry.value.item.lineTotal,
+    )
+  )
+    throw new Error("ข้อมูลเอกสารรายการสินค้าไม่ตรงกับคำขอ");
+  return buildHydratedCustomerRequest(
+    parent,
+    values.map((entry) => entry.value.item),
+  );
+}
+
 export async function hydrateCustomerRequest(
   firestore: Firestore,
   value: CustomerOrderRequest | PersistedCustomerRequestV2,
+  cachedItems?: CartItem[],
 ): Promise<CustomerOrderRequest> {
   if (value.schemaVersion !== 2 || "items" in value)
     return value as CustomerOrderRequest;
   const parent = value as PersistedCustomerRequestV2;
-  if (
-    parent.retryId !== parent.id ||
-    !parent.submittedAt ||
-    !Number.isInteger(parent.lineCount) ||
-    !Array.isArray(parent.itemIds) ||
-    parent.itemIds.length !== parent.lineCount ||
-    parent.itemIds.length < 1 ||
-    parent.itemIds.length > customerRequestMaxItems ||
-    !Array.isArray(parent.itemGroupIds) ||
-    parent.itemGroupIds.length < 1 ||
-    parent.itemGroupIds.length > 2
-  )
-    throw new Error("ข้อมูลรายการสินค้าไม่ครบ");
+  assertValidV2Parent(parent);
+  if (cachedItems !== undefined) {
+    return buildHydratedCustomerRequest(parent, cachedItems);
+  }
   const snapshots = await Promise.all(
     parent.itemIds.map((itemId) =>
       getDoc(
@@ -204,6 +223,7 @@ export async function hydrateCustomerRequestInTransaction(
   if (value.schemaVersion !== 2 || "items" in value)
     return value as CustomerOrderRequest;
   const parent = value as PersistedCustomerRequestV2;
+  assertValidV2Parent(parent);
   const snapshots = await Promise.all(
     parent.itemIds.map((itemId) =>
       transaction.get(

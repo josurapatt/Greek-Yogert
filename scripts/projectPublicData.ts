@@ -508,7 +508,7 @@ async function remoteRun(
     firestore.collection("products").get(),
     firestore
       .collection("optionGroups")
-      .limit(maxOptionGroupsPerCatalogue)
+      .limit(maxOptionGroupsPerCatalogue + 1)
       .get(),
     firestore.doc("settings/toppingAvailability").get(),
     firestore.doc("settings/promotions").get(),
@@ -516,7 +516,7 @@ async function remoteRun(
     firestore.collection("publicMenu").get(),
     firestore
       .collection("publicOptionGroups")
-      .limit(maxOptionGroupsPerCatalogue)
+      .limit(maxOptionGroupsPerCatalogue + 1)
       .get(),
     firestore.doc("publicSettings/toppingAvailability").get(),
     firestore.doc("publicSettings/promotions").get(),

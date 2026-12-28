@@ -20,9 +20,13 @@ import {
   type PrivateCustomerOrderingControl,
 } from "./customerOrderingControl";
 import { customerRequestTime, loadLatestRequests } from "./staffFirestore";
+import { optionGroupReadLimit } from "./optionCatalogueRepository";
 import type {
   CustomerOrderRequest,
+  OptionGroup,
   Product,
+  PromotionsSettings,
+  SeparatedPackagingPricing,
   ToppingAvailability,
 } from "./types";
 
@@ -202,6 +206,9 @@ export async function loadOperationalIndicators(
     pending: CustomerOrderRequest[];
     products: Product[];
     availability: ToppingAvailability;
+    optionGroups?: OptionGroup[];
+    promotions?: PromotionsSettings;
+    packagingPricing?: SeparatedPackagingPricing;
     now?: number;
   },
 ): Promise<{
@@ -218,6 +225,9 @@ export async function loadOperationalIndicators(
     requestPolicySnapshot,
     publicMenuSnapshot,
     publicAvailabilitySnapshot,
+    publicOptionGroupsSnapshot,
+    publicPromotionsSnapshot,
+    publicPackagingPricingSnapshot,
   ] = await Promise.all([
     loadLatestRequests(firestore),
     loadAuditEvents(firestore, "confirmation_attempt"),
@@ -228,6 +238,15 @@ export async function loadOperationalIndicators(
     getDoc(doc(firestore, "publicSettings", "customerRequestPolicy")),
     getDocs(query(collection(firestore, "publicMenu"), limit(100))),
     getDoc(doc(firestore, "publicSettings", "toppingAvailability")),
+    getDocs(
+      query(
+        collection(firestore, "publicOptionGroups"),
+        orderBy("displayOrder"),
+        limit(optionGroupReadLimit),
+      ),
+    ),
+    getDoc(doc(firestore, "publicSettings", "promotions")),
+    getDoc(doc(firestore, "publicSettings", "packagingPricing")),
   ]);
   const privateControl = privateControlSnapshot.exists()
     ? (privateControlSnapshot.data() as PrivateCustomerOrderingControl)
@@ -244,11 +263,39 @@ export async function loadOperationalIndicators(
   );
   let projectionHealthy = false;
   try {
-    const expected = buildPublicProjection(input.products, input.availability);
+    const expected = buildPublicProjection(
+      input.products,
+      input.availability,
+      input.optionGroups,
+      input.promotions,
+      input.packagingPricing,
+    );
     const actualMenu = Object.fromEntries(
       publicMenuSnapshot.docs.map((entry) => [entry.id, entry.data()]),
     );
+    const actualOptionGroups = Object.fromEntries(
+      publicOptionGroupsSnapshot.docs.map((entry) => [
+        entry.id,
+        entry.data(),
+      ]),
+    );
     const actualAvailability = publicAvailabilitySnapshot.data();
+    const actualPromotions = publicPromotionsSnapshot.exists()
+      ? publicPromotionsSnapshot.data()
+      : undefined;
+    const actualPackagingPricing = publicPackagingPricingSnapshot.exists()
+      ? publicPackagingPricingSnapshot.data()
+      : undefined;
+    const promotionsHealthy = expected.promotions
+      ? actualPromotions !== undefined &&
+        projectionFingerprint(actualPromotions) ===
+          projectionFingerprint(expected.promotions)
+      : actualPromotions === undefined;
+    const packagingPricingHealthy = expected.packagingPricing
+      ? actualPackagingPricing !== undefined &&
+        projectionFingerprint(actualPackagingPricing) ===
+          projectionFingerprint(expected.packagingPricing)
+      : actualPackagingPricing === undefined;
     const projectionControl = projectionControlSnapshot.data();
     projectionHealthy = Boolean(
       projectionControlSnapshot.exists() &&
@@ -259,6 +306,10 @@ export async function loadOperationalIndicators(
           projectionFingerprint(expected.requestPolicy) &&
         projectionFingerprint(actualMenu) ===
           projectionFingerprint(expected.menu) &&
+        projectionFingerprint(actualOptionGroups) ===
+          projectionFingerprint(expected.optionGroups) &&
+        promotionsHealthy &&
+        packagingPricingHealthy &&
         projectionFingerprint(actualAvailability) ===
           projectionFingerprint({ availability: expected.availability }),
     );

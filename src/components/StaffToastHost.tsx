@@ -16,7 +16,12 @@ export default function StaffToastHost() {
   const handleUndo = () => {
     const fn = toast.onUndo;
     dismissStaffToast();
-    if (fn) void fn();
+    if (!fn) return;
+    try {
+      void Promise.resolve(fn()).catch(() => undefined);
+    } catch {
+      // Ignore synchronous undo failures; the toast is already dismissed.
+    }
   };
 
   return (

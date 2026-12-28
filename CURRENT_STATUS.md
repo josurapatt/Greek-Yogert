@@ -9,6 +9,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 - **Integrated branch:** `main` (App/Production baseline `f562ba8` + PR #45, PR #46, and Lean workflow docs; always verify live `HEAD` via Git)
 - **Active PRs:** None for application code (Draft PR #39 closed; PR #38, #40–#43, #45–#46 all merged).
 - **Configurable Catalogue workstream:** Closed (WP-CC-01, 02, 03, 05 complete; WP-CC-04 dropped).
+- **Package A fixes (local branch):** `fix/package-a-high-bugs-and-listeners` implements 10 reliability/auth/listener/cache fixes with lint, `tsc -b`, and tests passing (67/67 files, 605 passed | 1 skipped); pending Draft PR and review.
 
 ## Live Environment State
 
