@@ -4,19 +4,19 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 ## Operational Snapshot
 
-- Last verified: 2026-12-27 (Asia/Bangkok)
+- Last verified: 2026-12-28 (Asia/Bangkok)
 - Repository: `josurapatt/Greek-Yogert`
-- Integrated branch: `main` (`e36e686b` — PR #40 V4-0 CSS Foundation, PR #41 V4-1 Staff POS Core, & PR #42 V4-2 Catalogue/Settings/Dev merged into `main`, no Production deploy yet; PR #35 & PR #37 promoted and live; PR #38 `feat/promotional-discount-system` rules promoted)
-- Active Phase V4-3 (`feat/v4-3-customer-qr`): Isolated Customer QR storefront redesign + **all 13 Group A + Group B V4 Blueprint parity gaps closed** + **8-point UI/UX, ergonomics & visual polish pass** + **Thai & English Typography Overhaul (`IBM Plex Sans Thai` 400–700, fixed `.eyebrow`/`.v4-eyebrow` tracking, balanced Thai line-heights, tabular numerals across Staff POS & `/order`)**. Draft PR #39 (`feat/v4-ui-redesign-mockup`) remains open strictly as V4 blueprint. Final Consolidated UAT Preview targets `greek-yogert-customer-uat-2026` (Hosting-only, channel `v4-final-consolidated-preview`).
-- Closed Draft PR #14: `feature/light-purple-ui-refresh` (`b36f8a8`) — **Closed** (superseded by PR #31)
+- Verified implementation baseline on `main`: `f562ba8` (`f562ba87f150c5ee6996f6d43502ba6bfb424be9` — `Merge pull request #43`; always verify actual current `HEAD` via Git/GitHub before starting new work)
+- Pull Requests (prior to this docs refresh): `0` open PRs — PR #38 (`feat/promotional-discount-system`), PR #40 (V4-0 CSS Foundation), PR #41 (V4-1 Staff POS Core), PR #42 (V4-2 Catalogue/Settings/Dev), and PR #43 (V4-3 Isolated Customer QR + Parity + Polish + Typography) are all **Merged**; Draft PR #39 (`feat/v4-ui-redesign-mockup`) and Draft PR #14 (`feature/light-purple-ui-refresh`) are **Closed**
 - Configurable Catalogue workstream: **Closed** (WP-CC-01, WP-CC-02, WP-CC-03, and WP-CC-05 complete / signed off; **WP-CC-04 dropped — won't do** per owner decision)
 
 ## Live Environment State
 
 ### Production (`greek-yogert`)
 
-- Hosting & Firestore Rules: PR #36 (`d8282817ab84cbcbb7e49b4851618f1c21016d21`, Hosting run [51983307762](https://github.com/josurapatt/Greek-Yogert/actions/runs/51983307762)) live with PR #32 Rules ([51943225754](https://github.com/josurapatt/Greek-Yogert/actions/runs/51943225754)). PR #35 promotion adds 13 cropped `400×400` WebP poster menu images, canonical + legacy alias lookup, guarded `sync-production-poster-catalogue.yml` workflow, and poster catalogue sync (5 Walk-in/QR updates + 3 Recommended Menu creates: `Oreo Greek`, `Biscoff Greek`, `Strawberry cream pie` for 21 products total, strictly preserving all existing `Lineman`/`Grab` prices including `product-1797421881561` Grab `159`).
-- Projection & Catalogue: Projection V3 (`cc3-e618bd0ff3b28490`) active before PR #35 sync with canonical `optionGroups` (`granola-flavour`: 12 choices, `toppings`: 14 choices); refreshed via guarded `project-production-public-data.yml` after PR #35 sync.
+- Hosting: Live at `f562ba8` (`f562ba87f150c5ee6996f6d43502ba6bfb424be9`, `Deploy Greek & More to Firebase` run [52115118524](https://github.com/josurapatt/Greek-Yogert/actions/runs/52115118524), `success`) — includes V4 UI Redesign Phases V4-0 through V4-3 (PRs #40–#43), Promotional Discount System (PR #38), and Poster Menu Images (PR #35).
+- Firestore Rules: Live at `f16e2ac` (`f16e2ac3f986d68630c5f7b35a3ef1531153f4b9`, `deploy-production-firestore-rules.yml` run [52059731586](https://github.com/josurapatt/Greek-Yogert/actions/runs/52059731586), `success`) — includes PR #38 rules promotion (`publicSettings/promotions`, `publicSettings/packagingPricing`, optional customer item promo snapshots); `firestore.production.rules` and `firebase.json` are unchanged between `f16e2ac` and `f562ba8`.
+- Projection & Catalogue: Poster catalogue sync completed at `ee2f3f4` (`sync-production-poster-catalogue.yml` runs [51990647456](https://github.com/josurapatt/Greek-Yogert/actions/runs/51990647456), [51990781269](https://github.com/josurapatt/Greek-Yogert/actions/runs/51990781269), [51990865577](https://github.com/josurapatt/Greek-Yogert/actions/runs/51990865577) — 21 products total, preserving existing `Lineman`/`Grab` prices including `product-1797421881561` Grab `159`); Production Projection V3 refreshed at `f16e2ac` (`project-production-public-data.yml` runs [52059914497](https://github.com/josurapatt/Greek-Yogert/actions/runs/52059914497), [52060039627](https://github.com/josurapatt/Greek-Yogert/actions/runs/52060039627), [52060109052](https://github.com/josurapatt/Greek-Yogert/actions/runs/52060109052), all `success`).
 - Rules, Indexes & Config: `firebase.json` pinned to `firestore.production.rules`; all 6 composite indexes `READY`; 2 exact Staff authorization documents active.
 - Customer Ordering: Enabled via capable-Staff runtime control with linked audit evidence; Anonymous and Email/Password Authentication enabled.
 - App Check: Disabled and unapproved for Production.
@@ -24,27 +24,25 @@ Current operational snapshot only. For completed milestones and lessons learned,
 ### Isolated Customer QR UAT (`greek-yogert-customer-uat-2026`)
 
 - Customer Ordering: Enabled for isolated UAT testing.
+- Latest V4 Consolidated Hosting Preview: `Deploy V4 Final Consolidated UAT preview` run [52112039457](https://github.com/josurapatt/Greek-Yogert/actions/runs/52112039457) (`success`, `fd3edf5`, channel `v4-final-consolidated-preview`).
 - App Check (Path B): Monitoring-only (`ReCaptchaEnterpriseProvider`, unenforced).
 - Staff & Test Data: Designated capable/ordinary Staff accounts active; zero unintended temporary test requests or orders.
 
 ## Recently Completed
 
-- **Promotional Discount System (PR #38 — `feat/promotional-discount-system`, Production promotion ready)**: Pure pricing engine (`src/utils/discountPricing.ts`) with store-wide default & per-item/per-topping inheritance/opt-out/override, channel-specific rounding (`Math.ceil` for LINE MAN, `Math.round` for Grab & Walk-in/QR/OpenChat), `Asia/Bangkok` (UTC+7) scheduling, seeded `channelPrices` fallback, strict form validation, immutable order & line-item snapshots, reporting/Excel snapshot integrity, sanitized `publicSettings/promotions` & `publicSettings/packagingPricing` projections (`walkInQr` only), Customer QR strikethrough + promo pricing, iPad-first Staff UI with configurable `แยกท็อปปิ้ง` pricing, iPadOS Safari `experimentalForceLongPolling`, accurate online-timeout vs offline error classification, live-ref projection + single-retry `aborted` handling + targeted product reconciliation, per-product latest-intent toggle coalescer (`src/utils/toggleCoalescer.ts`), source-aware disabled-item sorting (`disabledSource: 'menu' | 'availability'`) with `ปิดการขายจากเมนูหลัก (X รายการ)` divider in both tabs. Approved rules delta (`publicSettings/promotions`, `publicSettings/packagingPricing`, optional customer item promo snapshots) promoted into `firestore.production.rules` (byte-identical to `firestore.promotional-uat.rules`, `firebase.json` pinned to `firestore.production.rules`).
-- **Poster menu images & Production promotion workflow (PR #35 — `feat/poster-menu-sync-preview`)**: 13 cropped `400×400` WebP images, canonical + legacy alias lookup in `src/menuImages.ts`, dry-run-first `scripts/syncPosterCatalogue.mjs` with runtime `platformPricesPreserved` safety guard (Walk-in/QR updates + 3 missing Recommended Menu creates: `Oreo Greek`, `Biscoff Greek`, `Strawberry cream pie`; preserves LINE MAN & Grab prices including `Greek 250g. - Original` Grab `159`), guarded manual-only `.github/workflows/sync-production-poster-catalogue.yml` workflow, unit tests, and UAT preview (21 products on UAT). `CustomerOrderPage.tsx` and `firestore.production.rules` untouched.
-- **PR #36 (`d828281`, merged & live)**: Hardened iPadOS Safari availability toggle reliability (`.switch` touch target/CSS cascade, `experimentalAutoDetectLongPolling: true`, 15s timeout & `createSerialQueue`, per-ID pending `Set` + optimistic UI, sticky error toast, `GlobalPackagingAvailabilityToggle` error handling, `onSnapshot` `onError` callbacks; Hosting run `51983307762`).
-- **PR #34 (`c0415df`, merged & live)**: Widened `.availability-grid` and prevented text overlap inside `.availability-card` on iPad landscape (Hosting run `51947555290`).
-- **PR #33 (`dbfc4fd`, merged & live)**: Fixed CSS cascade override between `catalogue.css` and `staff-ux.css` on `.catalogue-group-card` (Hosting run `51946261832`).
-- **PR #32 (`667219c`, merged & live)**: Spark-free cross-device Staff browser menu image upload (`product_images/{productId}`, Rules `51943225754`, Hosting `51943327427`).
+- **V4 UI Redesign Rollout — Phases V4-0 through V4-3 (PRs #40, #41, #42, #43 — merged into `main` at `f562ba8`, Production Hosting live via run `52115118524`)**: CSS foundation & design tokens (`src/tokens.css`, PR #40); Staff POS Core split-pane POS, KDS queue, Cash Change modal, History & Reports GP/VAT payout card (PR #41); 4-tab Staff Catalogue, Choice Pool, drag/pointer reorder, Settings & Dev polish (PR #42); isolated Customer QR storefront redesign with static `.webp` poster images (`ProductImage`), all 13 Group A + Group B Blueprint parity gaps closed, 8-point ergonomics/visual polish pass, and unified `IBM Plex Sans Thai` typography overhaul (PR #43). Draft PR #39 (`feat/v4-ui-redesign-mockup`) closed after migration completed; `firestore.production.rules` and `firebase.json` untouched.
+- **Promotional Discount System (PR #38 — merged into `main` at `f16e2ac`, live on Production Rules `52059731586`, Hosting `52059787967`, Projection V3 `52059914497`–`52060109052`)**: Pure pricing engine (`src/utils/discountPricing.ts`) with store-wide default & per-item/per-topping inheritance/opt-out/override, channel-specific rounding, `Asia/Bangkok` scheduling, configurable `แยกท็อปปิ้ง` per-channel pricing, sanitized `publicSettings/promotions` & `publicSettings/packagingPricing` projections (`walkInQr` only), iPadOS Safari forced long-polling & per-ID coalesced toggles (`src/utils/toggleCoalescer.ts`), and promoted Production rules delta.
+- **Poster Menu Images & Production Catalogue Sync (PR #35 `dbfb1e3` & PR #37 `ee2f3f4` — merged & live)**: 13 cropped `400×400` WebP thumbnails (`src/menuImages.ts`), guarded `sync-production-poster-catalogue.yml` workflow preserving live & seeded `Lineman`/`Grab` prices (runs `51990647456`–`51990865577`, 21 products total), and Production Hosting/Projection refresh.
 
-See [WORK_LOG.md](./WORK_LOG.md) for earlier milestones and lessons learned.
+See [WORK_LOG.md](./WORK_LOG.md) for earlier milestones (PR #32–#36 and prior) and lessons learned.
 
 ## Pending & Deferred Items
 
-- [ ] Customer QR menu images (`src/pages/CustomerOrderPage.tsx`) — deferred to a separate PR
+- [ ] Browser-uploaded Staff menu images (`product_images/{productId}`) on Customer QR — remains Staff-only per Firestore rules unless separately approved (static `.webp` poster images are already rendered on Customer QR via PR #43)
 - [ ] Production App Check monitoring registration / enforcement (unapproved, disabled)
 - [ ] Cloud Functions, Blaze/billing, and IAM changes (out of scope unless separately approved)
 
 ## Immediate Next Steps
 
-1. Merge PR #38 to `main`, then deploy Production strictly in order: Firestore Rules (`deploy-production-firestore-rules.yml`) → Hosting (`deploy-firebase.yml`) → Projection V3 (`project-production-public-data.yml`: `dry-run` → inspect → `apply` → idempotency `dry-run`).
-2. Confirm live Production HTTP 200 on `/`, `/order`, and `greek-yogert.firebaseapp.com/`.
+1. Review and approve/merge the status-documentation refresh PR (`docs/refresh-current-status`).
+2. Await explicit owner prioritization for the next approved Work Package (see [ROADMAP.md](./ROADMAP.md); no candidate item is authorized for implementation without explicit approval).
