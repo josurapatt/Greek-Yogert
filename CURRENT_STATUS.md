@@ -17,7 +17,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 ### Production (`greek-yogert`)
 
 - **Hosting:** Deployed and live on `f562ba8` (run `52115118524`), including Promotional Discount System (PR #38) and V4 UI Redesign Phases V4-0 to V4-3 (PR #40–#43).
-- **Rules, Indexes & Config:** `firebase.json` pinned to `firestore.production.rules` (includes PR #38 approved rules delta); all 6 composite indexes `READY`; 2 explicit Staff authorization documents active.
+- **Rules, Indexes & Config:** `firebase.json` pinned to `firestore.production.rules` (includes PR #38 approved rules delta + synced staff `optionGroups` `list` `limit <= 21` hotfix); all 6 composite indexes `READY`; 2 explicit Staff authorization documents active.
 - **Projection & Catalogue:** Projection V3 active (`granola-flavour`: 12 choices, `toppings`: 14 choices); 21 products synced with WebP poster menu images while preserving existing LINE MAN / Grab prices.
 - **Auth & Ordering:** Customer Ordering enabled via capable-Staff runtime control; Anonymous + Email/Password Auth enabled.
 - **App Check:** Disabled and unapproved for Production.

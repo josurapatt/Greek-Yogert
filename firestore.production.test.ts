@@ -398,6 +398,13 @@ describe("WP4 Production-candidate Firestore authorization", () => {
       getDocs(query(collection(staff, "optionGroups"), limit(20))),
     );
     await assertSucceeds(
+      getDocs(query(collection(staff, "optionGroups"), limit(21))),
+    );
+    await assertFails(
+      getDocs(query(collection(staff, "optionGroups"), limit(22))),
+    );
+    await assertFails(getDocs(collection(staff, "optionGroups")));
+    await assertSucceeds(
       setDoc(doc(staff, "optionGroups/custom"), privateOptionGroup("custom")),
     );
     await assertFails(

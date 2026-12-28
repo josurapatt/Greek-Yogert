@@ -28,14 +28,26 @@ describe("promotional discount CSS & UAT workflow guardrails", () => {
     expect(workflow).not.toContain("firestore.production.rules");
   });
 
-  it("promotes identical validated rules to firestore.production.rules while keeping firebase.json pinned", () => {
+  it("promotes validated rules to firestore.production.rules with staff optionGroups limit <= 21 while keeping firebase.json pinned", () => {
     const uatRules = readFileSync("firestore.promotional-uat.rules", "utf8");
     const prodRules = readFileSync("firestore.production.rules", "utf8");
     const firebaseJson = readFileSync("firebase.json", "utf8");
     const prodRulesJson = readFileSync("firebase.production-rules.json", "utf8");
 
     expect(prodRules).not.toContain("\r\n");
-    expect(prodRules).toBe(uatRules);
+    expect(prodRules).toMatch(
+      /match \/optionGroups\/\{groupId\}\s*\{\s*allow get: if isAuthorizedStaff\(\);\s*allow list: if isAuthorizedStaff\(\) && request\.query\.limit <= 21;/,
+    );
+    expect(prodRules).toMatch(
+      /match \/publicOptionGroups\/\{groupId\}\s*\{\s*allow get: if isAnonymousCustomer\(\) \|\| isAuthorizedStaff\(\);\s*allow list: if \(isAnonymousCustomer\(\) \|\| isAuthorizedStaff\(\)\)\s*&& request\.query\.limit <= 20;/,
+    );
+    expect(prodRules).toContain("data.optionGroupIds.size() <= 20");
+    expect(
+      uatRules.replace(
+        "match /optionGroups/{groupId} {\n      allow get: if isAuthorizedStaff();\n      allow list: if isAuthorizedStaff() && request.query.limit <= 20;",
+        "match /optionGroups/{groupId} {\n      allow get: if isAuthorizedStaff();\n      allow list: if isAuthorizedStaff() && request.query.limit <= 21;",
+      ),
+    ).toBe(prodRules);
 
     for (const token of [
       "match /publicSettings/promotions",

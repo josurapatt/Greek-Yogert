@@ -863,7 +863,7 @@ service cloud.firestore {
     }
     match /optionGroups/{groupId} {
       allow get: if isAuthorizedStaff();
-      allow list: if isAuthorizedStaff() && request.query.limit <= 20;
+      allow list: if isAuthorizedStaff() && request.query.limit <= 21;
       allow create, update: if isAuthorizedStaff()
         && validPrivateOptionGroup(request.resource.data, groupId);
       allow delete: if false;
