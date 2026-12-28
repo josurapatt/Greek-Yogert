@@ -173,23 +173,6 @@
   border-radius: 14px;
 }
 
-.catalogue-customer-group {
-  margin-top: 1rem;
-}
-
-.catalogue-customer-group h3 {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.7rem;
-}
-
-.catalogue-customer-group h3 em {
-  color: var(--muted);
-  font-size: 0.78rem;
-  font-style: normal;
-}
-
 @media (max-width: 700px) {
   .catalogue-heading,
   .catalogue-choice-heading {
@@ -201,8 +184,7 @@
     grid-template-columns: 1fr;
   }
 
-  .choice-sale-state,
-  .catalogue-customer-group h3 {
+  .choice-sale-state {
     align-items: flex-start;
     flex-direction: column;
   }

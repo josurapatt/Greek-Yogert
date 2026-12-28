@@ -154,10 +154,6 @@ export const fallbackOptionGroups: OptionGroup[] = [
   fallbackGranolaGroup,
 ].map((group) => structuredClone(group));
 
-function cloneFallbackGroups(): OptionGroup[] {
-  return fallbackOptionGroups.map((group) => structuredClone(group));
-}
-
 function assertBoundedId(
   value: unknown,
   label: string,
@@ -361,10 +357,27 @@ export function mergeOptionGroupsWithFallback(
 ): OptionGroup[] {
   const normalized = normalizeOptionCatalogue(persistedGroups);
   const persistedIds = new Set(normalized.map((group) => group.id));
-  return normalizeOptionCatalogue([
+  const missingFallbackGroups = fallbackOptionGroups.filter(
+    (group) => !persistedIds.has(group.id),
+  );
+  if (!missingFallbackGroups.length) return normalized;
+  const merged = [
     ...normalized,
-    ...cloneFallbackGroups().filter((group) => !persistedIds.has(group.id)),
-  ]);
+    ...missingFallbackGroups.map((group) => structuredClone(group)),
+  ];
+  if (merged.length > maxOptionGroupsPerCatalogue)
+    throw new Error(
+      `Option catalogue exceeds the ${maxOptionGroupsPerCatalogue}-group limit`,
+    );
+  const choiceIds = new Set<string>();
+  for (const group of merged) {
+    for (const choice of group.choices) {
+      if (choiceIds.has(choice.id))
+        throw new Error("Option choice IDs must be globally unique");
+      choiceIds.add(choice.id);
+    }
+  }
+  return merged.sort(compareDisplayOrder);
 }
 
 export function toPublicOptionGroup(group: OptionGroup): PublicOptionGroup {
@@ -389,12 +402,16 @@ export function toPublicOptionGroup(group: OptionGroup): PublicOptionGroup {
 export function publicOptionGroupsToCatalogue(
   groups: PublicOptionGroup[],
 ): OptionGroup[] {
-  const privateShape = groups.map((group) => ({
-    ...normalizePublicOptionGroup(group),
-    choices: group.choices.map((choice) => ({
-      ...normalizePublicOptionChoice(choice),
-      everUsed: true,
-    })),
+  const privateShape: OptionGroup[] = groups.map((group) => ({
+    ...group,
+    choices: group.choices.map((choice) => {
+      const { channelSurcharges: _channelSurcharges, ...publicChoice } =
+        choice as PublicOptionChoice & {
+          channelSurcharges?: OptionChoice["channelSurcharges"];
+        };
+      void _channelSurcharges;
+      return { ...publicChoice, everUsed: true };
+    }),
   }));
   return mergeOptionGroupsWithFallback(privateShape);
 }
@@ -515,12 +532,11 @@ export function productOptionGroupAssignments(
     : normalizeProductOptionGroupAssignments(product.optionGroupAssignments);
 }
 
-export function effectiveProductOptionGroups(
+export function effectiveProductOptionGroupsFromMergedCatalogue(
   product: Product,
-  catalogue: OptionGroup[] = fallbackOptionGroups,
+  catalogue: OptionGroup[],
 ): EffectiveOptionGroup[] {
-  const groups = mergeOptionGroupsWithFallback(catalogue);
-  const byId = new Map(groups.map((group) => [group.id, group]));
+  const byId = new Map(catalogue.map((group) => [group.id, group]));
   const effective = productOptionGroupAssignments(product).map((assignment) => {
     const group = byId.get(assignment.groupId);
     if (!group)
@@ -571,24 +587,39 @@ export function effectiveProductOptionGroups(
   return effective.sort(compareDisplayOrder);
 }
 
+export function effectiveProductOptionGroups(
+  product: Product,
+  catalogue: OptionGroup[] = fallbackOptionGroups,
+): EffectiveOptionGroup[] {
+  return effectiveProductOptionGroupsFromMergedCatalogue(
+    product,
+    mergeOptionGroupsWithFallback(catalogue),
+  );
+}
+
+export function selectionLimitsFromEffectiveGroups(
+  effectiveGroups: EffectiveOptionGroup[],
+): { minimum: number; maximum: number } {
+  let minimum = 0;
+  let maximum = 0;
+  for (const group of effectiveGroups) {
+    if (!group.active) continue;
+    minimum += group.minSelections;
+    maximum += group.maxSelections;
+  }
+  return {
+    minimum,
+    maximum: Math.min(maximum, maxCustomerSelectionsPerProduct),
+  };
+}
+
 export function effectiveProductSelectionLimits(
   product: Product,
   catalogue: OptionGroup[] = fallbackOptionGroups,
 ): { minimum: number; maximum: number } {
-  const limits = effectiveProductOptionGroups(product, catalogue).reduce(
-    (limits, group) =>
-      group.active
-        ? {
-            minimum: limits.minimum + group.minSelections,
-            maximum: limits.maximum + group.maxSelections,
-          }
-        : limits,
-    { minimum: 0, maximum: 0 },
+  return selectionLimitsFromEffectiveGroups(
+    effectiveProductOptionGroups(product, catalogue),
   );
-  return {
-    minimum: limits.minimum,
-    maximum: Math.min(limits.maximum, maxCustomerSelectionsPerProduct),
-  };
 }
 
 export function allowedProductOptionChoices(
@@ -616,16 +647,19 @@ export function isOptionChoiceAvailable(
   return availability[optionChoiceAvailabilityId(choice)] !== false;
 }
 
-export function selectedOptionLabels(
+export function selectedLabelsFromEffectiveGroups(
   product: Product,
   selectedIds: string[],
-  catalogue: OptionGroup[] = fallbackOptionGroups,
+  effectiveGroups: EffectiveOptionGroup[],
 ): string[] {
-  const choices = new Map(
-    allowedProductOptionChoices(product, catalogue, {
-      includeInactive: true,
-    }).map((entry) => [entry.choice.id, entry]),
-  );
+  void product;
+  const choices = new Map<
+    string,
+    { group: EffectiveOptionGroup; choice: OptionChoice }
+  >();
+  for (const group of effectiveGroups)
+    for (const choice of group.choices)
+      choices.set(choice.id, { group, choice });
   return selectedIds.map((id) => {
     const entry = choices.get(id);
     if (!entry) throw new Error(`Unknown option choice ${id}`);
@@ -634,6 +668,18 @@ export function selectedOptionLabels(
       return formatGranolaOptionLabel(entry.choice.name);
     return `${entry.group.displayName}: ${entry.choice.name}`;
   });
+}
+
+export function selectedOptionLabels(
+  product: Product,
+  selectedIds: string[],
+  catalogue: OptionGroup[] = fallbackOptionGroups,
+): string[] {
+  return selectedLabelsFromEffectiveGroups(
+    product,
+    selectedIds,
+    effectiveProductOptionGroups(product, catalogue),
+  );
 }
 
 function countSelectionsForGroup(

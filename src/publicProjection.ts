@@ -1,11 +1,11 @@
 import { normalizeProduct } from "./data";
 import { customerOptionLabels, toCustomerPublicProduct } from "./customerOrder";
 import {
-  effectiveProductOptionGroups,
-  effectiveProductSelectionLimits,
+  effectiveProductOptionGroupsFromMergedCatalogue,
   fallbackOptionGroups,
   mergeOptionGroupsWithFallback,
-  selectedOptionLabels,
+  selectedLabelsFromEffectiveGroups,
+  selectionLimitsFromEffectiveGroups,
   toPublicOptionGroup,
 } from "./optionCatalogue";
 import { toPublicPackagingPricing } from "./lib";
@@ -235,11 +235,12 @@ export function buildPublicProjection(
   ) as ToppingAvailability;
   const productLimits = Object.fromEntries(
     normalizedProducts.map((product) => {
-      const limits = effectiveProductSelectionLimits(product, catalogue);
-      const effectiveGroups = effectiveProductOptionGroups(
-        product,
-        catalogue,
-      ).filter((group) => group.active);
+      const effectiveOptionGroups =
+        effectiveProductOptionGroupsFromMergedCatalogue(product, catalogue);
+      const limits = selectionLimitsFromEffectiveGroups(effectiveOptionGroups);
+      const effectiveGroups = effectiveOptionGroups.filter(
+        (group) => group.active,
+      );
       const groups = effectiveGroups.map((group) => {
         const allowedIds = group.choices
           .filter((choice) => choice.active)
@@ -250,14 +251,22 @@ export function buildPublicProjection(
           maximum: group.maxSelections,
           allowDuplicates: group.allowDuplicates,
           allowedIds,
-          allowedLabels: selectedOptionLabels(product, allowedIds, catalogue),
+          allowedLabels: selectedLabelsFromEffectiveGroups(
+            product,
+            allowedIds,
+            effectiveOptionGroups,
+          ),
         };
       });
       const allowedIds = groups.flatMap((group) => group.allowedIds);
       const allowedLabels =
         product.optionGroupAssignments === undefined
           ? customerOptionLabels(product, allowedIds)
-          : selectedOptionLabels(product, allowedIds, catalogue);
+          : selectedLabelsFromEffectiveGroups(
+              product,
+              allowedIds,
+              effectiveOptionGroups,
+            );
       return [
         product.id,
         {

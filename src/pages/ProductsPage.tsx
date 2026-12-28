@@ -190,8 +190,10 @@ export default function ProductsPage() {
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const reorder = useReorderDraft();
 
-  const { primary: rawPrimary, menuDisabled: rawMenuDisabled } =
-    partitionProductsForManagement(storedProducts, optimisticProductState);
+  const { primary: rawPrimary, menuDisabled: rawMenuDisabled } = useMemo(
+    () => partitionProductsForManagement(storedProducts, optimisticProductState),
+    [storedProducts, optimisticProductState],
+  );
   const primaryProducts = useMemo(
     () => applyProductOrder(rawPrimary, productOrderIds),
     [rawPrimary, productOrderIds],
@@ -346,6 +348,7 @@ export default function ProductsPage() {
         ? { ...editing, disabledSource: undefined }
         : editing;
       await saveProduct(productToSave);
+      setOptimisticProductState((current) => ({ ...current }));
       if (editingCategory) {
         const nextOverrides = {
           ...categoryOverrides,
@@ -382,6 +385,7 @@ export default function ProductsPage() {
         active: false,
         disabledSource: "menu",
       });
+      setOptimisticProductState((current) => ({ ...current }));
       setEditing(null);
       showStaffToast({
         message: `ยกเลิกขาย "${snapshot.name}" แล้ว (ย้ายลงด้านล่างในเมนูหลัก)`,
@@ -416,6 +420,7 @@ export default function ProductsPage() {
         active: true,
         disabledSource: undefined,
       });
+      setOptimisticProductState((current) => ({ ...current }));
       setEditing(null);
       showStaffToast({
         message: `เปิดขาย "${snapshot.name}" อีกครั้งแล้ว`,
@@ -698,6 +703,7 @@ export default function ProductsPage() {
     setPromoError("");
     try {
       await saveProduct({ ...product, promotion: nextConfig });
+      setOptimisticProductState((current) => ({ ...current }));
       setPromoProductTarget(null);
       showStaffToast({
         message: `บันทึกโปรโมชั่นสำหรับ "${product.name}" แล้ว`,

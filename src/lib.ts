@@ -2,7 +2,9 @@ import { granolaFlavorIdsByName } from "./data";
 import { productSelectedOptionLimits } from "./customerRequestPolicy";
 import {
   allowedProductOptionChoices,
+  effectiveProductOptionGroups,
   isOptionChoiceAvailable,
+  mergeOptionGroupsWithFallback,
   selectedChoicesByEffectiveGroup,
   validateCatalogueSelection,
 } from "./optionCatalogue";
@@ -87,13 +89,15 @@ export function businessDate(date = new Date()): string {
   return bangkokDateFormatter.format(date);
 }
 
+const thaiDateTimeFormatter = new Intl.DateTimeFormat("th-TH", {
+  timeZone: "Asia/Bangkok",
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
 export function formatThaiDateTime(value?: string): string {
   if (!value) return "-";
-  return new Intl.DateTimeFormat("th-TH", {
-    timeZone: "Asia/Bangkok",
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
+  return thaiDateTimeFormatter.format(new Date(value));
 }
 
 export const orderChannels: OrderChannel[] = [
@@ -676,12 +680,25 @@ export function priceCartItem(
   let discounted: DiscountedPriceBreakdownResult;
   let validationError: string | null;
   try {
+    const mergedOptionGroups = optionGroups
+      ? mergeOptionGroupsWithFallback(optionGroups)
+      : undefined;
+    const effectiveOptionGroups = mergedOptionGroups
+      ? effectiveProductOptionGroups(product, mergedOptionGroups)
+      : undefined;
+    const allowedChoices = effectiveOptionGroups
+      ? new Map(
+          effectiveOptionGroups.flatMap((group) =>
+            group.choices.map((choice) => [choice.id, choice] as const),
+          ),
+        )
+      : undefined;
     discounted = calculateDiscountedPriceBreakdown(
       product,
       item.selectedOptionIds,
       available,
       channel,
-      optionGroups,
+      mergedOptionGroups,
       choiceSurchargeChannel,
       promotions,
       now,
@@ -693,15 +710,19 @@ export function priceCartItem(
       packaging === "separated"
         ? separatedPackagingAvailabilityError(product, availability)
         : null;
-    const unavailable = item.selectedOptionIds.flatMap((id, index) =>
-      isSelectionAvailable(product, id, availability, optionGroups)
+    const unavailable = item.selectedOptionIds.flatMap((id, index) => {
+      const choice = allowedChoices?.get(id);
+      const selectionAvailable = effectiveOptionGroups
+        ? Boolean(choice && isOptionChoiceAvailable(choice, availability))
+        : isSelectionAvailable(product, id, availability);
+      return selectionAvailable
         ? []
         : [
             item.selectedOptions[index] ??
               available.find((entry) => entry.id === id)?.name ??
               id,
-          ],
-    );
+          ];
+    });
     validationError = unavailable.length
       ? `หมด: ${unavailable.join(", ")}`
       : (validateSelection(
@@ -709,7 +730,7 @@ export function priceCartItem(
           item.selectedOptionIds,
           channel,
           availability,
-          optionGroups,
+          mergedOptionGroups,
         ) ??
         packagingValueError ??
         packagingError);
@@ -971,9 +992,10 @@ export function createOrder(
   return order;
 }
 
-export const money = (value: number) =>
-  new Intl.NumberFormat("th-TH", {
-    style: "currency",
-    currency: "THB",
-    maximumFractionDigits: 0,
-  }).format(value);
+const thbCurrencyFormatter = new Intl.NumberFormat("th-TH", {
+  style: "currency",
+  currency: "THB",
+  maximumFractionDigits: 0,
+});
+
+export const money = (value: number) => thbCurrencyFormatter.format(value);

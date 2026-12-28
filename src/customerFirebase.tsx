@@ -1,8 +1,10 @@
 /* oxlint-disable react/only-export-components -- provider and its typed hook intentionally share this module */
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -275,7 +277,8 @@ export function CustomerProvider({
       window.removeEventListener(customerSubmissionStorageEvent, handleStorage);
     };
   }, [uid]);
-  const executeEnvelope = async (envelope: CustomerSubmissionEnvelope) => {
+  const executeEnvelope = useCallback(
+    async (envelope: CustomerSubmissionEnvelope) => {
     if (!uid) throw new Error("กำลังเชื่อมต่อระบบ กรุณาลองใหม่");
     if (!orderingControl.enabled)
       throw new Error(
@@ -504,56 +507,90 @@ export function CustomerProvider({
       setActiveRequestId(request.id);
       recordCustomerSubmissionAccepted(uid);
       return request;
-    });
-  };
-  const submit = async (
-    items: CartItem[],
-    input: { customerName?: string; customerNote?: string },
-  ) => {
-    if (!uid) throw new Error("กำลังเชื่อมต่อระบบ กรุณาลองใหม่");
-    assertCustomerProfileSubmissionAvailable(uid);
-    if (activeRequestId)
-      throw new Error("มีคำขอที่รอร้านยืนยันอยู่ กรุณากลับไปดูสถานะคำขอเดิม");
-    assertCustomerSubmissionCooldown(uid);
-    const envelope = prepareCustomerSubmissionEnvelope(uid, items, input);
-    setPendingSubmission(envelope);
-    return executeEnvelope(envelope);
-  };
-  const retryPending = async () => {
+      });
+    },
+    [
+      uid,
+      orderingControl,
+      products,
+      availability,
+      optionGroups,
+      publicPromotions,
+      publicPackagingPricing,
+    ],
+  );
+  const submit = useCallback(
+    async (
+      items: CartItem[],
+      input: { customerName?: string; customerNote?: string },
+    ) => {
+      if (!uid) throw new Error("กำลังเชื่อมต่อระบบ กรุณาลองใหม่");
+      assertCustomerProfileSubmissionAvailable(uid);
+      if (activeRequestId)
+        throw new Error("มีคำขอที่รอร้านยืนยันอยู่ กรุณากลับไปดูสถานะคำขอเดิม");
+      assertCustomerSubmissionCooldown(uid);
+      const envelope = prepareCustomerSubmissionEnvelope(uid, items, input);
+      setPendingSubmission(envelope);
+      return executeEnvelope(envelope);
+    },
+    [uid, activeRequestId, executeEnvelope],
+  );
+  const retryPending = useCallback(async () => {
     if (!uid) throw new Error("กำลังเชื่อมต่อระบบ กรุณาลองใหม่");
     const envelope = loadCustomerSubmissionEnvelope(uid);
     if (!envelope) throw new Error("ไม่พบคำขอที่รอตรวจสอบ");
     return executeEnvelope(envelope);
-  };
-  const resolvedProducts = applyPublicProductOverrides(
-    products,
-    publicPromotions,
+  }, [uid, executeEnvelope]);
+  const resolvedProducts = useMemo(
+    () => applyPublicProductOverrides(products, publicPromotions),
+    [products, publicPromotions],
   );
-  const resolvedPromotions = firebaseReady
-    ? publicPromotionsToSettings(publicPromotions)
-    : DEFAULT_PROMOTIONS_SETTINGS;
-  const resolvedPackagingPricing = firebaseReady
-    ? publicPackagingPricingToSettings(publicPackagingPricing)
-    : DEFAULT_PACKAGING_PRICING;
+  const resolvedPromotions = useMemo(
+    () =>
+      firebaseReady
+        ? publicPromotionsToSettings(publicPromotions)
+        : DEFAULT_PROMOTIONS_SETTINGS,
+    [publicPromotions],
+  );
+  const resolvedPackagingPricing = useMemo(
+    () =>
+      firebaseReady
+        ? publicPackagingPricingToSettings(publicPackagingPricing)
+        : DEFAULT_PACKAGING_PRICING,
+    [publicPackagingPricing],
+  );
+  const value = useMemo<CustomerValue>(
+    () => ({
+      uid,
+      products: resolvedProducts,
+      optionGroups,
+      availability,
+      promotions: resolvedPromotions,
+      packagingPricing: resolvedPackagingPricing,
+      loading,
+      orderingControl,
+      pendingSubmission,
+      activeRequestId,
+      submit,
+      retryPending,
+    }),
+    [
+      uid,
+      resolvedProducts,
+      optionGroups,
+      availability,
+      resolvedPromotions,
+      resolvedPackagingPricing,
+      loading,
+      orderingControl,
+      pendingSubmission,
+      activeRequestId,
+      submit,
+      retryPending,
+    ],
+  );
   return (
-    <CustomerContext.Provider
-      value={{
-        uid,
-        products: resolvedProducts,
-        optionGroups,
-        availability,
-        promotions: resolvedPromotions,
-        packagingPricing: resolvedPackagingPricing,
-        loading,
-        orderingControl,
-        pendingSubmission,
-        activeRequestId,
-        submit,
-        retryPending,
-      }}
-    >
-      {children}
-    </CustomerContext.Provider>
+    <CustomerContext.Provider value={value}>{children}</CustomerContext.Provider>
   );
 }
 
