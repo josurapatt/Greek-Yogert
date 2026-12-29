@@ -103,20 +103,23 @@ function sha256Fingerprint(schema, value) {
 }
 
 function isPlaceholder(value) {
-  return (
-    typeof value !== "string" ||
-    !value.trim() ||
-    /<[^>]+>/.test(value) ||
-    rejectedIdentifierTerms.some((term) => value.toLowerCase().includes(term))
-  );
+  if (typeof value !== "string" || !value.trim() || /<[^>]+>/.test(value))
+    return true;
+  const tokens = value
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  return rejectedIdentifierTerms.some((term) => tokens.includes(term));
 }
 
 function isReservedEmailDomain(value) {
   const domain = value.trim().toLowerCase().split("@")[1];
   return (
     !domain ||
-    reservedEmailDomains.some(
-      (reserved) => domain === reserved.slice(1) || domain.endsWith(reserved),
+    reservedEmailDomains.some((reserved) =>
+      reserved.startsWith(".")
+        ? domain === reserved.slice(1) || domain.endsWith(reserved)
+        : domain === reserved || domain.endsWith(`.${reserved}`),
     )
   );
 }

@@ -1,5 +1,5 @@
 import { Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { QueryDocumentSnapshot } from "firebase/firestore";
 import { useNavigate } from "react-router-dom";
 import HistoryOrderCard from "../components/HistoryOrderCard";
@@ -9,6 +9,7 @@ import { filterHistoryOrders, type HistoryPaymentFilter } from "../history";
 import { loadHistoryPage } from "../staffFirestore";
 import { useCart, useData } from "../store";
 import type { OrderChannel, ShopOrder } from "../types";
+import { clearCashSettlement } from "../utils/posPreferences";
 import { showStaffToast } from "../utils/staffToastBus";
 
 export default function HistoryPage() {
@@ -43,6 +44,15 @@ export default function HistoryPage() {
   const [error, setError] = useState("");
   const [detailOrder, setDetailOrder] = useState<ShopOrder | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (db) return;
@@ -51,21 +61,27 @@ export default function HistoryPage() {
 
   useEffect(() => {
     if (!db) return;
-    let active = true;
+    const reqId = ++requestSeqRef.current;
     setLoading(true);
     setError("");
     void loadHistoryPage(db, { status, businessDate: date || undefined })
       .then((page) => {
-        if (!active) return;
+        if (!mountedRef.current || reqId !== requestSeqRef.current) return;
         setOrders(page.rows);
         setCursor(page.cursor);
         setHasMore(page.hasMore);
       })
-      .catch(() => active && setError("เปิดประวัติออเดอร์ไม่สำเร็จ"))
-      .finally(() => active && setLoading(false));
-    return () => {
-      active = false;
-    };
+      .catch(() => {
+        if (!mountedRef.current || reqId !== requestSeqRef.current) return;
+        setOrders([]);
+        setCursor(null);
+        setHasMore(false);
+        setError("เปิดประวัติออเดอร์ไม่สำเร็จ");
+      })
+      .finally(() => {
+        if (!mountedRef.current || reqId !== requestSeqRef.current) return;
+        setLoading(false);
+      });
   }, [date, status]);
 
   const rows = useMemo(
@@ -83,6 +99,7 @@ export default function HistoryPage() {
 
   const loadMore = async () => {
     if (!db || !cursor || loading) return;
+    const reqId = requestSeqRef.current;
     try {
       setLoading(true);
       const page = await loadHistoryPage(db, {
@@ -90,6 +107,7 @@ export default function HistoryPage() {
         businessDate: date || undefined,
         cursor,
       });
+      if (!mountedRef.current || reqId !== requestSeqRef.current) return;
       setOrders((current) => [
         ...current,
         ...page.rows.filter(
@@ -99,9 +117,12 @@ export default function HistoryPage() {
       setCursor(page.cursor);
       setHasMore(page.hasMore);
     } catch {
+      if (!mountedRef.current || reqId !== requestSeqRef.current) return;
       setError("เปิดหน้าประวัติเพิ่มไม่สำเร็จ");
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqId === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -111,6 +132,7 @@ export default function HistoryPage() {
     setBusyId(order.id);
     try {
       await setOrderStatus(order.id, "pending");
+      clearCashSettlement(order.id);
       setDetailOrder(null);
       if (db) {
         setOrders((current) => current.filter((row) => row.id !== order.id));

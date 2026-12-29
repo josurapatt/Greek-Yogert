@@ -29,7 +29,11 @@ import { orderDetailBackPath } from "../routes";
 import { getOrderById } from "../staffFirestore";
 import { useCart, useData } from "../store";
 import type { ShopOrder } from "../types";
-import { getCashSettlement, saveCashSettlement } from "../utils/posPreferences";
+import {
+  clearCashSettlement,
+  getCashSettlement,
+  saveCashSettlement,
+} from "../utils/posPreferences";
 import { showStaffToast } from "../utils/staffToastBus";
 
 export default function OrderDetailPage() {
@@ -54,6 +58,12 @@ export default function OrderDetailPage() {
 
   const cachedOrder = orders.find((entry) => entry.id === id);
   const order = cachedOrder ?? loadedOrder;
+
+  useEffect(() => {
+    setLoadedOrder(null);
+    setError("");
+    setCashModalDue(null);
+  }, [id]);
 
   useEffect(() => {
     if (!db || !id || cachedOrder) {
@@ -118,6 +128,7 @@ export default function OrderDetailPage() {
         setOrderStatus,
         navigate,
       );
+      if (status === "pending") clearCashSettlement(order.id);
       showStaffToast({
         message:
           status === "completed"
@@ -125,7 +136,10 @@ export default function OrderDetailPage() {
             : status === "pending"
               ? `นำ ${order.queueNumber} กลับเข้าคิวแล้ว`
               : `ยกเลิก ${order.queueNumber} แล้ว`,
-        onUndo: () => setOrderStatus(order.id, previousStatus),
+        onUndo: async () => {
+          await setOrderStatus(order.id, previousStatus);
+          if (previousStatus === "pending") clearCashSettlement(order.id);
+        },
       });
     } catch (reason) {
       setError(
@@ -150,14 +164,38 @@ export default function OrderDetailPage() {
     cashChange: number,
   ) => {
     if (busy || cashModalDue === null) return;
-    saveCashSettlement(order.id, {
-      cashDue: cashModalDue,
-      cashReceived,
-      cashChange,
-      settledAt: new Date().toISOString(),
-    });
-    setCashModalDue(null);
-    await changeStatus("completed");
+    const due = cashModalDue;
+    const previousStatus = order.status;
+    setBusy(true);
+    setError("");
+    try {
+      await updateOrderStatusAndNavigate(
+        order.id,
+        "completed",
+        setOrderStatus,
+        navigate,
+      );
+      saveCashSettlement(order.id, {
+        cashDue: due,
+        cashReceived,
+        cashChange,
+        settledAt: new Date().toISOString(),
+      });
+      setCashModalDue(null);
+      showStaffToast({
+        message: `ปิดคิว ${order.queueNumber} แล้ว · เงินทอน ${money(cashChange)}`,
+        onUndo: async () => {
+          await setOrderStatus(order.id, previousStatus);
+          clearCashSettlement(order.id);
+        },
+      });
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "ปิดคิวเงินสดไม่สำเร็จ",
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleEdit = () => {

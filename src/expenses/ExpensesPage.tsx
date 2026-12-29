@@ -387,7 +387,7 @@ export default function ExpensesPage() {
             type="button"
             className="v4-btn v4-btn-primary"
             disabled={saving}
-            onClick={() => void seedStarterCategories()}
+            onClick={() => void seedStarterCategories().catch(() => {})}
           >
             <Plus size={16} /> สร้างหมวดหมู่เริ่มต้น
           </button>
@@ -853,7 +853,9 @@ export default function ExpensesPage() {
                               className="v4-exp-action-btn v4-exp-action-btn-danger"
                               aria-label={`ลบรายการ ${entry.itemCodeSnapshot} ${entry.date}`}
                               disabled={saving}
-                              onClick={() => void softDeleteEntry(entry)}
+                              onClick={() =>
+                                void softDeleteEntry(entry).catch(() => {})
+                              }
                             >
                               <Trash2 size={15} /> ลบ
                             </button>
@@ -997,7 +999,9 @@ export default function ExpensesPage() {
                               type="button"
                               className={`v4-exp-action-btn ${item.active ? "v4-exp-action-btn-danger" : "v4-exp-action-btn-success"}`}
                               disabled={saving}
-                              onClick={() => void toggleItemActive(item)}
+                              onClick={() =>
+                                void toggleItemActive(item).catch(() => {})
+                              }
                             >
                               {item.active ? "ปิดใช้งาน" : "เปิดใช้งาน"}
                             </button>
@@ -1113,7 +1117,7 @@ export default function ExpensesPage() {
                   type="button"
                   className="v4-btn v4-btn-primary"
                   disabled={saving}
-                  onClick={() => void seedStarterCategories()}
+                  onClick={() => void seedStarterCategories().catch(() => {})}
                 >
                   <Plus size={16} /> สร้างหมวดหมู่เริ่มต้น
                 </button>
@@ -1173,7 +1177,9 @@ export default function ExpensesPage() {
                               type="button"
                               className={`v4-exp-action-btn ${cat.active ? "v4-exp-action-btn-danger" : "v4-exp-action-btn-success"}`}
                               disabled={saving}
-                              onClick={() => void toggleCategoryActive(cat)}
+                              onClick={() =>
+                                void toggleCategoryActive(cat).catch(() => {})
+                              }
                             >
                               {cat.active ? "ปิดใช้งาน" : "เปิดใช้งาน"}
                             </button>

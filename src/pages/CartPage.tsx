@@ -29,6 +29,7 @@ import {
   validatePaymentMethod,
 } from "../lib";
 import { useCart, useData } from "../store";
+import { resolveProductPromotion } from "../utils/discountPricing";
 import type { CartItem, OrderChannel, PaymentMethod } from "../types";
 
 export default function CartPage() {
@@ -108,6 +109,16 @@ export default function CartPage() {
     [items, effectiveDiscount],
   );
   const invalidItems = items.filter((item) => item.validationError);
+  const hasZeroPricePlatformItem =
+    isPlatform &&
+    items.some((item) => {
+      const prod = products.find((p) => p.id === item.productId);
+      if (!prod) return false;
+      return (
+        resolveProductPromotion(prod, activeChannel, promotions)
+          .originalPrice === 0
+      );
+    });
 
   const chooseChannel = (next: OrderChannel) => {
     if (next === channel) return;
@@ -125,6 +136,12 @@ export default function CartPage() {
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!items.length || !channel) return;
+    if (hasZeroPricePlatformItem) {
+      setError(
+        `มีรายการราคา 0฿ บน ${channelLabels[channel]} กรุณาลบหรือเปลี่ยนช่องทาง`,
+      );
+      return;
+    }
     if (invalidItems.length) {
       setError("มีสินค้าที่ต้องแก้ไขก่อนส่งออเดอร์");
       return;
@@ -369,10 +386,20 @@ export default function CartPage() {
                 <b>{money(totals.total)}</b>
               </p>
             </div>
-            {error && <p className="validation">{error}</p>}
+            {(error ||
+              (hasZeroPricePlatformItem
+                ? `มีรายการราคา 0฿ บน ${channelLabels[channel]} กรุณาลบหรือเปลี่ยนช่องทาง`
+                : "")) && (
+              <p className="validation">
+                {error ||
+                  `มีรายการราคา 0฿ บน ${channelLabels[channel]} กรุณาลบหรือเปลี่ยนช่องทาง`}
+              </p>
+            )}
             <button
               className="primary large"
-              disabled={busy || invalidItems.length > 0}
+              disabled={
+                busy || invalidItems.length > 0 || hasZeroPricePlatformItem
+              }
             >
               {busy
                 ? "กำลังบันทึก…"

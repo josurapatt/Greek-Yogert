@@ -129,7 +129,7 @@ const navSections: NavSection[] = [
 
 export default function Layout({ children }: { children: ReactNode }) {
   const { logout, isDemo } = useAuth();
-  const { orders, customerRequests, syncError, isSaving } = useData();
+  const { orders, customerRequests, syncError, isSaving, loading } = useData();
   const location = useLocation();
 
   const waitingCount = orders.filter(
@@ -145,6 +145,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
 
+  const mountedAtRef = useRef(Date.now());
   const knownOrdersRef = useRef<Set<string>>(
     new Set(orders.filter((o) => o.status === "pending").map((o) => o.id)),
   );
@@ -168,18 +169,32 @@ export default function Layout({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const currentOrders = new Set(
-      orders.filter((o) => o.status === "pending").map((o) => o.id),
-    );
-    const currentRequests = new Set(
-      pendingCustomerRequests(customerRequests).map((r) => r.id),
-    );
+    const pendingOrders = orders.filter((o) => o.status === "pending");
+    const pendingRequests = pendingCustomerRequests(customerRequests);
+    const currentOrders = new Set(pendingOrders.map((o) => o.id));
+    const currentRequests = new Set(pendingRequests.map((r) => r.id));
+
+    if (loading) {
+      knownOrdersRef.current = currentOrders;
+      knownRequestsRef.current = currentRequests;
+      return;
+    }
+
     if (initializedRef.current && soundEnabled) {
-      const hasNewOrder = [...currentOrders].some(
-        (id) => !knownOrdersRef.current.has(id),
+      const freshCutoff = mountedAtRef.current - 5_000;
+      const isFresh = (createdAt?: string) => {
+        if (!createdAt) return true;
+        const parsed = Date.parse(createdAt);
+        return !Number.isFinite(parsed) || parsed >= freshCutoff;
+      };
+      const hasNewOrder = pendingOrders.some(
+        (order) =>
+          !knownOrdersRef.current.has(order.id) && isFresh(order.createdAt),
       );
-      const hasNewRequest = [...currentRequests].some(
-        (id) => !knownRequestsRef.current.has(id),
+      const hasNewRequest = pendingRequests.some(
+        (request) =>
+          !knownRequestsRef.current.has(request.id) &&
+          isFresh(request.createdAt),
       );
       if (hasNewOrder || hasNewRequest) {
         if (!playNotificationBeep()) {
@@ -191,7 +206,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     initializedRef.current = true;
     knownOrdersRef.current = currentOrders;
     knownRequestsRef.current = currentRequests;
-  }, [orders, customerRequests, soundEnabled]);
+  }, [orders, customerRequests, soundEnabled, loading]);
 
   const toggleSound = () => {
     const next = !soundEnabled;
@@ -227,8 +242,12 @@ export default function Layout({ children }: { children: ReactNode }) {
     .flatMap((section) => section.items)
     .filter((item) => item.mobile);
   const path = location.pathname;
-  const pageTitle =
-    path === "/" || path.startsWith("/order") || path.startsWith("/cart")
+  const pageTitle = path.startsWith("/orders/")
+    ? "รายละเอียดออเดอร์"
+    : path === "/" ||
+        path === "/order" ||
+        path === "/order/" ||
+        path.startsWith("/cart")
       ? "รับออเดอร์ (POS)"
       : path.startsWith("/customer-requests")
         ? "คำขอ QR"
@@ -241,12 +260,12 @@ export default function Layout({ children }: { children: ReactNode }) {
               : path.startsWith("/expenses")
                 ? "รายจ่ายและการจัดซื้อ"
                 : path.startsWith("/products")
-                ? "จัดการสินค้า & โปรฯ"
-                : path.startsWith("/settings")
-                  ? "ตั้งค่าร้าน"
-                  : path.startsWith("/dev")
-                    ? "โหมดผู้ดูแลระบบ (Dev)"
-                    : "Greek & More";
+                  ? "จัดการสินค้า & โปรฯ"
+                  : path.startsWith("/settings")
+                    ? "ตั้งค่าร้าน"
+                    : path.startsWith("/dev")
+                      ? "โหมดผู้ดูแลระบบ (Dev)"
+                      : "Greek & More";
 
   return (
     <div className="app-shell v4-app-shell">

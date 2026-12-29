@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11.7.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm exec tsc -b
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Build production bundle and validate isolation
+        env:
+          VITE_APP_ENVIRONMENT: production
+          VITE_CUSTOMER_QR_ENABLED: "true"
+        run: |
+          pnpm build
+          node scripts/validateAppCheckBundle.mjs --mode production-disabled --dist dist
+          if grep -Eq "expense_entries|ExpensesPage|xlsx|DevToolsPage" dist/assets/CustomerOrderingApp-*.js dist/assets/index-*.js; then
+            echo "Forbidden staff/expense/xlsx marker found in CustomerOrderingApp or index bundle"
+            exit 1
+          fi

@@ -33,20 +33,27 @@ function formatTokens(value) {
   return Number(value || 0).toLocaleString('en-US');
 }
 
+function parseNonNegativeFinite(value) {
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+  }
+  return null;
+}
+
 function getTokenTotals(step) {
-  const input = Number(step.inputTokens);
-  const output = Number(step.outputTokens);
-  const hasInput = Number.isFinite(input) && input >= 0 && step.inputTokens != null;
-  const hasOutput = Number.isFinite(output) && output >= 0 && step.outputTokens != null;
-  if (!hasInput && !hasOutput) return null;
-  const safeIn = hasInput ? input : 0;
-  const safeOut = hasOutput ? output : 0;
+  const input = parseNonNegativeFinite(step?.inputTokens);
+  const output = parseNonNegativeFinite(step?.outputTokens);
+  if (input === null && output === null) return null;
+  const safeIn = input ?? 0;
+  const safeOut = output ?? 0;
   return { input: safeIn, output: safeOut, total: safeIn + safeOut };
 }
 
 function renderHtml(data) {
-  const steps = Array.isArray(data.steps) ? data.steps : [];
-  const totalSec = steps.reduce((sum, s) => sum + (Number(s.durationSec) || 0), 0);
+  const steps = Array.isArray(data.steps) ? data.steps.filter((s) => s && typeof s === 'object') : [];
+  const totalSec = steps.reduce((sum, s) => sum + (parseNonNegativeFinite(s.durationSec) ?? 0), 0);
   const passCount = steps.filter((s) => String(s.status).toUpperCase() === 'PASS').length;
   const failCount = steps.filter((s) => String(s.status).toUpperCase() === 'FAIL').length;
 
@@ -106,7 +113,8 @@ function renderHtml(data) {
       const mStyle = getModelStyle(step.model);
       const sStyle = getStatusStyle(step.status);
       const order = step.order ?? idx + 1;
-      const duration = step.durationSec != null ? `${Number(step.durationSec)}s` : '-';
+      const parsedDuration = parseNonNegativeFinite(step.durationSec);
+      const duration = parsedDuration !== null ? `${parsedDuration}s` : '-';
       const tokens = getTokenTotals(step);
       const tokenPill = tokens
         ? `<span class="tokens">${formatTokens(tokens.total)} tok (${formatTokens(tokens.input)} in / ${formatTokens(tokens.output)} out)</span>`
@@ -242,8 +250,17 @@ if (!fs.existsSync(INPUT_PATH)) {
   process.exit(1);
 }
 
-const raw = fs.readFileSync(INPUT_PATH, 'utf8');
-const data = JSON.parse(raw);
+let data;
+try {
+  const raw = fs.readFileSync(INPUT_PATH, 'utf8');
+  data = JSON.parse(raw);
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Root trace JSON must be an object');
+  }
+} catch (error) {
+  console.error(`Failed to read/parse trace file ${INPUT_PATH}: ${error instanceof Error ? error.message : String(error)}`);
+  process.exit(1);
+}
 
 fs.mkdirSync(OUTPUT_DIR, { recursive: true });
 fs.writeFileSync(OUTPUT_PATH, renderHtml(data), 'utf8');

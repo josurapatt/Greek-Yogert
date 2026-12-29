@@ -443,9 +443,8 @@ export function calculateDiscountedPriceBreakdown(
     availabilityId?: string,
   ): number => {
     if (charge <= 0) return 0;
-    const promoKey = promotions?.choicePromotions?.[choiceId]
-      ? choiceId
-      : availabilityId && promotions?.choicePromotions?.[availabilityId]
+    const promoKey =
+      availabilityId && promotions?.choicePromotions?.[availabilityId]
         ? availabilityId
         : choiceId;
     const resolved = resolveChoicePromotion(
@@ -624,10 +623,21 @@ export function validateSelection(
       getChannelRules(product, channel),
     );
     if (!issue) return null;
-    if (issue.code === "maximum")
+    const issueGroup = issue.groupId
+      ? effectiveProductOptionGroups(product, optionGroups).find(
+          (group) => group.id === issue.groupId,
+        )
+      : undefined;
+    if (issue.code === "maximum") {
+      if (issueGroup)
+        return `เลือกตัวเลือกในกลุ่ม ${issueGroup.displayName} ได้ไม่เกิน ${issueGroup.maxSelections} อย่าง`;
       return `เลือกตัวเลือกได้ไม่เกิน ${productSelectedOptionLimits(product, optionGroups).maximum} อย่าง`;
-    if (issue.code === "minimum")
+    }
+    if (issue.code === "minimum") {
+      if (issueGroup)
+        return `กรุณาเลือกตัวเลือกในกลุ่ม ${issueGroup.displayName} อย่างน้อย ${issueGroup.minSelections} อย่าง`;
       return `กรุณาเลือกตัวเลือกอย่างน้อย ${productSelectedOptionLimits(product, optionGroups).minimum} อย่าง`;
+    }
     if (issue.code === "duplicate")
       return "ช่องทางนี้ไม่อนุญาตให้เลือกตัวเลือกซ้ำ";
     if (issue.code === "unavailable-choice")
@@ -791,6 +801,14 @@ export function priceCartItem(
   return priced;
 }
 
+const cartItemPromoSnapshotKeys = [
+  "validationError",
+  "originalUnitPrice",
+  "discountAmount",
+  "finalUnitPrice",
+  "appliedPromotion",
+] as const;
+
 export function applyCartItemUpdate(
   item: CartItem,
   patch: Partial<CartItem>,
@@ -805,10 +823,25 @@ export function applyCartItemUpdate(
     lineTotal: unitPrice * quantity,
     packagingSurchargeTotal: packagingSurcharge * quantity,
   };
-  if (
-    Object.prototype.hasOwnProperty.call(patch, "validationError") &&
-    !patch.validationError
-  )
+  const has = (key: keyof CartItem) =>
+    Object.prototype.hasOwnProperty.call(patch, key);
+  if (has("priceBreakdown")) {
+    for (const key of [
+      ...cartItemPromoSnapshotKeys,
+      "priceBreakdown",
+    ] as const) {
+      if (!has(key) || patch[key] === undefined)
+        delete (updated as unknown as Record<string, unknown>)[key];
+      else
+        (updated as unknown as Record<string, unknown>)[key] = patch[key];
+    }
+  } else {
+    for (const key of [...cartItemPromoSnapshotKeys, "priceBreakdown"] as const) {
+      if (has(key) && patch[key] === undefined)
+        delete (updated as unknown as Record<string, unknown>)[key];
+    }
+  }
+  if (has("validationError") && !updated.validationError)
     delete updated.validationError;
   return updated;
 }
@@ -917,18 +950,15 @@ export function nextLocalQueue(
   };
 }
 
-export function createOrder(
-  draft: OrderDraft,
-  id: string,
-  queueNumber: string,
-  userId?: string,
-): ShopOrder {
-  const now = new Date().toISOString();
-  const items = draft.items.map((item) => {
+export function normalizeOrderItemsForSave(
+  items: CartItem[],
+  channel: OrderChannel,
+): CartItem[] {
+  return items.map((item) => {
     const packaging = normalizeToppingPackaging(item.toppingPackaging);
     const packagingSurcharge =
       item.packagingSurchargePerUnit ??
-      packagingSurchargePerUnit(draft.channel, packaging);
+      packagingSurchargePerUnit(channel, packaging);
     const finalUnitPrice = item.unitPrice;
     const matchesPromoSnapshot =
       item.finalUnitPrice === item.unitPrice &&
@@ -944,11 +974,11 @@ export function createOrder(
           source: "none",
           type: null,
           value: 0,
-          channel: toPromotionChannel(item.selectedChannel ?? draft.channel),
+          channel: toPromotionChannel(item.selectedChannel ?? channel),
         };
     const snapshot: CartItem = {
       ...item,
-      selectedChannel: item.selectedChannel ?? draft.channel,
+      selectedChannel: item.selectedChannel ?? channel,
       toppingPackaging: packaging,
       toppingPackagingLabel:
         item.toppingPackagingLabel ?? toppingPackagingLabels[packaging],
@@ -961,9 +991,20 @@ export function createOrder(
       appliedPromotion,
     };
     delete snapshot.validationError;
+    delete snapshot.paymentMethod;
     if (snapshot.priceBreakdown === undefined) delete snapshot.priceBreakdown;
     return snapshot;
   });
+}
+
+export function createOrder(
+  draft: OrderDraft,
+  id: string,
+  queueNumber: string,
+  userId?: string,
+): ShopOrder {
+  const now = new Date().toISOString();
+  const items = normalizeOrderItemsForSave(draft.items, draft.channel);
   const totals = orderTotals(items, draft.discount);
   const originalSubtotal = items.reduce(
     (sum, item) => sum + (item.originalUnitPrice ?? item.unitPrice) * item.quantity,

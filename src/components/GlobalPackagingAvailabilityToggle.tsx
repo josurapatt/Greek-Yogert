@@ -78,8 +78,7 @@ export default function GlobalPackagingAvailabilityToggle({
           <small>
             ค่าแยกท็อปปิ้ง: หน้าร้าน/QR {money(packagingPricing.walkInQr)} •
             LINE MAN {money(packagingPricing.lineman)} • Grab{" "}
-            {money(packagingPricing.grab)} (แก้ไขได้ที่แท็บ “กลุ่มตัวเลือก &amp;
-            ท็อปปิ้ง”)
+            {money(packagingPricing.grab)} (แก้ไขได้ที่แท็บ “ตัวเลือก / ท็อปปิ้ง”)
           </small>
           <span className={effectiveAvailable ? "available" : "sold-out"}>
             {effectiveAvailable ? "เปิดใช้งาน" : "หมด"}

@@ -5,7 +5,10 @@ import {
   computeDiscountedAmount,
   DEFAULT_PROMOTIONS_SETTINGS,
   findStoreFixedDiscountWarnings,
+  formatOverrideChannelsSummary,
   getBangkokDateString,
+  getChoicePromotionConfig,
+  getChoicePromotionKey,
   getEffectiveBasePrice,
   hasAnyPublicPromotion,
   isScheduleActive,
@@ -431,6 +434,120 @@ describe("strict form validation bounds", () => {
     });
     expect(resolved.finalPrice).toBe(10);
     expect(resolved.discountAmount).toBe(0);
+  });
+});
+
+describe("choice promotion key helpers and override summaries", () => {
+  const choiceWithAvailability: OptionChoice = {
+    id: "choice-copy",
+    availabilityId: "shared-availability",
+    name: "ตัวเลือก",
+    active: true,
+    displayOrder: 0,
+    classification: "normal",
+    surcharge: 10,
+    everUsed: false,
+  };
+
+  it("prefers availabilityId as the canonical choice promotion key and falls back to id", () => {
+    expect(getChoicePromotionKey(choiceWithAvailability)).toBe(
+      "shared-availability",
+    );
+    expect(getChoicePromotionKey({ ...choiceWithAvailability, availabilityId: undefined })).toBe(
+      "choice-copy",
+    );
+    const config = {
+      inheritStoreDiscount: false,
+      overrideMode: "none" as const,
+    };
+    expect(
+      getChoicePromotionConfig(choiceWithAvailability, {
+        "shared-availability": config,
+        "choice-copy": {
+          inheritStoreDiscount: false,
+          overrideMode: "custom" as const,
+        },
+      }),
+    ).toBe(config);
+    expect(
+      getChoicePromotionConfig(
+        { ...choiceWithAvailability, availabilityId: undefined },
+        { "choice-copy": config },
+      ),
+    ).toBe(config);
+  });
+
+  it("validates legacy topping fixed discounts against zero base prices up to 5000", () => {
+    const choice: OptionChoice = {
+      ...choiceWithAvailability,
+      surcharge: 0,
+    };
+    expect(
+      validateChannelDiscount(
+        { enabled: true, type: "fixed_baht", value: 10 },
+        0,
+        { ignoreZeroBasePrice: true },
+      ),
+    ).toBeNull();
+    expect(
+      validateChannelDiscount(
+        { enabled: true, type: "fixed_baht", value: 5001 },
+        0,
+        { ignoreZeroBasePrice: true },
+      ),
+    ).toContain("5,000");
+    expect(
+      validateChoicePromotion(
+        {
+          inheritStoreDiscount: false,
+          overrideMode: "custom",
+          channels: {
+            walkInQr: { enabled: true, type: "fixed_baht", value: 10 },
+          },
+        },
+        choice,
+        (entry) => entry.surcharge,
+        { isLegacyTopping: true },
+      ),
+    ).toEqual([]);
+    expect(
+      validateChoicePromotion(
+        {
+          inheritStoreDiscount: false,
+          overrideMode: "custom",
+          channels: {
+            walkInQr: { enabled: true, type: "fixed_baht", value: 10 },
+          },
+        },
+        choice,
+        (entry) => entry.surcharge,
+        { isLegacyTopping: false },
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("summarizes all enabled custom override channels or falls back to disabled text", () => {
+    expect(formatOverrideChannelsSummary(undefined)).toBe("ปิดใช้งาน");
+    expect(
+      formatOverrideChannelsSummary({
+        inheritStoreDiscount: false,
+        overrideMode: "custom",
+        channels: {
+          walkInQr: { enabled: true, type: "percent", value: 10 },
+          lineman: { enabled: true, type: "fixed_baht", value: 20 },
+          grab: { enabled: false, type: "percent", value: 5 },
+        },
+      }),
+    ).toBe("หน้าร้าน/QR ลด 10% · LINE MAN ลด 20 ฿");
+    expect(
+      formatOverrideChannelsSummary({
+        inheritStoreDiscount: false,
+        overrideMode: "custom",
+        channels: {
+          walkInQr: { enabled: false, type: "percent", value: 10 },
+        },
+      }),
+    ).toBe("ปิดใช้งาน");
   });
 });
 

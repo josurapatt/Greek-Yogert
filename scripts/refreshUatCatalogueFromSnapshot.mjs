@@ -2,7 +2,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
-import { planPosterCatalogueSync } from "./syncPosterCatalogue.mjs";
+import {
+  planPosterCatalogueSync,
+  SEEDED_PLATFORM_PRICES,
+} from "./syncPosterCatalogue.mjs";
 
 const ALLOWED_UAT_PROJECT = "greek-yogert-customer-uat-2026";
 const FORBIDDEN_PROD_PROJECT = "greek-yogert";
@@ -205,11 +208,14 @@ async function main() {
   if (preSyncPlan.updates.length > 0 || preSyncPlan.creates.length > 0) {
     const syncBatch = db.batch();
     for (const update of preSyncPlan.updates) {
-      syncBatch.update(db.collection("products").doc(update.documentId), {
-        name: update.patch.name,
-        price: update.patch.price,
-        channelPrices: update.patch.channelPrices,
-      });
+      syncBatch.update(
+        db.collection("products").doc(update.documentId),
+        stripUndefined({
+          name: update.patch.name,
+          price: update.patch.price,
+          channelPrices: update.patch.channelPrices,
+        }),
+      );
     }
     for (const create of preSyncPlan.creates) {
       syncBatch.set(
@@ -244,9 +250,25 @@ async function main() {
   for (const actual of verifyProducts) {
     const orig = originalById.get(actual.id);
     if (!orig) continue;
-    const expectedLineman = orig.channelPrices?.Lineman ?? orig.price;
+    const seeded = SEEDED_PLATFORM_PRICES[orig.id];
+    const hasExplicitChannelPrices =
+      orig.channelPrices &&
+      typeof orig.channelPrices === "object" &&
+      (orig.channelPrices.Lineman !== undefined ||
+        orig.channelPrices.Grab !== undefined);
+    const hasActualChannelPrices =
+      actual.channelPrices &&
+      typeof actual.channelPrices === "object" &&
+      (actual.channelPrices.Lineman !== undefined ||
+        actual.channelPrices.Grab !== undefined);
+    if (!hasExplicitChannelPrices && !hasActualChannelPrices && seeded) continue;
+    const expectedLineman =
+      orig.channelPrices?.Lineman ?? seeded?.Lineman ?? orig.price;
     const expectedGrab =
-      orig.channelPrices?.Grab ?? orig.channelPrices?.Lineman ?? orig.price;
+      orig.channelPrices?.Grab ??
+      seeded?.Grab ??
+      orig.channelPrices?.Lineman ??
+      expectedLineman;
     if (actual.channelPrices?.Lineman !== expectedLineman) {
       throw new Error(
         `Lineman price mismatch on ${actual.id}: expected ${expectedLineman}, got ${actual.channelPrices?.Lineman}`,

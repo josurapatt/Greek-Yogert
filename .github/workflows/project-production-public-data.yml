@@ -21,6 +21,7 @@ on:
       confirmation:
         description: Type APPLY_PUBLIC_PROJECTION to permit apply mode
         required: true
+        default: DRY_RUN
         type: string
       allow_stale_delete:
         description: Type true only after explicit stale-ID review
@@ -63,16 +64,19 @@ jobs:
           if [ "$PROJECTION_MODE" = "apply" ]; then
             test -n "$EXPECTED_FINGERPRINT"
           fi
+          test -n "$FIREBASE_PROJECT_ID"
           test "$FIREBASE_PROJECT_ID" = "greek-yogert"
           test "$FIREBASE_PROJECT_ID" != "greek-yogert-customer-uat-2026"
       - name: Prepare Production credentials
         env:
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
         run: |
           test -n "$FIREBASE_SERVICE_ACCOUNT_JSON"
+          umask 077
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
-          node -e "JSON.parse(require('fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS, 'utf8'))"
+          node -e "const c=JSON.parse(require('fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS,'utf8')); if (c.project_id !== 'greek-yogert' || c.project_id === 'greek-yogert-customer-uat-2026' || c.project_id !== process.env.FIREBASE_PROJECT_ID) throw new Error('Production credential project mismatch')"
       - name: Run guarded Production public projection
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
@@ -86,3 +90,6 @@ jobs:
             args+=(--expected-fingerprint "$EXPECTED_FINGERPRINT")
           fi
           pnpm projection:public -- "${args[@]}"
+      - name: Clean up temporary Production credentials
+        if: always()
+        run: rm -f "${{ runner.temp }}/firebase-service-account.json"

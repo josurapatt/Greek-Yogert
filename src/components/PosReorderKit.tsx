@@ -12,6 +12,7 @@ import type { ReorderDraftHandleProps } from "../utils/useReorderDraft";
 interface ReorderBannerProps {
   label: string;
   helper?: string;
+  saving?: boolean;
   onSave: () => void;
   onCancel: () => void;
 }
@@ -19,11 +20,17 @@ interface ReorderBannerProps {
 export function ReorderBanner({
   label,
   helper = "ลากการ์ดหรือกดปุ่มลูกศรเพื่อย้ายตำแหน่ง",
+  saving = false,
   onSave,
   onCancel,
 }: ReorderBannerProps) {
   return (
-    <div className="v4-reorder-banner" role="region" aria-label={label}>
+    <div
+      className="v4-reorder-banner"
+      role="region"
+      aria-label={label}
+      aria-busy={saving}
+    >
       <div className="v4-reorder-banner-text">
         <strong>↕ โหมดจัดลำดับการ์ด · {label}</strong>
         <small>{helper}</small>
@@ -32,6 +39,7 @@ export function ReorderBanner({
         <button
           type="button"
           className="v4-btn v4-btn-secondary"
+          disabled={saving}
           onClick={onCancel}
         >
           <X size={16} /> ยกเลิก
@@ -39,9 +47,10 @@ export function ReorderBanner({
         <button
           type="button"
           className="v4-btn v4-btn-primary"
+          disabled={saving}
           onClick={onSave}
         >
-          <Check size={16} /> บันทึกลำดับ
+          <Check size={16} /> {saving ? "กำลังบันทึก…" : "บันทึกลำดับ"}
         </button>
       </div>
     </div>

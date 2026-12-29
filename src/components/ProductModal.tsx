@@ -7,7 +7,10 @@ import {
   productSelectedOptionLimits,
 } from "../customerRequestPolicy";
 import { toppings } from "../data";
-import { effectiveProductOptionGroups } from "../optionCatalogue";
+import {
+  effectiveProductOptionGroups,
+  toppingsOptionGroupId,
+} from "../optionCatalogue";
 import {
   calculateDiscountedPriceBreakdown,
   channelLabels,
@@ -101,6 +104,22 @@ export default function ProductModal({
   }, [product, optionGroups, usesCatalogue]);
   const effectiveGroups = catalogueState.groups;
   const optionMaximum = catalogueState.maximum;
+  const activeGroupKeys = useMemo(() => {
+    const keys = new Set<string>();
+    if (!usesCatalogue || !optionGroups) {
+      keys.add(LEGACY_GROUP_KEY);
+      keys.add(LEGACY_EXTRA_KEY);
+      return keys;
+    }
+    for (const group of effectiveGroups) {
+      if (!group.active) continue;
+      keys.add(group.id);
+      if (group.pricingMode === "legacy-topping" && group.minSelections > 0) {
+        keys.add(extraKeyOf(group.id));
+      }
+    }
+    return keys;
+  }, [effectiveGroups, optionGroups, usesCatalogue]);
 
   // Per-group state split into included quota vs extra add-on blocks so
   // Many-to-Many bound groups never mix and extras are visually distinct.
@@ -118,7 +137,7 @@ export default function ProductModal({
       return { [LEGACY_GROUP_KEY]: initialIds };
     }
     const grouped: Record<string, string[]> = {};
-    for (const group of effectiveGroups) {
+    for (const group of effectiveGroups.filter((entry) => entry.active)) {
       const choiceIds = new Set(group.choices.map((choice) => choice.id));
       const matched = initialIds.filter((id) => choiceIds.has(id));
       if (group.pricingMode === "legacy-topping" && group.minSelections > 0) {
@@ -240,11 +259,12 @@ export default function ProductModal({
   const availableIncludedCount = options.filter((option) =>
     isSelectionAvailable(product, option.id, availability),
   ).length;
-  const availabilityError =
-    product.optionMode === "granola" &&
-    product.granolaOptions.every(
-      (name) => !isSelectionAvailable(product, name, availability),
-    )
+  const availabilityError = usesCatalogue
+    ? null
+    : product.optionMode === "granola" &&
+        product.granolaOptions.every(
+          (name) => !isSelectionAvailable(product, name, availability),
+        )
       ? "รสชาติที่จำเป็นหมดชั่วคราว"
       : product.optionMode === "toppings" &&
           !rules.allowDuplicateToppings &&
@@ -259,6 +279,46 @@ export default function ProductModal({
     validateSelection(product, selected, channel, availability, optionGroups) ||
     packagingError;
 
+  const countActiveSelections = (
+    map: Record<string, string[]>,
+    excludeKey?: string,
+  ) =>
+    Object.entries(map).reduce(
+      (sum, [key, rows]) =>
+        key === excludeKey || !activeGroupKeys.has(key)
+          ? sum
+          : sum + rows.length,
+      0,
+    );
+
+  const resolveDisplayedChoiceCharge = (
+    choice: { id: string; availabilityId?: string },
+    charge: number,
+  ) => {
+    if (charge <= 0) return null;
+    const promoKey =
+      choice.availabilityId &&
+      promotions?.choicePromotions?.[choice.availabilityId]
+        ? choice.availabilityId
+        : choice.id;
+    return resolveChoicePromotion(promoKey, charge, channel, promotions);
+  };
+
+  const renderChoiceCharge = (
+    choice: { id: string; availabilityId?: string },
+    charge: number,
+  ) => {
+    const promo = resolveDisplayedChoiceCharge(choice, charge);
+    if (promo && promo.discountAmount > 0) {
+      return (
+        <small>
+          <s>+{money(charge)}</s> <b>+{money(promo.finalPrice)}</b>
+        </small>
+      );
+    }
+    return <small>+{money(charge)}</small>;
+  };
+
   const selectSingleInGroup = (
     groupKey: string,
     choiceId: string,
@@ -266,26 +326,22 @@ export default function ProductModal({
   ) => {
     if (!isSelectionAvailable(product, choiceId, availability, optionGroups))
       return;
-    setSelectionsByGroup((prev) => {
-      const current = prev[groupKey] ?? [];
-      if (current[0] === choiceId && minSelections === 0) {
-        setSelectionLimitError("");
-        return { ...prev, [groupKey]: [] };
-      }
-      if (current[0] === choiceId) return prev;
-      const otherCount = Object.entries(prev).reduce(
-        (sum, [key, rows]) => (key === groupKey ? sum : sum + rows.length),
-        0,
-      );
-      if (otherCount + 1 > optionMaximum) {
-        setSelectionLimitError(
-          `เลือกแล้ว ${otherCount} อย่าง เมนูนี้เลือกได้สูงสุด ${optionMaximum} อย่าง`,
-        );
-        return prev;
-      }
+    const current = selectionsByGroup[groupKey] ?? [];
+    if (current[0] === choiceId && minSelections === 0) {
       setSelectionLimitError("");
-      return { ...prev, [groupKey]: [choiceId] };
-    });
+      setSelectionsByGroup((prev) => ({ ...prev, [groupKey]: [] }));
+      return;
+    }
+    if (current[0] === choiceId) return;
+    const otherCount = countActiveSelections(selectionsByGroup, groupKey);
+    if (otherCount + 1 > optionMaximum) {
+      setSelectionLimitError(
+        `เลือกแล้ว ${otherCount} อย่าง เมนูนี้เลือกได้สูงสุด ${optionMaximum} อย่าง`,
+      );
+      return;
+    }
+    setSelectionLimitError("");
+    setSelectionsByGroup((prev) => ({ ...prev, [groupKey]: [choiceId] }));
   };
 
   const addInGroup = (
@@ -297,26 +353,24 @@ export default function ProductModal({
   ) => {
     if (!isSelectionAvailable(product, choiceId, availability, optionGroups))
       return;
-    setSelectionsByGroup((prev) => {
-      const current = prev[groupKey] ?? [];
-      const total = Object.values(prev).reduce(
-        (sum, rows) => sum + rows.length,
-        0,
+    const current = selectionsByGroup[groupKey] ?? [];
+    const total = countActiveSelections(selectionsByGroup);
+    if (total >= optionMaximum) {
+      setSelectionLimitError(
+        `เลือกแล้ว ${total} อย่าง เมนูนี้เลือกได้สูงสุด ${optionMaximum} อย่าง`,
       );
-      if (total >= optionMaximum) {
-        setSelectionLimitError(
-          `เลือกแล้ว ${total} อย่าง เมนูนี้เลือกได้สูงสุด ${optionMaximum} อย่าง`,
-        );
-        return prev;
-      }
-      if (current.length >= maxSelections) return prev;
-      const dupPool = combinedCheckKey
-        ? [...current, ...(prev[combinedCheckKey] ?? [])]
-        : current;
-      if (!allowDuplicates && dupPool.includes(choiceId)) return prev;
-      setSelectionLimitError("");
-      return { ...prev, [groupKey]: [...current, choiceId] };
-    });
+      return;
+    }
+    if (current.length >= maxSelections) return;
+    const dupPool = combinedCheckKey
+      ? [...current, ...(selectionsByGroup[combinedCheckKey] ?? [])]
+      : current;
+    if (!allowDuplicates && dupPool.includes(choiceId)) return;
+    setSelectionLimitError("");
+    setSelectionsByGroup((prev) => ({
+      ...prev,
+      [groupKey]: [...(prev[groupKey] ?? []), choiceId],
+    }));
   };
 
   const removeInGroup = (
@@ -324,12 +378,16 @@ export default function ProductModal({
     choiceId: string,
     promoteFromKey?: string,
   ) => {
+    const current = selectionsByGroup[groupKey] ?? [];
+    if (current.lastIndexOf(choiceId) < 0) return;
+    setSelectionLimitError("");
     setSelectionsByGroup((prev) => {
-      const current = prev[groupKey] ?? [];
-      const index = current.lastIndexOf(choiceId);
+      const prevCurrent = prev[groupKey] ?? [];
+      const index = prevCurrent.lastIndexOf(choiceId);
       if (index < 0) return prev;
-      setSelectionLimitError("");
-      const nextCurrent = current.filter((_, rowIndex) => rowIndex !== index);
+      const nextCurrent = prevCurrent.filter(
+        (_, rowIndex) => rowIndex !== index,
+      );
       if (promoteFromKey) {
         const extras = prev[promoteFromKey] ?? [];
         if (extras.length > 0) {
@@ -447,7 +505,7 @@ export default function ProductModal({
                   group.pricingMode === "legacy-topping" &&
                   group.minSelections > 0;
                 const allowDup =
-                  group.pricingMode === "legacy-topping"
+                  group.id === toppingsOptionGroupId
                     ? rules.allowDuplicateToppings
                     : group.allowDuplicates;
 
@@ -536,9 +594,10 @@ export default function ProductModal({
                                         <span className="v4-badge v4-badge-amber">
                                           พรีเมียม
                                         </span>
-                                        <small>
-                                          +{money(rules.premiumIncludedSurcharge)}
-                                        </small>
+                                        {renderChoiceCharge(
+                                          choice,
+                                          rules.premiumIncludedSurcharge,
+                                        )}
                                       </>
                                     )}
                                     {soldOut && (
@@ -647,7 +706,7 @@ export default function ProductModal({
                                           พรีเมียม
                                         </span>
                                       )}
-                                      <small>+{money(extraCharge)}</small>
+                                      {renderChoiceCharge(choice, extraCharge)}
                                       {soldOut && (
                                         <span className="v4-badge v4-badge-red">
                                           หมด
@@ -759,25 +818,6 @@ export default function ProductModal({
                               choice,
                               choiceChannel,
                             );
-                            const promoKey = promotions?.choicePromotions?.[
-                              choice.id
-                            ]
-                              ? choice.id
-                              : choice.availabilityId &&
-                                  promotions?.choicePromotions?.[
-                                    choice.availabilityId
-                                  ]
-                                ? choice.availabilityId
-                                : choice.id;
-                            const promo =
-                              surcharge > 0
-                                ? resolveChoicePromotion(
-                                    promoKey,
-                                    surcharge,
-                                    channel,
-                                    promotions,
-                                  )
-                                : null;
                             return (
                               <button
                                 key={choice.id}
@@ -797,9 +837,7 @@ export default function ProductModal({
                                 {soldOut ? (
                                   <small className="sold-out-label">หมด</small>
                                 ) : surcharge > 0 ? (
-                                  <small>
-                                    +{money(promo ? promo.finalPrice : surcharge)}
-                                  </small>
+                                  renderChoiceCharge(choice, surcharge)
                                 ) : null}
                               </button>
                             );
@@ -835,9 +873,8 @@ export default function ProductModal({
                                         พรีเมียม
                                       </span>
                                     )}
-                                    {extraCharge > 0 && (
-                                      <small>+{money(extraCharge)}</small>
-                                    )}
+                                    {extraCharge > 0 &&
+                                      renderChoiceCharge(choice, extraCharge)}
                                     {soldOut && (
                                       <span className="v4-badge v4-badge-red">
                                         หมด
@@ -871,7 +908,9 @@ export default function ProductModal({
                                     }
                                     disabled={
                                       soldOut ||
-                                      (!allowDup && count > 0)
+                                      (!allowDup && count > 0) ||
+                                      groupSelected.length >=
+                                        group.maxSelections
                                     }
                                     aria-label={`เพิ่ม ${choice.name}`}
                                   >
@@ -997,9 +1036,10 @@ export default function ProductModal({
                                     <span className="v4-badge v4-badge-amber">
                                       พรีเมียม
                                     </span>
-                                    <small>
-                                      +{money(rules.premiumIncludedSurcharge)}
-                                    </small>
+                                    {renderChoiceCharge(
+                                      option,
+                                      rules.premiumIncludedSurcharge,
+                                    )}
                                   </>
                                 )}
                                 {soldOut && (
@@ -1110,7 +1150,7 @@ export default function ProductModal({
                                       พรีเมียม
                                     </span>
                                   )}
-                                  <small>+{money(extraCharge)}</small>
+                                  {renderChoiceCharge(option, extraCharge)}
                                   {soldOut && (
                                     <span className="v4-badge v4-badge-red">
                                       หมด

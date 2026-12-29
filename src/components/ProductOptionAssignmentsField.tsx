@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { useShowLegacyFields } from "../devMode";
 import {
   legacyProductOptionGroupAssignments,
@@ -14,6 +15,129 @@ interface Props {
   optionGroups: OptionGroup[];
   showLegacyFields?: boolean;
   onChange(assignments: ProductOptionGroupAssignment[] | undefined): void;
+}
+
+function parseLimitText(raw: string): {
+  value: number | null;
+  clamped: number | null;
+  error: string;
+} {
+  const trimmed = raw.trim();
+  if (trimmed === "" || !Number.isFinite(Number(trimmed)))
+    return { value: null, clamped: null, error: "ต้องเป็นจำนวนเต็ม 0–10" };
+  const parsed = Number(trimmed);
+  if (!Number.isInteger(parsed))
+    return { value: null, clamped: null, error: "ต้องเป็นจำนวนเต็ม 0–10" };
+  const clamped = Math.min(10, Math.max(0, parsed));
+  if (parsed < 0 || parsed > 10)
+    return { value: parsed, clamped, error: "ต้องเป็นจำนวนเต็ม 0–10" };
+  return { value: parsed, clamped, error: "" };
+}
+
+function AssignmentLimitInputs({
+  productId,
+  group,
+  assignment,
+  onUpdate,
+}: {
+  productId: string;
+  group: OptionGroup;
+  assignment: ProductOptionGroupAssignment;
+  onUpdate(patch: Partial<ProductOptionGroupAssignment>): void;
+}) {
+  const resolvedMin = assignment.minSelections ?? group.minSelections;
+  const resolvedMax = assignment.maxSelections ?? group.maxSelections;
+  const [minRaw, setMinRaw] = useState(String(resolvedMin));
+  const [maxRaw, setMaxRaw] = useState(String(resolvedMax));
+  const identityRef = useRef(`${productId}:${group.id}`);
+
+  const minParse = parseLimitText(minRaw);
+  const maxParse = parseLimitText(maxRaw);
+
+  useEffect(() => {
+    const nextIdentity = `${productId}:${group.id}`;
+    if (identityRef.current !== nextIdentity) {
+      identityRef.current = nextIdentity;
+      setMinRaw(String(resolvedMin));
+      setMaxRaw(String(resolvedMax));
+      return;
+    }
+    if (!parseLimitText(minRaw).error) setMinRaw(String(resolvedMin));
+    if (!parseLimitText(maxRaw).error) setMaxRaw(String(resolvedMax));
+  }, [minRaw, maxRaw, resolvedMin, resolvedMax, productId, group.id]);
+
+  const rangeError =
+    !minParse.error &&
+    !maxParse.error &&
+    minParse.value !== null &&
+    maxParse.value !== null &&
+    minParse.value > maxParse.value
+      ? "จำนวนเลือกขั้นต่ำต้องไม่มากกว่าจำนวนเลือกสูงสุด"
+      : "";
+
+  return (
+    <div className="assignment-limits">
+      <label>
+        จำเป็นต้องเลือก
+        <input
+          checked={assignment.required ?? group.required}
+          type="checkbox"
+          onChange={(event) =>
+            onUpdate({
+              required: event.target.checked,
+            })
+          }
+        />
+      </label>
+      <label>
+        จำนวนเลือกขั้นต่ำ
+        <input
+          min="0"
+          max="10"
+          type="number"
+          value={minRaw}
+          onChange={(event) => {
+            const next = event.target.value;
+            setMinRaw(next);
+            const parsed = parseLimitText(next);
+            if (parsed.clamped !== null)
+              onUpdate({ minSelections: parsed.clamped });
+          }}
+        />
+        {minParse.error && (
+          <small className="validation" role="alert">
+            จำนวนเลือกขั้นต่ำ{minParse.error}
+          </small>
+        )}
+      </label>
+      <label>
+        จำนวนเลือกสูงสุด
+        <input
+          min="0"
+          max="10"
+          type="number"
+          value={maxRaw}
+          onChange={(event) => {
+            const next = event.target.value;
+            setMaxRaw(next);
+            const parsed = parseLimitText(next);
+            if (parsed.clamped !== null)
+              onUpdate({ maxSelections: parsed.clamped });
+          }}
+        />
+        {maxParse.error && (
+          <small className="validation" role="alert">
+            จำนวนเลือกสูงสุด{maxParse.error}
+          </small>
+        )}
+      </label>
+      {rangeError && (
+        <small className="validation wide" role="alert">
+          {rangeError}
+        </small>
+      )}
+    </div>
+  );
 }
 
 export default function ProductOptionAssignmentsField({
@@ -50,9 +174,18 @@ export default function ProductOptionAssignmentsField({
       </fieldset>
     );
 
-  const assignments = normalizeProductOptionGroupAssignments(
-    product.optionGroupAssignments,
-  );
+  let assignments: ProductOptionGroupAssignment[];
+  let assignmentError = "";
+  try {
+    assignments = normalizeProductOptionGroupAssignments(
+      product.optionGroupAssignments,
+    );
+  } catch {
+    assignments = [];
+    assignmentError =
+      "ข้อมูลการผูกกลุ่มตัวเลือกไม่ถูกต้อง กรุณาตรวจสอบเงื่อนไขแล้วบันทึกใหม่";
+  }
+
   const update = (
     groupId: string,
     patch: Partial<ProductOptionGroupAssignment>,
@@ -83,6 +216,11 @@ export default function ProductOptionAssignmentsField({
         ติ๊กเลือกกลุ่มที่ต้องการให้ลูกค้าเลือกได้ในสินค้านี้
         การยกเลิกการผูกจะไม่เปลี่ยนกลุ่มหรือข้อมูลประวัติเดิม
       </p>
+      {assignmentError && (
+        <p className="validation" role="alert">
+          {assignmentError}
+        </p>
+      )}
       <div className="assignment-list">
         {visibleGroups.map((group) => {
           const assignment = assignments.find(
@@ -123,48 +261,12 @@ export default function ProductOptionAssignmentsField({
               {assignment && (
                 <details className="assignment-advanced">
                   <summary>ปรับเงื่อนไขเฉพาะสินค้านี้</summary>
-                  <div className="assignment-limits">
-                    <label>
-                      จำเป็นต้องเลือก
-                      <input
-                        checked={assignment.required ?? group.required}
-                        type="checkbox"
-                        onChange={(event) =>
-                          update(group.id, {
-                            required: event.target.checked,
-                          })
-                        }
-                      />
-                    </label>
-                    <label>
-                      จำนวนเลือกขั้นต่ำ
-                      <input
-                        min="0"
-                        max="10"
-                        type="number"
-                        value={assignment.minSelections ?? group.minSelections}
-                        onChange={(event) =>
-                          update(group.id, {
-                            minSelections: Number(event.target.value),
-                          })
-                        }
-                      />
-                    </label>
-                    <label>
-                      จำนวนเลือกสูงสุด
-                      <input
-                        min="0"
-                        max="10"
-                        type="number"
-                        value={assignment.maxSelections ?? group.maxSelections}
-                        onChange={(event) =>
-                          update(group.id, {
-                            maxSelections: Number(event.target.value),
-                          })
-                        }
-                      />
-                    </label>
-                  </div>
+                  <AssignmentLimitInputs
+                    productId={product.id}
+                    group={group}
+                    assignment={assignment}
+                    onUpdate={(patch) => update(group.id, patch)}
+                  />
                   <label className="inline-check">
                     <input
                       checked={allChoices}

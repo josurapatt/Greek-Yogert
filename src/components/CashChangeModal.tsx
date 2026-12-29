@@ -74,6 +74,7 @@ export default function CashChangeModal({
             <button
               type="button"
               className={`v4-btn ${valid && parsed === cashDue ? "v4-btn-primary" : "v4-btn-secondary"}`}
+              disabled={busy}
               onClick={() => setCashInput(String(Math.round(cashDue)))}
             >
               รับพอดี
@@ -83,6 +84,7 @@ export default function CashChangeModal({
                 key={amt}
                 type="button"
                 className={`v4-btn ${valid && parsed === amt ? "v4-btn-primary" : "v4-btn-secondary"}`}
+                disabled={busy}
                 onClick={() => setCashInput(String(amt))}
               >
                 {amt.toLocaleString("th-TH")}
@@ -99,6 +101,7 @@ export default function CashChangeModal({
               step="1"
               className="v4-cash-input"
               aria-label="จำนวนเงินสดที่รับมา"
+              disabled={busy}
               value={cashInput}
               onChange={(e) => setCashInput(e.target.value)}
             />
