@@ -20,7 +20,7 @@ import {
   type PrivateCustomerOrderingControl,
 } from "./customerOrderingControl";
 import { customerRequestTime, loadLatestRequests } from "./staffFirestore";
-import { optionGroupReadLimit } from "./optionCatalogueRepository";
+import { publicOptionGroupReadLimit } from "./optionCatalogueRepository";
 import type {
   CustomerOrderRequest,
   OptionGroup,
@@ -42,6 +42,7 @@ interface OperationalAuditEvent {
   eventType: string;
   outcome: string;
   occurredAt: unknown;
+  requestId?: string;
 }
 
 function millis(value: unknown): number | null {
@@ -95,7 +96,28 @@ export function evaluateOperationalIndicators(input: {
       ? mismatchLatest20.filter((event) => event.outcome === "trusted_mismatch")
           .length / 20
       : 0;
-  const decisionsLatest20 = input.decisions.slice(0, 20);
+  const decisionEvents = input.decisions.filter(
+    (event) => event.outcome === "rejected" || event.outcome === "confirmed",
+  );
+  const hasUnkeyedConfirmedDecision = decisionEvents.some(
+    (event) => event.outcome === "confirmed" && !event.requestId,
+  );
+  const confirmedDecisionRequestIds = new Set(
+    decisionEvents
+      .filter((event) => event.outcome === "confirmed" && event.requestId)
+      .map((event) => event.requestId!),
+  );
+  const confirmedAttempts = hasUnkeyedConfirmedDecision
+    ? []
+    : input.confirmationAttempts.filter(
+        (event) =>
+          event.outcome === "confirmed" &&
+          (!event.requestId ||
+            !confirmedDecisionRequestIds.has(event.requestId)),
+      );
+  const decisionsLatest20 = [...decisionEvents, ...confirmedAttempts]
+    .sort((a, b) => (millis(b.occurredAt) ?? 0) - (millis(a.occurredAt) ?? 0))
+    .slice(0, 20);
   const rejectionRate =
     decisionsLatest20.length === 20
       ? decisionsLatest20.filter((event) => event.outcome === "rejected")
@@ -242,7 +264,7 @@ export async function loadOperationalIndicators(
       query(
         collection(firestore, "publicOptionGroups"),
         orderBy("displayOrder"),
-        limit(optionGroupReadLimit),
+        limit(publicOptionGroupReadLimit),
       ),
     ),
     getDoc(doc(firestore, "publicSettings", "promotions")),

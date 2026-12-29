@@ -1,4 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const firestoreMocks = vi.hoisted(() => ({
+  collection: vi.fn(),
+  doc: vi.fn(),
+  getDoc: vi.fn(),
+  getDocs: vi.fn(),
+  limit: vi.fn(),
+  orderBy: vi.fn(),
+  query: vi.fn(),
+  where: vi.fn(),
+}));
+
+vi.mock("firebase/firestore", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("firebase/firestore")>()),
+  ...firestoreMocks,
+}));
 import { createCustomerRequest } from "./customerOrder";
 import {
   hydrateCustomerRequestDocuments,
@@ -28,7 +44,10 @@ import {
   withCustomerSubmissionLock,
 } from "./customerSubmissionRetry";
 import { defaultProducts } from "./data";
-import { evaluateOperationalIndicators } from "./operationalMonitoring";
+import {
+  evaluateOperationalIndicators,
+  loadOperationalIndicators,
+} from "./operationalMonitoring";
 import { buildPublicProjection } from "./publicProjection";
 import type { CartItem, CustomerOrderRequest } from "./types";
 
@@ -384,6 +403,134 @@ describe("WP4 operational controls and balanced indicators", () => {
     expect(severity(rows, "control-health")).toBe("critical");
     expect(severity(rows, "projection-health")).toBe("critical");
     expect(severity(rows, "extended-disable")).toBe("reminder");
+  });
+
+  it("counts confirmation confirms alongside request decisions for the latest 20", () => {
+    const confirmationAttempts = Array.from({ length: 20 }, (_, index) => ({
+      eventType: "confirmation_attempt",
+      outcome: index < 2 ? "trusted_mismatch" : "confirmed",
+      occurredAt: at(now),
+    }));
+    const decisions = Array.from({ length: 2 }, () => ({
+      eventType: "request_decision",
+      outcome: "rejected",
+      occurredAt: at(now),
+    }));
+    const rows = evaluate({ confirmationAttempts, decisions });
+    const rejection = rows.find((entry) => entry.id === "rejection-rate");
+    expect(rejection?.severity).toBe("ok");
+    expect(rejection?.detail).toContain("10%");
+    expect(rejection?.severity).not.toBe("critical");
+  });
+
+  it("keeps rejection rate ok when the latest 20 decisions are confirmations", () => {
+    const decisions = Array.from({ length: 20 }, (_, index) => ({
+      eventType: "request_decision",
+      outcome: "rejected",
+      occurredAt: at(now - 120_000 + index),
+    }));
+    const confirmationAttempts = Array.from({ length: 20 }, (_, index) => ({
+      eventType: "confirmation_attempt",
+      outcome: "confirmed",
+      occurredAt: at(now - index),
+    }));
+    const rows = evaluate({ decisions, confirmationAttempts });
+    const rejection = rows.find((entry) => entry.id === "rejection-rate");
+    expect(rejection?.severity).toBe("ok");
+    expect(rejection?.detail).toContain("0%");
+  });
+
+  it("marks a 50% rejection rate among 20 rejected and confirmed decisions as critical", () => {
+    const decisions = Array.from({ length: 10 }, () => ({
+      eventType: "request_decision",
+      outcome: "rejected",
+      occurredAt: at(now),
+    }));
+    const confirmationAttempts = Array.from({ length: 10 }, () => ({
+      eventType: "confirmation_attempt",
+      outcome: "confirmed",
+      occurredAt: at(now),
+    }));
+    const rows = evaluate({ decisions, confirmationAttempts });
+    const rejection = rows.find((entry) => entry.id === "rejection-rate");
+    expect(rejection?.severity).toBe("critical");
+    expect(rejection?.detail).toContain("50%");
+  });
+
+  it("deduplicates a confirmed_request present in both decisions and confirmation attempts", () => {
+    const confirmedDecisions = Array.from({ length: 10 }, (_, index) => ({
+      eventType: "request_decision",
+      outcome: "confirmed",
+      requestId: `request-${index}`,
+      occurredAt: at(now),
+    }));
+    const decisions = [
+      ...Array.from({ length: 10 }, () => ({
+        eventType: "request_decision",
+        outcome: "rejected",
+        occurredAt: at(now - 1),
+      })),
+      ...confirmedDecisions,
+    ];
+    const confirmationAttempts = confirmedDecisions.map((event) => ({
+      eventType: "confirmation_attempt",
+      outcome: "confirmed",
+      requestId: event.requestId,
+      occurredAt: event.occurredAt,
+    }));
+    const rows = evaluate({ decisions, confirmationAttempts });
+    const rejection = rows.find((entry) => entry.id === "rejection-rate");
+    expect(rejection?.severity).toBe("critical");
+    expect(rejection?.detail).toContain("50% ของ 20");
+  });
+
+  it("queries publicOptionGroups with the public read limit", async () => {
+    firestoreMocks.collection.mockImplementation(
+      (_firestore: unknown, ...segments: string[]) => segments.join("/"),
+    );
+    firestoreMocks.doc.mockImplementation(
+      (_firestore: unknown, ...segments: string[]) => segments.join("/"),
+    );
+    firestoreMocks.limit.mockImplementation((value: number) => ({
+      type: "limit",
+      value,
+    }));
+    firestoreMocks.orderBy.mockImplementation((field: string) => ({
+      type: "orderBy",
+      field,
+    }));
+    firestoreMocks.query.mockImplementation((...parts: unknown[]) => ({ parts }));
+    firestoreMocks.where.mockImplementation(
+      (field: string, operation: string, value: unknown) => ({
+        type: "where",
+        field,
+        operation,
+        value,
+      }),
+    );
+    firestoreMocks.getDocs.mockResolvedValue({ docs: [] });
+    firestoreMocks.getDoc.mockResolvedValue({
+      exists: () => false,
+      data: () => undefined,
+    });
+
+    await loadOperationalIndicators({} as never, {
+      pending: [],
+      products: [],
+      availability: {},
+      now,
+    });
+
+    const publicOptionGroupsQuery = (
+      firestoreMocks.getDocs.mock.calls as Array<[{ parts: unknown[] }]>
+    )
+      .map(([value]) => value)
+      .find((value) => value?.parts?.[0] === "publicOptionGroups");
+    expect(publicOptionGroupsQuery).toBeDefined();
+    expect(publicOptionGroupsQuery?.parts).toContainEqual({
+      type: "limit",
+      value: 20,
+    });
   });
 
   it("fails closed on malformed public controls and recognizes extended disablement", () => {

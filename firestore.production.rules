@@ -76,13 +76,11 @@ service cloud.firestore {
         && value.channel == 'walkInQr';
     }
     function validCustomerItemPromo(item) {
-      let hasAnyPromo = item.keys().hasAny([
+      let promoKeys = [
         'originalUnitPrice', 'discountAmount', 'finalUnitPrice', 'appliedPromotion'
-      ]);
-      return !hasAnyPromo
-        || (item.keys().hasAll([
-            'originalUnitPrice', 'discountAmount', 'finalUnitPrice', 'appliedPromotion'
-          ])
+      ];
+      return !item.keys().hasAny(promoKeys)
+        || (item.keys().hasAll(promoKeys)
           && validMoney(item.originalUnitPrice)
           && validMoney(item.discountAmount)
           && validMoney(item.finalUnitPrice)
@@ -139,42 +137,50 @@ service cloud.firestore {
     function projectionControl() {
       return get(/databases/$(database)/documents/publicProjectionControl/current).data;
     }
-    function validProjectedRequestPolicy() {
-      return exists(/databases/$(database)/documents/publicSettings/customerRequestPolicy)
-        && exists(/databases/$(database)/documents/publicProjectionControl/current)
-        && requestPolicy().schemaVersion in [2, 3]
-        && requestPolicy().fingerprint is string
-        && requestPolicy().fingerprint == projectionControl().fingerprint
-        && projectionControl().schemaVersion == requestPolicy().schemaVersion
-        && requestPolicy().productLimits is map;
-    }
-    function validProjectedOptionCount(item) {
-      return requestPolicy().productLimits[item.productId] is map
-        && requestPolicy().productLimits[item.productId].minimum is int
-        && requestPolicy().productLimits[item.productId].maximum is int
-        && requestPolicy().productLimits[item.productId].allowedIds is list
-        && requestPolicy().productLimits[item.productId].allowedLabels is list
-        && requestPolicy().productLimits[item.productId].minimum >= 0
-        && requestPolicy().productLimits[item.productId].maximum
-          >= requestPolicy().productLimits[item.productId].minimum
-        && requestPolicy().productLimits[item.productId].maximum <= 10
-        && item.selectedOptionIds.size()
-          >= requestPolicy().productLimits[item.productId].minimum
-        && item.selectedOptionIds.size()
-          <= requestPolicy().productLimits[item.productId].maximum
+    function validProjectedOptionCount(item, limits) {
+      return limits is map
+        && limits.minimum is int
+        && limits.maximum is int
+        && limits.allowedIds is list
+        && limits.allowedLabels is list
+        && limits.minimum >= 0
+        && limits.maximum >= limits.minimum
+        && limits.maximum <= 10
+        && item.selectedOptionIds.size() >= limits.minimum
+        && item.selectedOptionIds.size() <= limits.maximum
         && item.selectedOptionIds.toSet().difference(
-          requestPolicy().productLimits[item.productId].allowedIds.toSet()
+          limits.allowedIds.toSet()
         ).size() == 0
         && item.selectedOptions.toSet().difference(
-          requestPolicy().productLimits[item.productId].allowedLabels.toSet()
+          limits.allowedLabels.toSet()
         ).size() == 0;
+    }
+    function validProjectedPolicyAndOptionCount(item, policy, control) {
+      return policy.schemaVersion in [2, 3]
+        && policy.fingerprint is string
+        && policy.fingerprint == control.fingerprint
+        && control.schemaVersion == policy.schemaVersion
+        && policy.productLimits is map
+        && item.productId in policy.productLimits
+        && validProjectedOptionCount(item, policy.productLimits[item.productId]);
+    }
+    function validProjectedCustomerItem(item) {
+      return exists(/databases/$(database)/documents/publicSettings/customerRequestPolicy)
+        && exists(/databases/$(database)/documents/publicProjectionControl/current)
+        && validProjectedPolicyAndOptionCount(
+          item,
+          requestPolicy(),
+          projectionControl()
+        );
+    }
+    function validEnabledPrivateControl(data) {
+      return validPrivateControlShape(data) && data.enabled == true;
     }
     function validRuntimeIntakeControl() {
       return exists(/databases/$(database)/documents/settings/customerOrdering)
-        && validPrivateControlShape(
+        && validEnabledPrivateControl(
           get(/databases/$(database)/documents/settings/customerOrdering).data
-        )
-        && get(/databases/$(database)/documents/settings/customerOrdering).data.enabled == true;
+        );
     }
     function validCustomerRequestCreate(data, requestId) {
       return data.keys().hasOnly([
@@ -247,31 +253,35 @@ service cloud.firestore {
     function secondGroupAfter(requestId) {
       return getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)/itemGroups/1).data;
     }
-    function validParentGroupSummaries(data, requestId) {
-      let first = firstGroupAfter(requestId);
-      let secondLineCount = data.itemGroupIds.size() == 2
-        ? secondGroupAfter(requestId).lineCount : 0;
-      let secondItemCount = data.itemGroupIds.size() == 2
-        ? secondGroupAfter(requestId).itemCount : 0;
-      let secondSubtotal = data.itemGroupIds.size() == 2
-        ? secondGroupAfter(requestId).subtotal : 0;
-      let secondItemIds = data.itemGroupIds.size() == 2
-        ? secondGroupAfter(requestId).itemIds : [];
+    function validParentGroupSummariesWithSecond(data, requestId, first, second) {
+      let hasSecond = data.itemGroupIds.size() == 2;
+      let secondLineCount = hasSecond ? second.lineCount : 0;
+      let secondItemCount = hasSecond ? second.itemCount : 0;
+      let secondSubtotal = hasSecond ? second.subtotal : 0;
+      let secondItemIds = hasSecond ? second.itemIds : [];
       return first.requestId == requestId
         && first.ownerUid == data.ownerUid
         && first.groupIndex == 0
         && first.lineCount >= 1
         && first.lineCount <= 6
         && (data.itemGroupIds.size() == 1
-          || (secondGroupAfter(requestId).requestId == requestId
-            && secondGroupAfter(requestId).ownerUid == data.ownerUid
-            && secondGroupAfter(requestId).groupIndex == 1
+          || (second.requestId == requestId
+            && second.ownerUid == data.ownerUid
+            && second.groupIndex == 1
             && secondLineCount >= 1
             && secondLineCount <= 6))
         && data.itemIds == first.itemIds.concat(secondItemIds)
         && data.lineCount == first.lineCount + secondLineCount
         && data.itemCount == first.itemCount + secondItemCount
         && data.subtotal == first.subtotal + secondSubtotal;
+    }
+    function validParentGroupSummaries(data, requestId) {
+      return validParentGroupSummariesWithSecond(
+        data,
+        requestId,
+        firstGroupAfter(requestId),
+        data.itemGroupIds.size() == 2 ? secondGroupAfter(requestId) : null
+      );
     }
     function validItemDocumentId(itemId, itemIndex) {
       return (itemId == '00' && itemIndex == 0)
@@ -304,8 +314,12 @@ service cloud.firestore {
         && validCustomerItem(data.item)
         && data.quantity == data.item.quantity
         && data.lineTotal == data.item.lineTotal
-        && validProjectedRequestPolicy()
-        && validProjectedOptionCount(data.item);
+        && validProjectedCustomerItem(data.item);
+    }
+    function validCustomerItemParentRef(parent, requestId, itemId) {
+      return parent.id == requestId
+        && parent.ownerUid == request.auth.uid
+        && parent.itemIds.hasAny([itemId]);
     }
     function itemAfter(requestId, itemId) {
       return getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)/items/$(itemId)).data;
@@ -971,9 +985,11 @@ service cloud.firestore {
       match /items/{itemId} {
         allow create: if isAnonymousCustomer()
           && validCustomerItemDocument(request.resource.data, requestId, itemId)
-          && getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)).data.id == requestId
-          && getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)).data.ownerUid == request.auth.uid
-          && getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)).data.itemIds.hasAny([itemId]);
+          && validCustomerItemParentRef(
+            getAfter(/databases/$(database)/documents/customerOrderRequests/$(requestId)).data,
+            requestId,
+            itemId
+          );
         allow get: if isAuthorizedStaff()
           || (isAnonymousCustomer() && resource.data.ownerUid == request.auth.uid);
         allow list: if isAuthorizedStaff() && request.query.limit <= 12;

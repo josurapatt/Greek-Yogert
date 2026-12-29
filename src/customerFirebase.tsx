@@ -68,6 +68,7 @@ import {
   assertCustomerSubmissionCooldown,
   assertCustomerProfileSubmissionAvailable,
   clearCustomerSubmissionEnvelope,
+  clearPreparedCustomerSubmissionEnvelope,
   customerSubmissionStorageEvent,
   loadCustomerActiveRequestId,
   loadCustomerProfileActiveRequest,
@@ -92,6 +93,7 @@ interface CustomerValue {
   promotions: PromotionsSettings;
   packagingPricing: SeparatedPackagingPricing;
   loading: boolean;
+  authError: string;
   orderingControl: CustomerOrderingControlState;
   pendingSubmission: CustomerSubmissionEnvelope | null;
   activeRequestId: string | null;
@@ -100,6 +102,7 @@ interface CustomerValue {
     input: { customerName?: string; customerNote?: string },
   ): Promise<CustomerOrderRequest>;
   retryPending(): Promise<CustomerOrderRequest>;
+  retryAuth(): void;
 }
 const CustomerContext = createContext<CustomerValue | null>(null);
 
@@ -134,6 +137,8 @@ export function CustomerProvider({
       ...DEFAULT_PUBLIC_PACKAGING_PRICING,
     }));
   const [loading, setLoading] = useState(Boolean(firebaseReady));
+  const [authError, setAuthError] = useState("");
+  const [authRetryTick, setAuthRetryTick] = useState(0);
   const [orderingControl, setOrderingControl] =
     useState<CustomerOrderingControlState>(() =>
       firebaseReady
@@ -159,21 +164,54 @@ export function CustomerProvider({
       .then(() => {
         if (!active) return;
         stop = onAuthStateChanged(customerAuth, (user) => {
+          if (!active) return;
           if (user) {
             setUid(user.uid);
+            setAuthError("");
             setLoading(false);
           } else {
-            void ensureCustomerAnonymousSession(customerAuth).catch(() =>
-              setLoading(false),
-            );
+            void ensureCustomerAnonymousSession(customerAuth)
+              .then((anonUser) => {
+                if (!active) return;
+                setUid(anonUser.uid);
+                setAuthError("");
+                setLoading(false);
+              })
+              .catch((cause) => {
+                if (!active) return;
+                setAuthError(
+                  cause instanceof Error && cause.message
+                    ? cause.message
+                    : "ไม่สามารถเชื่อมต่อระบบสั่งซื้อได้ กรุณาลองใหม่",
+                );
+                setLoading(false);
+              });
           }
         });
       })
-      .catch(() => active && setLoading(false));
+      .catch((cause) => {
+        if (!active) return;
+        setAuthError(
+          cause instanceof Error && cause.message
+            ? cause.message
+            : "ไม่สามารถเชื่อมต่อระบบสั่งซื้อได้ กรุณาลองใหม่",
+        );
+        setLoading(false);
+      });
     return () => {
       active = false;
       stop();
     };
+  }, [enabled, authRetryTick]);
+  const retryAuth = useCallback(() => {
+    if (!shouldInitializeCustomerFirebase(enabled, Boolean(auth)) || !auth) {
+      setAuthError("");
+      setLoading(false);
+      return;
+    }
+    setAuthError("");
+    setLoading(true);
+    setAuthRetryTick((t) => t + 1);
   }, [enabled]);
   useEffect(() => {
     if (!db || !uid) return;
@@ -315,199 +353,209 @@ export function CustomerProvider({
     };
 
     return withCustomerSubmissionLock(uid, async () => {
-      const storedEnvelope = loadCustomerSubmissionEnvelope(uid);
-      if (storedEnvelope) envelope = storedEnvelope;
-      if (envelope.ownerUid !== uid)
-        throw new Error(
-          "ตัวตนสำหรับคำขอเปลี่ยนไป ระบบจะไม่สร้างคำขอใหม่ กรุณาติดต่อพนักงาน",
-        );
-      const profileState = loadCustomerProfileActiveRequest(uid);
-      if (profileState.status === "blocked")
-        throw new Error(
-          "ตัวตนสำหรับคำขอเปลี่ยนไป ระบบจะไม่สร้างคำขอใหม่ กรุณาติดต่อพนักงาน",
-        );
-      if (profileState.status === "active") {
-        const activeRequest = await resolveActiveRequest(
-          profileState.pointer.requestId,
-        );
-        if (activeRequest) return activeRequest;
-      }
-      if (db && envelope.state === "uncertain") {
-        try {
-          const existing = await getDoc(
-            doc(db, "customerOrderRequests", envelope.retryId),
-          );
-          if (existing.exists()) {
-            const recovered = await hydrateCustomerRequest(
-              db,
-              existing.data() as CustomerOrderRequest,
-            );
-            if (
-              recovered.ownerUid !== uid ||
-              recovered.id !== envelope.retryId ||
-              recovered.retryId !== envelope.retryId
-            )
-              throw new Error("ไม่สามารถตรวจสอบคำขอเดิมได้ กรุณาติดต่อพนักงาน");
-            markCustomerSubmissionSubmitted(envelope);
-            setPendingSubmission(null);
-            setActiveRequestId(recovered.id);
-            recordCustomerSubmissionAccepted(uid);
-            return recovered;
-          }
-        } catch {
-          // Nonexistent request IDs are intentionally unreadable. Replaying the
-          // same atomic create is safe; an accepted create becomes a denied
-          // update and is reconciled by the post-write exact-document probe.
-        }
-      }
-      let latestProducts = products;
-      let latestAvailability = availability;
-      let latestOptionGroups = optionGroups;
-      let latestPromotionsProjection = publicPromotions;
-      let latestPackagingProjection = publicPackagingPricing;
-      if (db) {
-        const [
-          menuSnapshot,
-          availabilitySnapshot,
-          catalogue,
-          promoResult,
-          packagingResult,
-        ] = await Promise.all([
-          getDocs(query(collection(db, "publicMenu"), limit(100))),
-          getDoc(doc(db, "publicSettings", "toppingAvailability")),
-          readPublicOptionGroups(db),
-          getDoc(doc(db, "publicSettings", "promotions")).catch(() => null),
-          getDoc(doc(db, "publicSettings", "packagingPricing")).catch(
-            () => null,
-          ),
-        ]);
-        latestProducts = menuSnapshot.docs.map((row) =>
-          customerPublicProductToProduct(row.data() as PublicCustomerProduct),
-        );
-        latestAvailability =
-          (availabilitySnapshot.data()?.availability as
-            | ToppingAvailability
-            | undefined) ?? {};
-        latestOptionGroups = catalogue;
-        latestPromotionsProjection = promoResult?.exists()
-          ? normalizePublicPromotionsProjection(promoResult.data())
-          : structuredClone(DEFAULT_PUBLIC_PROMOTIONS);
-        latestPackagingProjection = packagingResult?.exists()
-          ? normalizePublicPackagingPricing(packagingResult.data())
-          : { ...DEFAULT_PUBLIC_PACKAGING_PRICING };
-        setProducts(latestProducts);
-        setAvailability(latestAvailability);
-        setOptionGroups(latestOptionGroups);
-        setPublicPromotions(latestPromotionsProjection);
-        setPublicPackagingPricing(latestPackagingProjection);
-      }
-      const latestProductsWithPromo = applyPublicProductOverrides(
-        latestProducts,
-        latestPromotionsProjection,
-      );
-      const latestPromotionsSettings = publicPromotionsToSettings(
-        latestPromotionsProjection,
-      );
-      const latestPackagingSettings = publicPackagingPricingToSettings(
-        latestPackagingProjection,
-      );
-      const request = createCustomerRequest(
-        envelope.retryId,
-        uid,
-        envelope.items,
-        latestProductsWithPromo,
-        latestAvailability,
-        envelope.input,
-        undefined,
-        latestOptionGroups,
-        latestPromotionsSettings,
-        latestPackagingSettings,
-      );
-      if (db) {
-        const firestore = db;
-        const boundaryState = loadCustomerProfileActiveRequest(uid);
-        if (boundaryState.status === "blocked")
+      let commitAttempted = false;
+      try {
+        const storedEnvelope = loadCustomerSubmissionEnvelope(uid);
+        if (storedEnvelope) envelope = storedEnvelope;
+        if (envelope.ownerUid !== uid)
           throw new Error(
             "ตัวตนสำหรับคำขอเปลี่ยนไป ระบบจะไม่สร้างคำขอใหม่ กรุณาติดต่อพนักงาน",
           );
-        if (boundaryState.status === "active") {
+        const profileState = loadCustomerProfileActiveRequest(uid);
+        if (profileState.status === "blocked")
+          throw new Error(
+            "ตัวตนสำหรับคำขอเปลี่ยนไป ระบบจะไม่สร้างคำขอใหม่ กรุณาติดต่อพนักงาน",
+          );
+        if (profileState.status === "active") {
           const activeRequest = await resolveActiveRequest(
-            boundaryState.pointer.requestId,
+            profileState.pointer.requestId,
           );
           if (activeRequest) return activeRequest;
         }
-        try {
-          const { parent, itemDocuments, groups } =
-            splitCustomerRequestForWrite(request);
-          const batch = writeBatch(firestore);
-          batch.set(doc(firestore, "customerOrderRequests", envelope.retryId), {
-            ...toFirestoreData(parent),
-            submittedAt: serverTimestamp(),
-          });
-          itemDocuments.forEach((entry) =>
-            batch.set(
-              doc(
-                firestore,
-                "customerOrderRequests",
-                envelope.retryId,
-                "items",
-                entry.id,
-              ),
-              toFirestoreData(entry.value),
-            ),
-          );
-          groups.forEach((entry) =>
-            batch.set(
-              doc(
-                firestore,
-                "customerOrderRequests",
-                envelope.retryId,
-                "itemGroups",
-                entry.id,
-              ),
-              toFirestoreData(entry.value),
-            ),
-          );
-          await batch.commit();
-        } catch (cause) {
+        if (db && envelope.state === "uncertain") {
           try {
-            const recovered = await getDoc(
+            const existing = await getDoc(
               doc(db, "customerOrderRequests", envelope.retryId),
             );
-            if (recovered.exists()) {
-              const value = await hydrateCustomerRequest(
+            if (existing.exists()) {
+              const recovered = await hydrateCustomerRequest(
                 db,
-                recovered.data() as CustomerOrderRequest,
+                existing.data() as CustomerOrderRequest,
               );
               if (
-                value.ownerUid === uid &&
-                value.id === envelope.retryId &&
-                value.retryId === envelope.retryId
-              ) {
-                markCustomerSubmissionSubmitted(envelope);
-                setPendingSubmission(null);
-                setActiveRequestId(value.id);
-                recordCustomerSubmissionAccepted(uid);
-                return value;
-              }
+                recovered.ownerUid !== uid ||
+                recovered.id !== envelope.retryId ||
+                recovered.retryId !== envelope.retryId
+              )
+                throw new Error("ไม่สามารถตรวจสอบคำขอเดิมได้ กรุณาติดต่อพนักงาน");
+              markCustomerSubmissionSubmitted(envelope);
+              setPendingSubmission(null);
+              setActiveRequestId(recovered.id);
+              recordCustomerSubmissionAccepted(uid);
+              return recovered;
             }
           } catch {
-            // The exact-document recovery probe is intentionally best effort.
+            // Nonexistent request IDs are intentionally unreadable. Replaying the
+            // same atomic create is safe; an accepted create becomes a denied
+            // update and is reconciled by the post-write exact-document probe.
           }
-          const uncertain = markCustomerSubmissionUncertain(envelope);
-          setPendingSubmission(uncertain);
-          throw new Error(
-            "ยังยืนยันผลการส่งไม่ได้ คำขอเดิมถูกเก็บไว้แล้ว กรุณากดลองตรวจสอบอีกครั้ง ห้ามส่งรายการใหม่",
-            { cause },
-          );
         }
+        let latestProducts = products;
+        let latestAvailability = availability;
+        let latestOptionGroups = optionGroups;
+        let latestPromotionsProjection = publicPromotions;
+        let latestPackagingProjection = publicPackagingPricing;
+        if (db) {
+          const [
+            menuSnapshot,
+            availabilitySnapshot,
+            catalogue,
+            promoResult,
+            packagingResult,
+          ] = await Promise.all([
+            getDocs(query(collection(db, "publicMenu"), limit(100))),
+            getDoc(doc(db, "publicSettings", "toppingAvailability")),
+            readPublicOptionGroups(db),
+            getDoc(doc(db, "publicSettings", "promotions")).catch(() => null),
+            getDoc(doc(db, "publicSettings", "packagingPricing")).catch(
+              () => null,
+            ),
+          ]);
+          latestProducts = menuSnapshot.docs.map((row) =>
+            customerPublicProductToProduct(row.data() as PublicCustomerProduct),
+          );
+          latestAvailability =
+            (availabilitySnapshot.data()?.availability as
+              | ToppingAvailability
+              | undefined) ?? {};
+          latestOptionGroups = catalogue;
+          latestPromotionsProjection = promoResult?.exists()
+            ? normalizePublicPromotionsProjection(promoResult.data())
+            : structuredClone(DEFAULT_PUBLIC_PROMOTIONS);
+          latestPackagingProjection = packagingResult?.exists()
+            ? normalizePublicPackagingPricing(packagingResult.data())
+            : { ...DEFAULT_PUBLIC_PACKAGING_PRICING };
+          setProducts(latestProducts);
+          setAvailability(latestAvailability);
+          setOptionGroups(latestOptionGroups);
+          setPublicPromotions(latestPromotionsProjection);
+          setPublicPackagingPricing(latestPackagingProjection);
+        }
+        const latestProductsWithPromo = applyPublicProductOverrides(
+          latestProducts,
+          latestPromotionsProjection,
+        );
+        const latestPromotionsSettings = publicPromotionsToSettings(
+          latestPromotionsProjection,
+        );
+        const latestPackagingSettings = publicPackagingPricingToSettings(
+          latestPackagingProjection,
+        );
+        const request = createCustomerRequest(
+          envelope.retryId,
+          uid,
+          envelope.items,
+          latestProductsWithPromo,
+          latestAvailability,
+          envelope.input,
+          undefined,
+          latestOptionGroups,
+          latestPromotionsSettings,
+          latestPackagingSettings,
+        );
+        if (db) {
+          const firestore = db;
+          const boundaryState = loadCustomerProfileActiveRequest(uid);
+          if (boundaryState.status === "blocked")
+            throw new Error(
+              "ตัวตนสำหรับคำขอเปลี่ยนไป ระบบจะไม่สร้างคำขอใหม่ กรุณาติดต่อพนักงาน",
+            );
+          if (boundaryState.status === "active") {
+            const activeRequest = await resolveActiveRequest(
+              boundaryState.pointer.requestId,
+            );
+            if (activeRequest) return activeRequest;
+          }
+          try {
+            const { parent, itemDocuments, groups } =
+              splitCustomerRequestForWrite(request);
+            const batch = writeBatch(firestore);
+            batch.set(doc(firestore, "customerOrderRequests", envelope.retryId), {
+              ...toFirestoreData(parent),
+              submittedAt: serverTimestamp(),
+            });
+            itemDocuments.forEach((entry) =>
+              batch.set(
+                doc(
+                  firestore,
+                  "customerOrderRequests",
+                  envelope.retryId,
+                  "items",
+                  entry.id,
+                ),
+                toFirestoreData(entry.value),
+              ),
+            );
+            groups.forEach((entry) =>
+              batch.set(
+                doc(
+                  firestore,
+                  "customerOrderRequests",
+                  envelope.retryId,
+                  "itemGroups",
+                  entry.id,
+                ),
+                toFirestoreData(entry.value),
+              ),
+            );
+            commitAttempted = true;
+            await batch.commit();
+          } catch (cause) {
+            try {
+              const recovered = await getDoc(
+                doc(db, "customerOrderRequests", envelope.retryId),
+              );
+              if (recovered.exists()) {
+                const value = await hydrateCustomerRequest(
+                  db,
+                  recovered.data() as CustomerOrderRequest,
+                );
+                if (
+                  value.ownerUid === uid &&
+                  value.id === envelope.retryId &&
+                  value.retryId === envelope.retryId
+                ) {
+                  markCustomerSubmissionSubmitted(envelope);
+                  setPendingSubmission(null);
+                  setActiveRequestId(value.id);
+                  recordCustomerSubmissionAccepted(uid);
+                  return value;
+                }
+              }
+            } catch {
+              // The exact-document recovery probe is intentionally best effort.
+            }
+            const uncertain = markCustomerSubmissionUncertain(envelope);
+            setPendingSubmission(uncertain);
+            throw new Error(
+              "ยังยืนยันผลการส่งไม่ได้ คำขอเดิมถูกเก็บไว้แล้ว กรุณากดลองตรวจสอบอีกครั้ง ห้ามส่งรายการใหม่",
+              { cause },
+            );
+          }
+        }
+        markCustomerSubmissionSubmitted(envelope);
+        setPendingSubmission(null);
+        setActiveRequestId(request.id);
+        recordCustomerSubmissionAccepted(uid);
+        return request;
+      } catch (cause) {
+        if (!commitAttempted && envelope.state === "prepared") {
+          clearPreparedCustomerSubmissionEnvelope(uid, envelope.retryId);
+          setPendingSubmission(null);
+        }
+        throw cause;
       }
-      markCustomerSubmissionSubmitted(envelope);
-      setPendingSubmission(null);
-      setActiveRequestId(request.id);
-      recordCustomerSubmissionAccepted(uid);
-      return request;
-      });
+    });
     },
     [
       uid,
@@ -525,6 +573,10 @@ export function CustomerProvider({
       input: { customerName?: string; customerNote?: string },
     ) => {
       if (!uid) throw new Error("กำลังเชื่อมต่อระบบ กรุณาลองใหม่");
+      if (!orderingControl.enabled)
+        throw new Error(
+          orderingControl.message || "ร้านปิดรับคำสั่งซื้อใหม่ชั่วคราว",
+        );
       assertCustomerProfileSubmissionAvailable(uid);
       if (activeRequestId)
         throw new Error("มีคำขอที่รอร้านยืนยันอยู่ กรุณากลับไปดูสถานะคำขอเดิม");
@@ -533,7 +585,7 @@ export function CustomerProvider({
       setPendingSubmission(envelope);
       return executeEnvelope(envelope);
     },
-    [uid, activeRequestId, executeEnvelope],
+    [uid, orderingControl, activeRequestId, executeEnvelope],
   );
   const retryPending = useCallback(async () => {
     if (!uid) throw new Error("กำลังเชื่อมต่อระบบ กรุณาลองใหม่");
@@ -568,11 +620,13 @@ export function CustomerProvider({
       promotions: resolvedPromotions,
       packagingPricing: resolvedPackagingPricing,
       loading,
+      authError,
       orderingControl,
       pendingSubmission,
       activeRequestId,
       submit,
       retryPending,
+      retryAuth,
     }),
     [
       uid,
@@ -582,11 +636,13 @@ export function CustomerProvider({
       resolvedPromotions,
       resolvedPackagingPricing,
       loading,
+      authError,
       orderingControl,
       pendingSubmission,
       activeRequestId,
       submit,
       retryPending,
+      retryAuth,
     ],
   );
   return (

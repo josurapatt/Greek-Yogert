@@ -35,6 +35,13 @@ describe("promotional discount CSS & UAT workflow guardrails", () => {
     const prodRulesJson = readFileSync("firebase.production-rules.json", "utf8");
 
     expect(prodRules).not.toContain("\r\n");
+    expect(uatRules).not.toContain("\r\n");
+    expect(uatRules).toMatch(
+      /match \/optionGroups\/\{groupId\}\s*\{\s*allow get: if isAuthorizedStaff\(\);\s*allow list: if isAuthorizedStaff\(\) && request\.query\.limit <= 21;/,
+    );
+    expect(uatRules).toMatch(
+      /match \/publicOptionGroups\/\{groupId\}\s*\{\s*allow get: if isAnonymousCustomer\(\) \|\| isAuthorizedStaff\(\);\s*allow list: if \(isAnonymousCustomer\(\) \|\| isAuthorizedStaff\(\)\)\s*&& request\.query\.limit <= 20;/,
+    );
     expect(prodRules).toMatch(
       /match \/optionGroups\/\{groupId\}\s*\{\s*allow get: if isAuthorizedStaff\(\);\s*allow list: if isAuthorizedStaff\(\) && request\.query\.limit <= 21;/,
     );
@@ -51,14 +58,9 @@ describe("promotional discount CSS & UAT workflow guardrails", () => {
     const prodPrefixEnd = prodRules.indexOf(prefixMarker) + prefixMarker.length;
     expect(uatPrefixEnd).toBeGreaterThan(prefixMarker.length);
     expect(prodPrefixEnd).toBeGreaterThan(prefixMarker.length);
-    expect(
-      uatRules
-        .slice(0, uatPrefixEnd)
-        .replace(
-          "match /optionGroups/{groupId} {\n      allow get: if isAuthorizedStaff();\n      allow list: if isAuthorizedStaff() && request.query.limit <= 20;",
-          "match /optionGroups/{groupId} {\n      allow get: if isAuthorizedStaff();\n      allow list: if isAuthorizedStaff() && request.query.limit <= 21;",
-        ),
-    ).toBe(prodRules.slice(0, prodPrefixEnd));
+    expect(uatRules.slice(0, uatPrefixEnd)).toBe(
+      prodRules.slice(0, prodPrefixEnd),
+    );
 
     const appendedSection = prodRules.slice(prodPrefixEnd);
     for (const collectionRule of [

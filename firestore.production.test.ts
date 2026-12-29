@@ -883,6 +883,8 @@ describe("WP4 Production-candidate Firestore authorization", () => {
         menuIds: [],
         optionGroupIds: [groupId],
         updatePolicyAndControl: true,
+        updatePromotions: false,
+        updatePackagingPricing: false,
       });
       expect(
         (await getDoc(doc(staff, `optionGroups/${groupId}`))).exists(),

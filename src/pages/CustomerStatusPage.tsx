@@ -17,7 +17,7 @@ import {
 
 export default function CustomerStatusPage() {
   const { requestId } = useParams();
-  const { uid, loading } = useCustomer();
+  const { uid, loading, authError = "", retryAuth } = useCustomer();
   const [request, setRequest] = useState<CustomerOrderRequest | null>(null);
   const [error, setError] = useState("");
 
@@ -26,6 +26,7 @@ export default function CustomerStatusPage() {
     let seq = 0;
     setRequest(null);
     setError("");
+    if (!requestId) setError("ไม่พบคำขอ");
     if (!db || !uid || !requestId) {
       return () => {
         active = false;
@@ -82,6 +83,28 @@ export default function CustomerStatusPage() {
           <div className="customer-brand-mark">G&amp;M</div>
           <p>กำลังเปิดสถานะ…</p>
         </div>
+      </main>
+    );
+
+  if (authError || (!uid && db))
+    return (
+      <main className="customer-page">
+        <section className="customer-status-card">
+          <p className="validation" role="alert">
+            {authError || "ไม่สามารถยืนยันตัวตนเพื่อเปิดสถานะคำขอได้"}
+          </p>
+          <p>
+            ระบบยังเก็บรหัสคำขอเดิมไว้และจะไม่สร้างคำขอใหม่
+            กรุณาลองเปิดสถานะอีกครั้งด้วยเบราว์เซอร์เดิม
+          </p>
+          <button
+            type="button"
+            className="customer-btn-secondary"
+            onClick={() => (retryAuth ? retryAuth() : window.location.reload())}
+          >
+            ลองเชื่อมต่ออีกครั้ง
+          </button>
+        </section>
       </main>
     );
 
