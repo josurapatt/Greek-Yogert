@@ -13,10 +13,12 @@ import {
   getDoc,
   getDocs,
   limit,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
   setDoc,
+  where,
   writeBatch,
   type Firestore,
 } from "firebase/firestore";
@@ -1943,6 +1945,340 @@ describe("Promotional discounts & packagingPricing publicSettings + item promo s
         active: true,
         disabledSource: null,
       }),
+    );
+  });
+});
+
+describe("Expenses & Purchase Tracking collections (staff-only, soft-delete, bounded lists)", () => {
+  const validCategory = (uid = "staff", overrides: Record<string, unknown> = {}) => ({
+    id: "cat-ing",
+    name: "วัตถุดิบ",
+    codePrefix: "ING",
+    active: true,
+    createdAt: "2026-12-28T01:00:00.000Z",
+    updatedAt: "2026-12-28T01:00:00.000Z",
+    createdBy: uid,
+    updatedBy: uid,
+    ...overrides,
+  });
+
+  const validItem = (uid = "staff", overrides: Record<string, unknown> = {}) => ({
+    id: "item-ing-001",
+    code: "ING-001",
+    name: "นมสดพาสเจอร์ไรส์",
+    categoryId: "cat-ing",
+    defaultUnit: "แกลลอน",
+    active: true,
+    createdAt: "2026-12-28T01:00:00.000Z",
+    updatedAt: "2026-12-28T01:00:00.000Z",
+    createdBy: uid,
+    updatedBy: uid,
+    ...overrides,
+  });
+
+  const validEntry = (uid = "staff", overrides: Record<string, unknown> = {}) => ({
+    id: "exp-001",
+    date: "2026-12-28",
+    itemId: "item-ing-001",
+    itemCodeSnapshot: "ING-001",
+    itemNameSnapshot: "นมสดพาสเจอร์ไรส์",
+    categoryId: "cat-ing",
+    quantity: 2,
+    unit: "แกลลอน",
+    unitPrice: 215,
+    totalPrice: 430,
+    inputMode: "total",
+    note: "รอบเช้า",
+    active: true,
+    createdAt: "2026-12-28T01:00:00.000Z",
+    updatedAt: "2026-12-28T01:00:00.000Z",
+    createdBy: uid,
+    updatedBy: uid,
+    ...overrides,
+  });
+
+  it("allows authorized Staff CRUD, exact repo queries, and soft delete/restore while denying hard deletes", async () => {
+    await seed({
+      "users/staff": { role: "staff", active: true },
+      "users/staff-2": { role: "staff", active: true },
+    });
+    const staff = environment
+      .authenticatedContext("staff", passwordToken)
+      .firestore();
+    const staff2 = environment
+      .authenticatedContext("staff-2", passwordToken)
+      .firestore();
+
+    const catRef = doc(staff, "expense_categories/cat-ing");
+    const itemRef = doc(staff, "expense_items/item-ing-001");
+    const entryRef = doc(staff, "expense_entries/exp-001");
+
+    // Create + get
+    await assertSucceeds(setDoc(catRef, validCategory("staff")));
+    await assertSucceeds(setDoc(itemRef, validItem("staff")));
+    await assertSucceeds(setDoc(entryRef, validEntry("staff")));
+    await assertSucceeds(getDoc(catRef));
+    await assertSucceeds(getDoc(itemRef));
+    await assertSucceeds(getDoc(entryRef));
+
+    // Exact bounded single-field queries used by expenseRepository.ts
+    await assertSucceeds(
+      getDocs(query(collection(staff, "expense_categories"), limit(100))),
+    );
+    await assertSucceeds(
+      getDocs(query(collection(staff, "expense_items"), limit(500))),
+    );
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(staff, "expense_entries"),
+          orderBy("date", "desc"),
+          limit(30),
+        ),
+      ),
+    );
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(staff, "expense_entries"),
+          where("date", ">=", "2026-12-01"),
+          where("date", "<=", "2026-12-31"),
+          orderBy("date", "desc"),
+          limit(1000),
+        ),
+      ),
+    );
+
+    // Optional note omitted is allowed on create
+    await assertSucceeds(
+      setDoc(
+        doc(staff, "expense_entries/exp-no-note"),
+        (() => {
+          const data = validEntry("staff", { id: "exp-no-note" }) as Record<string, unknown>;
+          delete data.note;
+          return data;
+        })(),
+      ),
+    );
+
+    // Update & soft delete by second authorized staff preserving immutable audit fields
+    await assertSucceeds(
+      setDoc(
+        doc(staff2, "expense_entries/exp-001"),
+        validEntry("staff", {
+          active: false,
+          updatedAt: "2026-12-28T02:00:00.000Z",
+          updatedBy: "staff-2",
+        }),
+      ),
+    );
+    await assertSucceeds(
+      setDoc(
+        doc(staff2, "expense_entries/exp-001"),
+        validEntry("staff", {
+          active: true,
+          updatedAt: "2026-12-28T02:01:00.000Z",
+          updatedBy: "staff-2",
+        }),
+      ),
+    );
+    await assertSucceeds(
+      setDoc(
+        doc(staff2, "expense_categories/cat-ing"),
+        validCategory("staff", {
+          active: false,
+          updatedAt: "2026-12-28T02:00:00.000Z",
+          updatedBy: "staff-2",
+        }),
+      ),
+    );
+    await assertSucceeds(
+      setDoc(
+        doc(staff2, "expense_items/item-ing-001"),
+        validItem("staff", {
+          active: false,
+          updatedAt: "2026-12-28T02:00:00.000Z",
+          updatedBy: "staff-2",
+        }),
+      ),
+    );
+
+    // Hard delete denied on all 3 collections
+    await assertFails(deleteDoc(catRef));
+    await assertFails(deleteDoc(itemRef));
+    await assertFails(deleteDoc(entryRef));
+  });
+
+  it("denies unauthenticated, anonymous, non-staff, and inactive staff callers across all 3 expense collections", async () => {
+    await seed({
+      "users/staff": { role: "staff", active: true },
+      "users/inactive": { role: "staff", active: false },
+      "expense_categories/cat-ing": validCategory("staff"),
+      "expense_items/item-ing-001": validItem("staff"),
+      "expense_entries/exp-001": validEntry("staff"),
+    });
+    const unauth = environment.unauthenticatedContext().firestore();
+    const anon = environment
+      .authenticatedContext("anon-1", anonymousToken)
+      .firestore();
+    const outsider = environment
+      .authenticatedContext("outsider", passwordToken)
+      .firestore();
+    const inactive = environment
+      .authenticatedContext("inactive", passwordToken)
+      .firestore();
+
+    for (const [ctx, uid] of [
+      [unauth, "unauth"],
+      [anon, "anon-1"],
+      [outsider, "outsider"],
+      [inactive, "inactive"],
+    ] as const) {
+      await assertFails(getDoc(doc(ctx, "expense_categories/cat-ing")));
+      await assertFails(getDoc(doc(ctx, "expense_items/item-ing-001")));
+      await assertFails(getDoc(doc(ctx, "expense_entries/exp-001")));
+      await assertFails(
+        getDocs(query(collection(ctx, "expense_categories"), limit(10))),
+      );
+      await assertFails(
+        getDocs(query(collection(ctx, "expense_items"), limit(10))),
+      );
+      await assertFails(
+        getDocs(query(collection(ctx, "expense_entries"), limit(10))),
+      );
+      await assertFails(
+        setDoc(doc(ctx, "expense_categories/cat-bad"), validCategory(uid, { id: "cat-bad" })),
+      );
+      await assertFails(
+        setDoc(doc(ctx, "expense_items/item-bad"), validItem(uid, { id: "item-bad" })),
+      );
+      await assertFails(
+        setDoc(doc(ctx, "expense_entries/exp-bad"), validEntry(uid, { id: "exp-bad" })),
+      );
+    }
+  });
+
+  it("denies oversized/unbounded list queries and invalid schemas/fields/audit mutations", async () => {
+    await seed({
+      "users/staff": { role: "staff", active: true },
+      "expense_categories/cat-ing": validCategory("staff"),
+      "expense_items/item-ing-001": validItem("staff"),
+      "expense_entries/exp-001": validEntry("staff"),
+    });
+    const staff = environment
+      .authenticatedContext("staff", passwordToken)
+      .firestore();
+
+    // Oversized & unbounded lists denied
+    await assertFails(getDocs(collection(staff, "expense_categories")));
+    await assertFails(
+      getDocs(query(collection(staff, "expense_categories"), limit(101))),
+    );
+    await assertFails(getDocs(collection(staff, "expense_items")));
+    await assertFails(
+      getDocs(query(collection(staff, "expense_items"), limit(501))),
+    );
+    await assertFails(getDocs(collection(staff, "expense_entries")));
+    await assertFails(
+      getDocs(query(collection(staff, "expense_entries"), limit(1001))),
+    );
+
+    // Category validations
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_categories/cat-bad-prefix"),
+        validCategory("staff", { id: "cat-bad-prefix", codePrefix: "ing" }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_categories/cat-extra"),
+        validCategory("staff", { id: "cat-extra", extra: true }),
+      ),
+    );
+
+    // Item validations (lowercase SKU, whitespace-wrapped SKU, forged createdBy)
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_items/item-lower"),
+        validItem("staff", { id: "item-lower", code: "ing-002" }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_items/item-space"),
+        validItem("staff", { id: "item-space", code: " ING-002 " }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_items/item-spoof"),
+        validItem("other-uid", { id: "item-spoof", updatedBy: "staff" }),
+      ),
+    );
+
+    // Entry validations (zero quantity, negative price, bad date, bad inputMode, extra key, long note)
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_entries/exp-zero-qty"),
+        validEntry("staff", { id: "exp-zero-qty", quantity: 0 }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_entries/exp-neg-unit"),
+        validEntry("staff", { id: "exp-neg-unit", unitPrice: -1 }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_entries/exp-neg-total"),
+        validEntry("staff", { id: "exp-neg-total", totalPrice: -0.01 }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_entries/exp-bad-date"),
+        validEntry("staff", { id: "exp-bad-date", date: "28-12-2026" }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_entries/exp-bad-mode"),
+        validEntry("staff", { id: "exp-bad-mode", inputMode: "guess" }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_entries/exp-extra"),
+        validEntry("staff", { id: "exp-extra", hack: 1 }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_entries/exp-long-note"),
+        validEntry("staff", { id: "exp-long-note", note: "ก".repeat(301) }),
+      ),
+    );
+
+    // Immutable createdBy / createdAt mutation on update denied
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_entries/exp-001"),
+        validEntry("staff", { createdAt: "2026-12-29T00:00:00.000Z" }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_entries/exp-001"),
+        validEntry("staff", { createdBy: "someone-else" }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "expense_entries/exp-001"),
+        validEntry("staff", { updatedBy: "someone-else" }),
+      ),
     );
   });
 });

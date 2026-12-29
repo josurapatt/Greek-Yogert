@@ -6,6 +6,7 @@ import {
   MessageSquare,
   Package,
   PlusCircle,
+  Receipt,
   Settings,
   Volume2,
   VolumeX,
@@ -14,7 +15,7 @@ import { runtimeConfig } from "@runtime-config";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { pendingCustomerRequests } from "../customerRequests";
-import { staffOrderPath } from "../routes";
+import { staffExpensesPath, staffOrderPath } from "../routes";
 import { useAuth, useData } from "../store";
 import {
   loadSoundEnabled,
@@ -71,6 +72,13 @@ const baseNav: NavItem[] = [
     label: "รายงาน",
     shortLabel: "รายงาน",
     icon: BarChart3,
+    mobile: true,
+  },
+  {
+    to: staffExpensesPath,
+    label: "รายจ่าย",
+    shortLabel: "รายจ่าย",
+    icon: Receipt,
     mobile: true,
   },
   {
@@ -198,7 +206,9 @@ export default function Layout({ children }: { children: ReactNode }) {
             ? "ประวัติออเดอร์"
             : path.startsWith("/reports")
               ? "รายงานยอดขาย"
-              : path.startsWith("/products")
+              : path.startsWith("/expenses")
+                ? "รายจ่ายและการจัดซื้อ"
+                : path.startsWith("/products")
                 ? "จัดการสินค้า & โปรฯ"
                 : path.startsWith("/settings")
                   ? "ตั้งค่าร้าน"

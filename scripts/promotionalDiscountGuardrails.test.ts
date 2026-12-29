@@ -43,11 +43,37 @@ describe("promotional discount CSS & UAT workflow guardrails", () => {
     );
     expect(prodRules).toContain("data.optionGroupIds.size() <= 20");
     expect(
-      uatRules.replace(
-        "match /optionGroups/{groupId} {\n      allow get: if isAuthorizedStaff();\n      allow list: if isAuthorizedStaff() && request.query.limit <= 20;",
-        "match /optionGroups/{groupId} {\n      allow get: if isAuthorizedStaff();\n      allow list: if isAuthorizedStaff() && request.query.limit <= 21;",
-      ),
-    ).toBe(prodRules);
+      prodRules.indexOf("match /expense_categories/{categoryId}"),
+    ).toBeGreaterThan(-1);
+    const prefixMarker =
+      "match /users/{userId} {\n      allow get: if nonAnonymousUser() && request.auth.uid == userId;\n      allow list, create, update, delete: if false;\n    }\n";
+    const uatPrefixEnd = uatRules.indexOf(prefixMarker) + prefixMarker.length;
+    const prodPrefixEnd = prodRules.indexOf(prefixMarker) + prefixMarker.length;
+    expect(uatPrefixEnd).toBeGreaterThan(prefixMarker.length);
+    expect(prodPrefixEnd).toBeGreaterThan(prefixMarker.length);
+    expect(
+      uatRules
+        .slice(0, uatPrefixEnd)
+        .replace(
+          "match /optionGroups/{groupId} {\n      allow get: if isAuthorizedStaff();\n      allow list: if isAuthorizedStaff() && request.query.limit <= 20;",
+          "match /optionGroups/{groupId} {\n      allow get: if isAuthorizedStaff();\n      allow list: if isAuthorizedStaff() && request.query.limit <= 21;",
+        ),
+    ).toBe(prodRules.slice(0, prodPrefixEnd));
+
+    const appendedSection = prodRules.slice(prodPrefixEnd);
+    for (const collectionRule of [
+      "match /expense_categories/{categoryId}",
+      "match /expense_items/{itemId}",
+      "match /expense_entries/{entryId}",
+    ]) {
+      expect(appendedSection).toContain(collectionRule);
+    }
+    expect(
+      appendedSection.match(/allow delete: if false;/g)?.length ?? 0,
+    ).toBe(3);
+    expect(appendedSection.trimEnd().endsWith(
+      "match /{document=**} {\n      allow read, write: if false;\n    }\n  }\n}",
+    )).toBe(true);
 
     for (const token of [
       "match /publicSettings/promotions",

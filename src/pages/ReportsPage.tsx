@@ -1,5 +1,5 @@
 import { Download, Filter, RotateCcw, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { db } from "../firebase";
 import { businessDate, channelLabels, money, paymentMethodLabel } from "../lib";
 import {
@@ -82,8 +82,13 @@ function Chart({
   );
 }
 
+const ExpensesReportTab = lazy(
+  () => import("../expenses/ExpensesReportTab"),
+);
+
 export default function ReportsPage() {
   const { orders: localOrders, products } = useData();
+  const [activeTab, setActiveTab] = useState<"sales" | "expenses">("sales");
   const [range, setRange] = useState<ReportTimeRange>("today");
   const [orders, setOrders] = useState<ShopOrder[]>(() =>
     db ? [] : localOrders,
@@ -296,19 +301,49 @@ export default function ReportsPage() {
           <p className="eyebrow">ยอดขายไม่รวมออเดอร์ยกเลิก (Asia/Bangkok)</p>
           <h1>รายงานและยอดขาย</h1>
         </div>
+        {activeTab === "sales" && (
+          <button
+            type="button"
+            className="secondary v4-btn v4-btn-secondary"
+            onClick={() => void exportExcel()}
+            disabled={!exportable.length || !complete || loading}
+          >
+            <Download size={17} /> ส่งออก Excel
+          </button>
+        )}
+      </div>
+
+      <div
+        className="v4-report-ranges"
+        role="tablist"
+        aria-label="ประเภทรายงาน"
+        style={{ marginBottom: "0.75rem" }}
+      >
         <button
           type="button"
-          className="secondary v4-btn v4-btn-secondary"
-          onClick={() => void exportExcel()}
-          disabled={!exportable.length || !complete || loading}
+          role="tab"
+          aria-selected={activeTab === "sales"}
+          className={`v4-range-pill ${activeTab === "sales" ? "is-active" : ""}`}
+          onClick={() => setActiveTab("sales")}
         >
-          <Download size={17} /> ส่งออก Excel
+          ยอดขาย
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "expenses"}
+          className={`v4-range-pill ${activeTab === "expenses" ? "is-active" : ""}`}
+          onClick={() => setActiveTab("expenses")}
+        >
+          รายจ่าย &amp; เทียบยอด
         </button>
       </div>
 
-      {loading && <p className="notice">กำลังโหลดรายงานแบบแบ่งหน้า…</p>}
+      {activeTab === "sales" && loading && (
+        <p className="notice">กำลังโหลดรายงานแบบแบ่งหน้า…</p>
+      )}
       {loadError && <p className="validation">{loadError}</p>}
-      {!complete && (
+      {activeTab === "sales" && !complete && (
         <p className="validation">
           ข้อมูลเกินขีดจำกัด 5,000 ออเดอร์ ระบบปิดการส่งออก Excel
           เพื่อป้องกันไฟล์ไม่ครบ กรุณาแบ่งช่วงวันที่ให้แคบลง
@@ -334,32 +369,52 @@ export default function ReportsPage() {
           ))}
         </div>
 
-        <div className="v4-report-filter-triggers">
-          {activeExclusionCount > 0 && (
+        {activeTab === "sales" && (
+          <div className="v4-report-filter-triggers">
+            {activeExclusionCount > 0 && (
+              <button
+                type="button"
+                className="v4-active-filter-pill"
+                onClick={() => {
+                  setExcludedCategories([]);
+                  setExcludedProducts([]);
+                }}
+              >
+                ไม่นับรวม {activeExclusionCount} ตัวกรอง
+                {excludedCount > 0 ? ` (${excludedCount} ชิ้น)` : ""} · รีเซ็ต
+              </button>
+            )}
             <button
               type="button"
-              className="v4-active-filter-pill"
-              onClick={() => {
-                setExcludedCategories([]);
-                setExcludedProducts([]);
-              }}
+              className={`v4-btn ${filterOpen ? "v4-btn-primary" : "v4-btn-secondary"}`}
+              aria-expanded={filterOpen}
+              onClick={() => setFilterOpen((open) => !open)}
             >
-              ไม่นับรวม {activeExclusionCount} ตัวกรอง
-              {excludedCount > 0 ? ` (${excludedCount} ชิ้น)` : ""} · รีเซ็ต
+              <Filter size={16} /> กรองรายการ
             </button>
-          )}
-          <button
-            type="button"
-            className={`v4-btn ${filterOpen ? "v4-btn-primary" : "v4-btn-secondary"}`}
-            aria-expanded={filterOpen}
-            onClick={() => setFilterOpen((open) => !open)}
-          >
-            <Filter size={16} /> กรองรายการ
-          </button>
-        </div>
+          </div>
+        )}
       </section>
 
-      {filterOpen && (
+      {activeTab === "expenses" ? (
+        <Suspense
+          fallback={<p className="notice">กำลังโหลดรายงานรายจ่าย…</p>}
+        >
+          <ExpensesReportTab
+            startDate={queryStart}
+            endDate={queryEnd}
+            rangeLabel={
+              REPORT_RANGES.find((entry) => entry.key === range)?.label ?? range
+            }
+            grossSales={grossBeforeGpVat}
+            netSalesAfterGpVat={estimatedGrandNet}
+            salesLoading={loading}
+            salesComplete={complete}
+          />
+        </Suspense>
+      ) : (
+        <>
+          {filterOpen && (
         <section
           className="report-card v4-exclusion-panel"
           aria-label="กรองรายการในรายงาน (ตัดรายการที่ไม่นับรวม)"
@@ -685,6 +740,8 @@ export default function ReportsPage() {
         <Chart title="สินค้าขายดี" rows={topProducts} />
         <Chart title="ท็อปปิ้งยอดนิยม" rows={topToppings} />
       </section>
+        </>
+      )}
     </div>
   );
 }

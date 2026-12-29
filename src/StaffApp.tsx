@@ -19,6 +19,7 @@ import { CartProvider, DataProvider } from "./store";
 
 const ProductsPage = lazy(() => import("./pages/ProductsPage"));
 const ReportsPage = lazy(() => import("./pages/ReportsPage"));
+const ExpensesPage = lazy(() => import("./expenses/ExpensesPage"));
 const DevToolsPage = lazy(() => import("./pages/DevToolsPage"));
 const HistoryPage = lazy(() => import("./pages/HistoryPage"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
@@ -43,6 +44,7 @@ export default function StaffApp() {
               <Route path="/history" element={<HistoryPage />} />
               <Route path="/orders/:id" element={<OrderDetailPage />} />
               <Route path="/reports" element={<ReportsPage />} />
+              <Route path="/expenses" element={<ExpensesPage />} />
               <Route path="/products" element={<ProductsPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/dev" element={<DevToolsPage />} />

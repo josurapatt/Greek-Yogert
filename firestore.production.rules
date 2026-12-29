@@ -1086,6 +1086,179 @@ service cloud.firestore {
       allow get: if nonAnonymousUser() && request.auth.uid == userId;
       allow list, create, update, delete: if false;
     }
+    // ===============================================================
+    // Expense Tracking Helpers & Rules (Staff-only)
+    // ===============================================================
+    // Assumed Data Models:
+    // - expense_categories/{categoryId}:
+    //     id (string, == categoryId, non-blank <=128, immutable)
+    //     name (string, non-blank <=80)
+    //     codePrefix (string, ^[A-Z0-9]{2,8}$)
+    //     active (bool)
+    //     createdAt (string, non-blank <=40, immutable)
+    //     updatedAt (string, non-blank <=40)
+    //     createdBy (string, non-blank <=128, == auth.uid on create, immutable)
+    //     updatedBy (string, non-blank <=128, == auth.uid on create/update)
+    // - expense_items/{itemId}:
+    //     id (string, == itemId, non-blank <=128, immutable)
+    //     code (string, 1..32, trimmed, no lowercase ASCII a-z)
+    //     name (string, non-blank <=120)
+    //     categoryId (string, non-blank <=128)
+    //     defaultUnit (string, non-blank <=30)
+    //     active (bool)
+    //     createdAt, updatedAt, createdBy, updatedBy (same audit rules)
+    // - expense_entries/{entryId}:
+    //     id (string, == entryId, non-blank <=128, immutable)
+    //     date (string, YYYY-MM-DD format 2000-2099; format check only, not calendar logic)
+    //     itemId (string, non-blank <=128)
+    //     itemCodeSnapshot (string, non-blank <=32)
+    //     itemNameSnapshot (string, non-blank <=120)
+    //     categoryId (string, non-blank <=128)
+    //     quantity (number, >0 && <=1000000)
+    //     unit (string, non-blank <=30)
+    //     unitPrice (number, >=0 && <=100000000)
+    //     totalPrice (number, >=0 && <=100000000)
+    //     inputMode ('total' | 'unit')
+    //     note (optional string, <=300)
+    //     active (bool)
+    //     createdAt, updatedAt, createdBy, updatedBy (same audit rules)
+    function validNonBlankString(value, maximum) {
+      return value is string
+        && value.size() > 0
+        && value.size() <= maximum
+        && value.trim().size() > 0;
+    }
+    function validIsoDateString(value) {
+      return value is string
+        && value.matches('^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+    function validExpenseAuditImmutable(next, prev) {
+      return next.id == prev.id
+        && next.createdAt == prev.createdAt
+        && next.createdBy == prev.createdBy;
+    }
+    function validExpenseCategory(data, categoryId) {
+      return data.keys().hasOnly([
+          'id', 'name', 'codePrefix', 'active',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ])
+        && data.keys().hasAll([
+          'id', 'name', 'codePrefix', 'active',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ])
+        && data.id == categoryId
+        && validNonBlankString(data.id, 128)
+        && validNonBlankString(data.name, 80)
+        && data.codePrefix is string
+        && data.codePrefix.matches('^[A-Z0-9]{2,8}$')
+        && data.active is bool
+        && validNonBlankString(data.createdAt, 40)
+        && validNonBlankString(data.updatedAt, 40)
+        && validNonBlankString(data.createdBy, 128)
+        && validNonBlankString(data.updatedBy, 128);
+    }
+    function validExpenseItem(data, itemId) {
+      return data.keys().hasOnly([
+          'id', 'code', 'name', 'categoryId', 'defaultUnit', 'active',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ])
+        && data.keys().hasAll([
+          'id', 'code', 'name', 'categoryId', 'defaultUnit', 'active',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ])
+        && data.id == itemId
+        && validNonBlankString(data.id, 128)
+        && data.code is string
+        && data.code.size() >= 1
+        && data.code.size() <= 32
+        && data.code.matches('^\\S(.*\\S)?$')
+        && data.code.matches('^[^a-z]+$')
+        && validNonBlankString(data.name, 120)
+        && validNonBlankString(data.categoryId, 128)
+        && validNonBlankString(data.defaultUnit, 30)
+        && data.active is bool
+        && validNonBlankString(data.createdAt, 40)
+        && validNonBlankString(data.updatedAt, 40)
+        && validNonBlankString(data.createdBy, 128)
+        && validNonBlankString(data.updatedBy, 128);
+    }
+    function validExpenseEntry(data, entryId) {
+      return data.keys().hasOnly([
+          'id', 'date', 'itemId', 'itemCodeSnapshot', 'itemNameSnapshot',
+          'categoryId', 'quantity', 'unit', 'unitPrice', 'totalPrice',
+          'inputMode', 'note', 'active',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ])
+        && data.keys().hasAll([
+          'id', 'date', 'itemId', 'itemCodeSnapshot', 'itemNameSnapshot',
+          'categoryId', 'quantity', 'unit', 'unitPrice', 'totalPrice',
+          'inputMode', 'active',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ])
+        && data.id == entryId
+        && validNonBlankString(data.id, 128)
+        && validIsoDateString(data.date)
+        && validNonBlankString(data.itemId, 128)
+        && validNonBlankString(data.itemCodeSnapshot, 32)
+        && validNonBlankString(data.itemNameSnapshot, 120)
+        && validNonBlankString(data.categoryId, 128)
+        && data.quantity is number
+        && data.quantity > 0
+        && data.quantity <= 1000000
+        && validNonBlankString(data.unit, 30)
+        && data.unitPrice is number
+        && data.unitPrice >= 0
+        && data.unitPrice <= 100000000
+        && data.totalPrice is number
+        && data.totalPrice >= 0
+        && data.totalPrice <= 100000000
+        && data.inputMode in ['total', 'unit']
+        && (!data.keys().hasAny(['note']) || validBoundedString(data.note, 300))
+        && data.active is bool
+        && validNonBlankString(data.createdAt, 40)
+        && validNonBlankString(data.updatedAt, 40)
+        && validNonBlankString(data.createdBy, 128)
+        && validNonBlankString(data.updatedBy, 128);
+    }
+    match /expense_categories/{categoryId} {
+      allow get: if isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && request.query.limit <= 100;
+      allow create: if isAuthorizedStaff()
+        && validExpenseCategory(request.resource.data, categoryId)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow update: if isAuthorizedStaff()
+        && validExpenseCategory(request.resource.data, categoryId)
+        && validExpenseAuditImmutable(request.resource.data, resource.data)
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+    match /expense_items/{itemId} {
+      allow get: if isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && request.query.limit <= 500;
+      allow create: if isAuthorizedStaff()
+        && validExpenseItem(request.resource.data, itemId)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow update: if isAuthorizedStaff()
+        && validExpenseItem(request.resource.data, itemId)
+        && validExpenseAuditImmutable(request.resource.data, resource.data)
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+    match /expense_entries/{entryId} {
+      allow get: if isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && request.query.limit <= 1000;
+      allow create: if isAuthorizedStaff()
+        && validExpenseEntry(request.resource.data, entryId)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow update: if isAuthorizedStaff()
+        && validExpenseEntry(request.resource.data, entryId)
+        && validExpenseAuditImmutable(request.resource.data, resource.data)
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
     match /{document=**} {
       allow read, write: if false;
     }

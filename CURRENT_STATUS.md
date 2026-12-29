@@ -4,10 +4,11 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 ## Operational Snapshot
 
-- **Last verified:** 2026-12-28 (Asia/Bangkok)
+- **Last verified:** 2026-12-29 (Asia/Bangkok)
 - **Repository:** `josurapatt/Greek-Yogert`
-- **Integrated branch:** `main` (App/Production baseline `f562ba8` + PR #45, PR #46, PR #47 Package A, PR #48 Package B, and Lean workflow docs; always verify live `HEAD` via Git)
-- **Active PRs:** Draft PR for Package C (`chore/package-c-safe-cleanliness-dead-code`) — pending review (no merge, no Production deploy).
+- **Integrated branch:** `main` (App/Production baseline `f562ba8` + PR #45–#51; always verify live `HEAD` via Git)
+- **Active PRs:** Draft PR #52 (`chore/uat-baseline-sync` — UAT baseline synced 1:1 with Production V4.1) and Draft PR for Expenses & Purchase Tracking Module (`feat/expenses-module` — pending review; UAT Preview + UAT-only rules deploy, zero Production impact).
+- **Expenses & Purchase Tracking Module (`feat/expenses-module`):** Isolated lazy-loaded `/expenses` 3-tab module + `ReportsPage` `รายจ่าย & เทียบยอด` tab with strictly `.v4-exp-*` CSS (`useExpenses-*.css` 15.52 kB lazy), soft-delete-only Firestore repository (single-field queries `<= 100/500/1000`), append-only staff-only rules in `firestore.production.rules` (3/3 emulator expense rules tests pass), lazy 3-sheet `.xlsx` export, zero leaks into `index-*.js`/`CustomerOrderingApp-*.js`, and Playwright clean across `1440×900`, `1024×768`, `390×844`. Note: full `pnpm test:rules` has 3 pre-existing `main` failures (from PR #38) deferred to a separate follow-up PR.
 - **Configurable Catalogue workstream:** Closed (WP-CC-01, 02, 03, 05 complete; WP-CC-04 dropped).
 - **Package B (Bundle Split & Performance):** `perf/package-b-bundle-split-and-performance` reduced `index-*.js` from 637.90 kB → 346.96 kB and `index-*.css` from 113.93 kB → 39.49 kB for `/order`; integrated via PR #48.
 - **Package C (Safe Cleanliness & Dead Code):** `chore/package-c-safe-cleanliness-dead-code` removes unused deps (`date-fns`, `@testing-library/jest-dom`), 4 Vite starter assets, dead/duplicate CSS (`index-*.css` 39.49 kB → 33.04 kB, `StaffApp-*.css` 74.53 kB → 65.61 kB), dead code/exports, and extracts `src/utils/crossTabLock.ts` (keeping `firestore.promotional-uat.rules` and `scripts/cropPosterMenuImages.mjs` untouched); `tsc -b`, `oxlint`, `vitest` (66/66 files, 600 passed | 1 skipped), `vite build`, and `validateAppCheckBundle.mjs --mode production-disabled` pass.
