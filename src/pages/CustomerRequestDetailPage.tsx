@@ -248,7 +248,7 @@ export default function CustomerRequestDetailPage() {
           <button
             type="button"
             className="v4-btn v4-btn-danger"
-            disabled={busy}
+            disabled={busy || request.status !== waitingForShop}
             onClick={() => setRejectOpen((prev) => !prev)}
           >
             <XCircle size={17} /> ปฏิเสธ
@@ -267,6 +267,7 @@ export default function CustomerRequestDetailPage() {
           <div className="v4-inline-reject-box">
             <input
               type="text"
+              maxLength={200}
               aria-label="เหตุผลที่ปฏิเสธ (ไม่บังคับ)"
               placeholder="ระบุเหตุผลที่ปฏิเสธ (ไม่บังคับ)"
               value={rejectReason}
@@ -275,7 +276,7 @@ export default function CustomerRequestDetailPage() {
             <button
               type="button"
               className="v4-btn v4-btn-danger"
-              disabled={busy}
+              disabled={busy || request.status !== waitingForShop}
               onClick={() => void confirmReject()}
             >
               ยืนยันปฏิเสธ

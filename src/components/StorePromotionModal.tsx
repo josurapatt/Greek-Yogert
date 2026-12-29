@@ -115,7 +115,9 @@ export default function StorePromotionModal({
   return (
     <div
       className="v4-backdrop"
-      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+      onMouseDown={(event) =>
+        !saving && event.target === event.currentTarget && onClose()
+      }
     >
       <section
         className="v4-modal v4-modal-lg promo-modal"
@@ -134,6 +136,7 @@ export default function StorePromotionModal({
           <button
             className="v4-btn v4-btn-ghost v4-btn-icon"
             type="button"
+            disabled={saving}
             onClick={onClose}
             aria-label="ปิด"
           >

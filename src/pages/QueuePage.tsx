@@ -8,7 +8,10 @@ import { money } from "../lib";
 import { computeOrderCashDue } from "../reporting";
 import { useCart, useData } from "../store";
 import type { ShopOrder } from "../types";
-import { saveCashSettlement } from "../utils/posPreferences";
+import {
+  clearCashSettlement,
+  saveCashSettlement,
+} from "../utils/posPreferences";
 import { showStaffToast } from "../utils/staffToastBus";
 
 export default function QueuePage() {
@@ -79,13 +82,13 @@ export default function QueuePage() {
   };
 
   const handleCompleteRequest = async (order: ShopOrder) => {
+    if (busyOrderId) return;
     const cashDue = computeOrderCashDue(order);
     if (cashDue > 0) {
       setDetailOrderId(null);
       setCashTarget({ order, cashDue });
       return;
     }
-    if (busyOrderId) return;
     setBusyOrderId(order.id);
     try {
       await setOrderStatus(order.id, "completed");
@@ -113,18 +116,21 @@ export default function QueuePage() {
     const { order, cashDue } = cashTarget;
     setBusyOrderId(order.id);
     try {
+      await setOrderStatus(order.id, "completed");
       saveCashSettlement(order.id, {
         cashDue,
         cashReceived,
         cashChange,
         settledAt: new Date().toISOString(),
       });
-      await setOrderStatus(order.id, "completed");
       clearOrderChecks(order.id);
       setCashTarget(null);
       showStaffToast({
         message: `ปิดคิว ${order.queueNumber} แล้ว · เงินทอน ${money(cashChange)}`,
-        onUndo: () => setOrderStatus(order.id, "pending"),
+        onUndo: async () => {
+          await setOrderStatus(order.id, "pending");
+          clearCashSettlement(order.id);
+        },
       });
     } catch (reason) {
       showStaffToast({
@@ -205,6 +211,7 @@ export default function QueuePage() {
               order={order}
               products={products}
               nowMs={nowMs}
+              busy={busyOrderId === order.id}
               checkedCupKeys={checkedCups}
               onToggleCup={toggleCup}
               onCheckAll={checkAllCups}

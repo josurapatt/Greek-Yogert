@@ -6,7 +6,7 @@
    - **Small tasks (≤2 files & ≤100 changed lines, e.g., hotfixes, minor CSS/copy, comments):** Handle directly with the native Executor (**Gemini Helium**) to avoid delegation overhead. Skip DeepSeek.
    - **Medium/Large tasks (>2 files or >100 changed lines, refactors, multi-file features):** Delegate coding to DeepSeek via OpenCode CLI:
      `opencode run --standalone --auto --model opencode/deepseek-v4.1-flash-free "<plan & file scope>" < /dev/null`
-   - After either path, run `npm run build` and `npm run lint` to verify.
+   - After either path, run `pnpm build` and `pnpm lint` to verify.
 3. **Review (Gemini Helium):** Call `@helium-reviewer` subagent once after build passes.
 4. **Circuit Breaker:** Stop and report if build fails or reviewer rejects >3 times. Never weaken/delete tests to pass.
 5. **Trace Report (Zero-Token HTML):** Before opening/updating a Draft PR, write execution summary to `.agents/run-trace.json` (`{ branch, task, generatedAt, steps: [{ order, model, stage, status, durationSec, inputTokens?, outputTokens?, summary }] }`) and run `node .agents/render-trace.mjs`.
@@ -26,5 +26,3 @@
 - **Code Strategy:** Extend existing code → Integrate → Refactor only if required → Replace only if justified. Do only the approved task; no speculative features or unrelated refactoring.
 - **Branching:** One fresh feature branch + one Draft PR per Work Package. Never commit directly to `main`, never force-push, never rewrite pushed history, and never merge Draft PRs or before explicit UAT approval. Verify exact approved head SHA before any release.
 - **Isolation:** Keep Customer QR changes separate from unrelated staff-side work. Never commit `.env.local`, secrets, service-account JSON, `node_modules`, `dist`, or local caches.
-
-##

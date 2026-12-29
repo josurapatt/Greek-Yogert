@@ -8,7 +8,7 @@ import {
   Unlink,
   Users,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   catalogueAdminErrorMessage,
   resolveCatalogueDraftIds,
@@ -32,6 +32,7 @@ import {
   saveChoicePoolOrder,
   saveFloatingChoices,
   saveOptionGroupOrder,
+  swapSubsetOrder,
 } from "../utils/posPreferences";
 import { showStaffToast } from "../utils/staffToastBus";
 import { useReorderDraft } from "../utils/useReorderDraft";
@@ -54,6 +55,7 @@ interface GroupEditor {
   original?: OptionGroup;
   draft: OptionGroup;
   touchedArchivedIds: string[];
+  sessionId: number;
 }
 
 interface ChoiceEditorState {
@@ -61,6 +63,43 @@ interface ChoiceEditorState {
   group?: OptionGroup;
   choiceKey?: string;
   choice: OptionChoice;
+  sessionId: number;
+}
+
+const allowedChoiceSurchargeChannels: ChoiceSurchargeChannel[] = [
+  "หน้าร้าน",
+  "Openchat",
+  "Lineman",
+  "Grab",
+  "customerQr",
+];
+
+function isValidChoiceSurcharge(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isFinite(value) &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= 5000
+  );
+}
+
+function validateChoiceSurchargeFields(choice: OptionChoice): string {
+  if (!isValidChoiceSurcharge(choice.surcharge))
+    return "ราคาเพิ่มต้องเป็นจำนวนเต็มตั้งแต่ 0 ถึง 5,000 บาท";
+  for (const [channel, value] of Object.entries(
+    choice.channelSurcharges ?? {},
+  )) {
+    if (value === undefined) continue;
+    if (
+      !allowedChoiceSurchargeChannels.includes(
+        channel as ChoiceSurchargeChannel,
+      ) ||
+      !isValidChoiceSurcharge(value)
+    )
+      return "ราคาเพิ่มตามช่องทางต้องเป็นจำนวนเต็มตั้งแต่ 0 ถึง 5,000 บาท และใช้เฉพาะช่องทางที่ระบบรองรับ";
+  }
+  return "";
 }
 
 const surchargeChannelFields = [
@@ -181,6 +220,15 @@ export default function OptionGroupManager({
   const [choiceSaving, setChoiceSaving] = useState(false);
   const [pickerSaving, setPickerSaving] = useState(false);
   const [restoringGroupId, setRestoringGroupId] = useState("");
+  const [archiveBusyKey, setArchiveBusyKey] = useState("");
+  const [unlinkBusyKey, setUnlinkBusyKey] = useState("");
+  const [memberReorderSaving, setMemberReorderSaving] = useState(false);
+  const memberReorderSavingRef = useRef(false);
+  const sessionCounterRef = useRef(0);
+  const nextSessionId = () => {
+    sessionCounterRef.current += 1;
+    return sessionCounterRef.current;
+  };
   const [error, setError] = useState("");
   const [choiceError, setChoiceError] = useState("");
 
@@ -352,10 +400,28 @@ export default function OptionGroupManager({
 
   const archiveChoiceInDraft = (choice: OptionChoice) => {
     if (!editor) return;
-    changeChoice(choice.id, "active", false);
+    const sessionId = editor.sessionId;
+    const choiceId = choice.id;
+    changeChoice(choiceId, "active", false);
     showStaffToast({
       message: `เก็บ "${choice.name}" เป็นรายการถาวรแล้ว (กดบันทึกกลุ่มเพื่อยืนยัน)`,
-      onUndo: () => changeChoice(choice.id, "active", true),
+      onUndo: () =>
+        setEditor((current) =>
+          current && current.sessionId === sessionId
+            ? {
+                ...current,
+                touchedArchivedIds: current.touchedArchivedIds.filter(
+                  (id) => id !== choiceId,
+                ),
+                draft: {
+                  ...current.draft,
+                  choices: current.draft.choices.map((entry) =>
+                    entry.id === choiceId ? { ...entry, active: true } : entry,
+                  ),
+                },
+              }
+            : current,
+        ),
     });
   };
 
@@ -456,6 +522,11 @@ export default function OptionGroupManager({
       setChoiceError("กรุณากรอกชื่อตัวเลือก");
       return;
     }
+    const surchargeError = validateChoiceSurchargeFields(choiceEditor.choice);
+    if (surchargeError) {
+      setChoiceError(surchargeError);
+      return;
+    }
 
     if (choiceEditor.source === "group-draft") {
       setEditor((current) =>
@@ -518,20 +589,6 @@ export default function OptionGroupManager({
       setChoiceSaving(true);
       setChoiceError("");
 
-      // Update floating pool copy if present
-      const existsInFloating = floatingChoices.some(
-        (c) => (c.availabilityId ?? c.id) === key,
-      );
-      if (existsInFloating) {
-        updateFloatingChoices(
-          floatingChoices.map((c) =>
-            (c.availabilityId ?? c.id) === key
-              ? { ...c, ...patchedChoice, id: c.id, availabilityId: key }
-              : c,
-          ),
-        );
-      }
-
       // Propagate updates to every Firestore group containing this availabilityId,
       // saving the directly edited group first.
       const matchedGroups = optionGroups.filter((g) =>
@@ -572,6 +629,20 @@ export default function OptionGroupManager({
         await saveOptionGroup({ ...grp, choices: nextChoices }, grp);
       }
 
+      // Update floating pool copy only after all Firestore group commits succeed.
+      const existsInFloating = floatingChoices.some(
+        (c) => (c.availabilityId ?? c.id) === key,
+      );
+      if (existsInFloating) {
+        updateFloatingChoices(
+          floatingChoices.map((c) =>
+            (c.availabilityId ?? c.id) === key
+              ? { ...c, ...patchedChoice, id: c.id, availabilityId: key }
+              : c,
+          ),
+        );
+      }
+
       setChoiceEditor(null);
       showStaffToast({
         message: `บันทึก "${patchedChoice.name}" แล้ว`,
@@ -594,31 +665,42 @@ export default function OptionGroupManager({
     nextActive: boolean,
     withUndo = true,
   ) => {
+    if (archiveBusyKey) return;
+    const prevFloatingChoices = structuredClone(floatingChoices);
+    const pairs: Array<{ before: OptionGroup; after: OptionGroup }> = [];
+    for (const grp of optionGroups) {
+      const hasChoice = grp.choices.some(
+        (c) => (c.availabilityId ?? c.id) === entry.key,
+      );
+      if (!hasChoice) continue;
+      const before = structuredClone(grp);
+      const after: OptionGroup = {
+        ...grp,
+        choices: grp.choices.map((c) =>
+          (c.availabilityId ?? c.id) === entry.key
+            ? { ...c, active: nextActive }
+            : c,
+        ),
+      };
+      pairs.push({ before, after });
+    }
     try {
+      setArchiveBusyKey(entry.key);
       setError("");
-      const existsInFloating = floatingChoices.some(
+      for (const { before, after } of pairs) {
+        await saveOptionGroup(after, before);
+      }
+      const existsInFloating = prevFloatingChoices.some(
         (c) => (c.availabilityId ?? c.id) === entry.key,
       );
       if (existsInFloating) {
         updateFloatingChoices(
-          floatingChoices.map((c) =>
+          prevFloatingChoices.map((c) =>
             (c.availabilityId ?? c.id) === entry.key
               ? { ...c, active: nextActive }
               : c,
           ),
         );
-      }
-      for (const grp of optionGroups) {
-        const hasChoice = grp.choices.some(
-          (c) => (c.availabilityId ?? c.id) === entry.key,
-        );
-        if (!hasChoice) continue;
-        const nextChoices = grp.choices.map((c) =>
-          (c.availabilityId ?? c.id) === entry.key
-            ? { ...c, active: nextActive }
-            : c,
-        );
-        await saveOptionGroup({ ...grp, choices: nextChoices }, grp);
       }
       showStaffToast({
         message: nextActive
@@ -626,7 +708,12 @@ export default function OptionGroupManager({
           : `เก็บถาวร "${entry.choice.name}" แล้ว`,
         durationMs: withUndo ? 5000 : 2500,
         onUndo: withUndo
-          ? () => applyArchivePoolChoice(entry, !nextActive, false)
+          ? async () => {
+              for (const { before, after } of pairs) {
+                await saveOptionGroup(before, after);
+              }
+              updateFloatingChoices(prevFloatingChoices);
+            }
           : undefined,
       });
     } catch (cause) {
@@ -636,6 +723,8 @@ export default function OptionGroupManager({
           "ไม่สามารถเปลี่ยนสถานะตัวเลือกได้ กรุณาลองใหม่",
         ),
       );
+    } finally {
+      setArchiveBusyKey("");
     }
   };
 
@@ -648,8 +737,11 @@ export default function OptionGroupManager({
     group: OptionGroup,
     choice: OptionChoice,
   ) => {
+    const busyKey = `${group.id}:${choice.id}`;
+    if (unlinkBusyKey) return;
     const key = choice.availabilityId ?? choice.id;
     try {
+      setUnlinkBusyKey(busyKey);
       setError("");
       const nextChoices = group.choices.map((c) =>
         c.id === choice.id ? { ...c, active: false } : c,
@@ -692,6 +784,8 @@ export default function OptionGroupManager({
           "ไม่สามารถนำตัวเลือกออกจากกลุ่มได้ กรุณาลองใหม่",
         ),
       );
+    } finally {
+      setUnlinkBusyKey("");
     }
   };
 
@@ -811,12 +905,11 @@ export default function OptionGroupManager({
   // Reorder saves
   const handleSavePoolReorder = () => {
     const prev = [...poolOrderIds];
-    const nextOrder = [
-      ...poolReorder.draftIds,
-      ...choicePool
-        .map((e) => e.key)
-        .filter((k) => !poolReorder.draftIds.includes(k)),
-    ];
+    const nextOrder = swapSubsetOrder(
+      choicePool.map((entry) => entry.key),
+      filteredPool.map((entry) => entry.key),
+      poolReorder.draftIds,
+    );
     setPoolOrderIds(nextOrder);
     saveChoicePoolOrder(nextOrder);
     poolReorder.cancel();
@@ -831,12 +924,11 @@ export default function OptionGroupManager({
 
   const handleSaveGroupReorder = () => {
     const prev = [...groupOrderIds];
-    const nextOrder = [
-      ...groupReorder.draftIds,
-      ...sortedGroups
-        .map((g) => g.id)
-        .filter((id) => !groupReorder.draftIds.includes(id)),
-    ];
+    const nextOrder = swapSubsetOrder(
+      sortedGroups.map((group) => group.id),
+      visibleGroups.map((group) => group.id),
+      groupReorder.draftIds,
+    );
     setGroupOrderIds(nextOrder);
     saveOptionGroupOrder(nextOrder);
     groupReorder.cancel();
@@ -850,19 +942,31 @@ export default function OptionGroupManager({
   };
 
   const handleSaveMemberReorder = async (group: OptionGroup) => {
-    const draft = memberReorder.draftIds;
-    const rank = new Map(draft.map((id, idx) => [id, idx]));
-    const updatedChoices = [...group.choices]
-      .sort((a, b) => {
-        const ra = rank.get(a.id);
-        const rb = rank.get(b.id);
-        if (ra !== undefined && rb !== undefined) return ra - rb;
-        if (ra !== undefined) return -1;
-        if (rb !== undefined) return 1;
-        return a.displayOrder - b.displayOrder;
-      })
-      .map((c, idx) => ({ ...c, displayOrder: idx }));
+    if (memberReorderSavingRef.current) return;
+    memberReorderSavingRef.current = true;
+    setMemberReorderSaving(true);
     try {
+      const draft = memberReorder.draftIds;
+      const sortedAllIds = [...group.choices]
+        .sort((a, b) => a.displayOrder - b.displayOrder)
+        .map((choice) => choice.id);
+      const visibleIds = (
+        showArchived
+          ? [...group.choices]
+          : group.choices.filter((choice) => choice.active)
+      )
+        .sort((a, b) => a.displayOrder - b.displayOrder)
+        .map((choice) => choice.id);
+      const nextIds = swapSubsetOrder(sortedAllIds, visibleIds, draft);
+      const rank = new Map(nextIds.map((id, idx) => [id, idx]));
+      const updatedChoices = [...group.choices]
+        .sort((a, b) => {
+          const ra = rank.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+          const rb = rank.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+          return ra - rb || a.displayOrder - b.displayOrder;
+        })
+        .map((c, idx) => ({ ...c, displayOrder: idx }));
+      setError("");
       await saveOptionGroup({ ...group, choices: updatedChoices }, group);
       memberReorder.cancel();
       setMemberReorderGroupId(null);
@@ -877,6 +981,9 @@ export default function OptionGroupManager({
           "ไม่สามารถบันทึกลำดับสมาชิกในกลุ่มได้ กรุณาลองใหม่",
         ),
       );
+    } finally {
+      memberReorderSavingRef.current = false;
+      setMemberReorderSaving(false);
     }
   };
 
@@ -1013,6 +1120,7 @@ export default function OptionGroupManager({
                 setChoiceEditor({
                   source: "new-floating",
                   choice: { ...newChoice(floatingChoices.length), name: "" },
+                  sessionId: nextSessionId(),
                 });
               }}
             >
@@ -1093,6 +1201,7 @@ export default function OptionGroupManager({
                           source: "pool",
                           choiceKey: entry.key,
                           choice: structuredClone(entry.choice),
+                          sessionId: nextSessionId(),
                         });
                       }}
                     >
@@ -1101,7 +1210,9 @@ export default function OptionGroupManager({
                     <button
                       type="button"
                       className="v4-btn v4-btn-secondary v4-compact-action"
-                      disabled={poolReorder.active}
+                      disabled={
+                        poolReorder.active || archiveBusyKey === entry.key
+                      }
                       aria-label={
                         entry.choice.active
                           ? `เก็บถาวร ${entry.choice.name}`
@@ -1167,7 +1278,11 @@ export default function OptionGroupManager({
             disabled={groupReorder.active}
             onClick={() => {
               setError("");
-              setEditor({ draft: newGroup(), touchedArchivedIds: [] });
+              setEditor({
+                draft: newGroup(),
+                touchedArchivedIds: [],
+                sessionId: nextSessionId(),
+              });
             }}
           >
             <Plus size={16} /> เพิ่มกลุ่มตัวเลือก
@@ -1286,6 +1401,7 @@ export default function OptionGroupManager({
                         original: structuredClone(group),
                         draft: structuredClone(group),
                         touchedArchivedIds: [],
+                        sessionId: nextSessionId(),
                       });
                     }}
                   >
@@ -1297,6 +1413,7 @@ export default function OptionGroupManager({
               {isMemberReordering && (
                 <ReorderBanner
                   label={`สมาชิกใน ${group.displayName}`}
+                  saving={memberReorderSaving}
                   onSave={() => void handleSaveMemberReorder(group)}
                   onCancel={() => {
                     memberReorder.cancel();
@@ -1354,6 +1471,7 @@ export default function OptionGroupManager({
                                 group: structuredClone(group),
                                 choiceKey: choice.availabilityId ?? choice.id,
                                 choice: structuredClone(choice),
+                                sessionId: nextSessionId(),
                               });
                             }}
                           >
@@ -1363,7 +1481,11 @@ export default function OptionGroupManager({
                             <button
                               type="button"
                               className="v4-btn v4-btn-danger v4-compact-action"
-                              disabled={isMemberReordering}
+                              disabled={
+                                isMemberReordering ||
+                                memberReorderSaving ||
+                                unlinkBusyKey === `${group.id}:${choice.id}`
+                              }
                               aria-label={`นำ ${choice.name} ออกจาก ${group.displayName}`}
                               onClick={() =>
                                 void handleUnlinkFromGroup(group, choice)
@@ -1389,6 +1511,7 @@ export default function OptionGroupManager({
           <input
             type="checkbox"
             checked={showArchived}
+            disabled={groupReorder.active || memberReorder.active || memberReorderSaving}
             onChange={(event) => setShowArchived(event.target.checked)}
           />
           <span>
@@ -1610,6 +1733,7 @@ export default function OptionGroupManager({
                               source: "group-draft",
                               group: editor.draft,
                               choice: structuredClone(choice),
+                              sessionId: nextSessionId(),
                             });
                           }}
                         >
@@ -1829,10 +1953,22 @@ export default function OptionGroupManager({
                     type="button"
                     className="secondary v4-btn v4-btn-secondary"
                     onClick={() => {
+                      const sessionId = choiceEditor.sessionId;
+                      const choiceId = choiceEditor.choice.id;
                       updateChoiceEditor("active", false);
                       showStaffToast({
                         message: `เปลี่ยนสถานะ "${choiceEditor.choice.name}" เป็นเก็บถาวรแล้ว (กดบันทึกเพื่อยืนยัน)`,
-                        onUndo: () => updateChoiceEditor("active", true),
+                        onUndo: () =>
+                          setChoiceEditor((current) =>
+                            current &&
+                            current.sessionId === sessionId &&
+                            current.choice.id === choiceId
+                              ? {
+                                  ...current,
+                                  choice: { ...current.choice, active: true },
+                                }
+                              : current,
+                          ),
                       });
                     }}
                   >

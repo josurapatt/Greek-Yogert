@@ -95,6 +95,8 @@ export default function CustomerOrderingOperationsPanel({
         if (!isActive()) return;
         setIndicators(result.indicators);
         setControl(result.control);
+        setControlMissing(!result.control);
+        setControlMalformed(false);
       } catch {
         if (!isActive()) return;
         setIndicators((current) => [
@@ -140,7 +142,12 @@ export default function CustomerOrderingOperationsPanel({
         setControl(valid ? value : null);
         setControlMalformed(!valid);
       },
-      () => active && setControlMalformed(true),
+      () => {
+        if (!active) return;
+        setControl(null);
+        setControlMissing(false);
+        setControlMalformed(true);
+      },
     );
     return () => {
       active = false;

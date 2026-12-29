@@ -29,6 +29,7 @@ import {
 import { productSelectedOptionLimits } from "../customerRequestPolicy";
 import {
   fallbackOptionGroups,
+  normalizeProductOptionGroupAssignments,
   toppingsOptionGroupId,
 } from "../optionCatalogue";
 import { useData } from "../store";
@@ -39,8 +40,11 @@ import {
 import {
   DEFAULT_PROMOTIONS_SETTINGS,
   formatChannelRuleSummary,
+  formatOverrideChannelsSummary,
   formatPromotionBadge,
   formatScheduleSummary,
+  getChoicePromotionConfig,
+  getChoicePromotionKey,
   isScheduleActive,
   resolveProductPromotion,
   validateChoicePromotion,
@@ -159,6 +163,8 @@ export default function ProductsPage() {
 
   const [activeTab, setActiveTab] = useState<ProductsTab>("availability");
   const [editing, setEditing] = useState<Product | null>(null);
+  const [descriptionText, setDescriptionText] = useState("");
+  const [granolaOptionsText, setGranolaOptionsText] = useState("");
   const [editingCategory, setEditingCategory] = useState<string>("");
   const [saved, setSaved] = useState("");
   const [saving, setSaving] = useState(false);
@@ -229,6 +235,7 @@ export default function ProductsPage() {
   const [promoChoiceTarget, setPromoChoiceTarget] =
     useState<OptionChoice | null>(null);
   const [promoError, setPromoError] = useState("");
+  const [promoSaving, setPromoSaving] = useState(false);
   const toppingPromoSectionRef = useRef<HTMLDivElement | null>(null);
   const [floatingChoices, setFloatingChoices] = useState<OptionChoice[]>(() =>
     loadFloatingChoices(),
@@ -319,7 +326,10 @@ export default function ProductsPage() {
 
   const openEditor = (product: Product) => {
     setSaveError("");
-    setEditing(normalizeProduct(product));
+    const normalized = normalizeProduct(product);
+    setEditing(normalized);
+    setDescriptionText(normalized.description.join("\n"));
+    setGranolaOptionsText(normalized.granolaOptions.join(", "));
     setEditingCategory(
       getProductCategoryName(product, categoryOverrides, managedCategories),
     );
@@ -329,12 +339,55 @@ export default function ProductsPage() {
     setSaveError("");
     const blank = blankProduct(catalogueToppings);
     setEditing(blank);
+    setDescriptionText(blank.description.join("\n"));
+    setGranolaOptionsText(blank.granolaOptions.join(", "));
     setEditingCategory(managedCategories[0]?.name ?? "เมนูแนะนำ");
   };
 
   const save = async () => {
-    if (!editing?.name.trim() || editing.price < 0) return;
-    const promoErrors = validateProductPromotion(editing.promotion, editing);
+    if (!editing) return;
+    if (!editing.name.trim()) {
+      setSaveError("กรุณากรอกชื่อสินค้า");
+      return;
+    }
+    if (!Number.isFinite(editing.price) || editing.price < 0) {
+      setSaveError("กรุณากรอกราคาสินค้าเป็นตัวเลข 0 บาทขึ้นไป");
+      return;
+    }
+    const channelPriceLabels: Array<
+      [keyof NonNullable<Product["channelPrices"]>, string]
+    > = [
+      ["หน้าร้าน", "หน้าร้าน"],
+      ["Openchat", "OpenChat"],
+      ["Lineman", "LINE MAN"],
+      ["Grab", "Grab"],
+    ];
+    for (const [channel, label] of channelPriceLabels) {
+      const value = editing.channelPrices?.[channel];
+      if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+        setSaveError(`ราคาช่องทาง ${label} ต้องเป็นตัวเลข 0 บาทขึ้นไป`);
+        return;
+      }
+    }
+    const nextProduct: Product = {
+      ...editing,
+      description: descriptionText
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean),
+      ...(editing.optionMode === "granola"
+        ? {
+            granolaOptions: granolaOptionsText
+              .split(",")
+              .map((item) => item.trim())
+              .filter(Boolean),
+          }
+        : {}),
+    };
+    const promoErrors = validateProductPromotion(
+      nextProduct.promotion,
+      nextProduct,
+    );
     if (promoErrors.length > 0) {
       setSaveError(promoErrors.join(" • "));
       return;
@@ -342,10 +395,14 @@ export default function ProductsPage() {
     try {
       setSaving(true);
       setSaveError("");
-      productSelectedOptionLimits(editing, optionGroups);
-      const productToSave: Product = editing.active
-        ? { ...editing, disabledSource: undefined }
-        : editing;
+      if (nextProduct.optionGroupAssignments !== undefined)
+        normalizeProductOptionGroupAssignments(
+          nextProduct.optionGroupAssignments,
+        );
+      productSelectedOptionLimits(nextProduct, optionGroups);
+      const productToSave: Product = nextProduct.active
+        ? { ...nextProduct, disabledSource: undefined }
+        : nextProduct;
       await saveProduct(productToSave);
       setOptimisticProductState((current) => ({ ...current }));
       if (editingCategory) {
@@ -388,11 +445,8 @@ export default function ProductsPage() {
       showStaffToast({
         message: `ยกเลิกขาย "${snapshot.name}" แล้ว (ย้ายลงด้านล่างในเมนูหลัก)`,
         onUndo: async () => {
-          await saveProduct({
-            ...snapshot,
-            active: true,
-            disabledSource: undefined,
-          });
+          await saveProduct(snapshot);
+          setOptimisticProductState((current) => ({ ...current }));
         },
       });
     } catch (cause) {
@@ -423,11 +477,8 @@ export default function ProductsPage() {
       showStaffToast({
         message: `เปิดขาย "${snapshot.name}" อีกครั้งแล้ว`,
         onUndo: async () => {
-          await saveProduct({
-            ...snapshot,
-            active: false,
-            disabledSource: "menu",
-          });
+          await saveProduct(snapshot);
+          setOptimisticProductState((current) => ({ ...current }));
         },
       });
     } catch (cause) {
@@ -689,6 +740,20 @@ export default function ProductsPage() {
     return [...map.values()];
   }, [deduplicatedActiveChoices, floatingChoices]);
 
+  const promoChoiceIsLegacyTopping = useMemo(() => {
+    if (!promoChoiceTarget) return false;
+    const targetKey = getChoicePromotionKey(promoChoiceTarget);
+    return optionGroups.some(
+      (group) =>
+        group.pricingMode === "legacy-topping" &&
+        group.choices.some(
+          (choice) =>
+            choice.id === promoChoiceTarget.id ||
+            (choice.availabilityId ?? choice.id) === targetKey,
+        ),
+    );
+  }, [optionGroups, promoChoiceTarget]);
+
   const saveQuickProductPromo = async (
     product: Product,
     nextConfig: ProductPromotionConfig,
@@ -699,6 +764,7 @@ export default function ProductsPage() {
       return;
     }
     setPromoError("");
+    setPromoSaving(true);
     try {
       await saveProduct({ ...product, promotion: nextConfig });
       setOptimisticProductState((current) => ({ ...current }));
@@ -714,6 +780,8 @@ export default function ProductsPage() {
           "ไม่สามารถบันทึกโปรโมชั่นเมนูได้ กรุณาลองใหม่",
         ),
       );
+    } finally {
+      setPromoSaving(false);
     }
   };
 
@@ -725,19 +793,37 @@ export default function ProductsPage() {
       nextConfig,
       choice,
       getChoiceSurcharge,
+      { isLegacyTopping: promoChoiceIsLegacyTopping },
     );
     if (errors.length > 0) {
       setPromoError(errors.join(" • "));
       return;
     }
     setPromoError("");
+    setPromoSaving(true);
     try {
+      const promoKey = getChoicePromotionKey(choice);
+      const nextChoicePromotions: Record<string, ChoicePromotionConfig> = {
+        ...promotions.choicePromotions,
+        [promoKey]: nextConfig,
+      };
+      const relatedIds = new Set<string>([choice.id]);
+      for (const group of optionGroups) {
+        for (const candidate of group.choices) {
+          if ((candidate.availabilityId ?? candidate.id) === promoKey)
+            relatedIds.add(candidate.id);
+        }
+      }
+      for (const floating of floatingChoices) {
+        if ((floating.availabilityId ?? floating.id) === promoKey)
+          relatedIds.add(floating.id);
+      }
+      for (const relatedId of relatedIds) {
+        if (relatedId !== promoKey) delete nextChoicePromotions[relatedId];
+      }
       await savePromotions?.({
         ...promotions,
-        choicePromotions: {
-          ...promotions.choicePromotions,
-          [choice.id]: nextConfig,
-        },
+        choicePromotions: nextChoicePromotions,
       });
       setPromoChoiceTarget(null);
       showStaffToast({
@@ -751,6 +837,8 @@ export default function ProductsPage() {
           "ไม่สามารถบันทึกโปรโมชั่นตัวเลือกได้ กรุณาลองใหม่",
         ),
       );
+    } finally {
+      setPromoSaving(false);
     }
   };
 
@@ -1344,10 +1432,7 @@ export default function ProductsPage() {
                             </span>
                           ) : custom ? (
                             <span className="promo-pill">
-                              เฉพาะ:{" "}
-                              {formatChannelRuleSummary(
-                                promoCfg.channels?.walkInQr,
-                              )}
+                              เฉพาะ: {formatOverrideChannelsSummary(promoCfg)}
                             </span>
                           ) : badge ? (
                             <span className="promo-pill">
@@ -1390,7 +1475,10 @@ export default function ProductsPage() {
               </div>
               <div className="v4-promo-list-grid">
                 {promoPoolChoices.map(({ availabilityId, choice, groupNames }) => {
-                  const cfg = promotions.choicePromotions[choice.id];
+                  const cfg = getChoicePromotionConfig(
+                    choice,
+                    promotions.choicePromotions,
+                  );
                   const optedOut =
                     cfg?.inheritStoreDiscount === false &&
                     cfg.overrideMode !== "custom";
@@ -1413,8 +1501,7 @@ export default function ProductsPage() {
                             </span>
                           ) : custom ? (
                             <span className="promo-pill">
-                              เฉพาะ:{" "}
-                              {formatChannelRuleSummary(cfg.channels?.walkInQr)}
+                              เฉพาะ: {formatOverrideChannelsSummary(cfg)}
                             </span>
                           ) : (
                             <span className="v4-member-pill is-floating">
@@ -1647,15 +1734,9 @@ export default function ProductsPage() {
                             <label className="wide">
                               รสกราโนล่า (คั่นด้วยจุลภาค)
                               <input
-                                value={editing.granolaOptions.join(", ")}
+                                value={granolaOptionsText}
                                 onChange={(event) =>
-                                  change(
-                                    "granolaOptions",
-                                    event.target.value
-                                      .split(",")
-                                      .map((item) => item.trim())
-                                      .filter(Boolean),
-                                  )
+                                  setGranolaOptionsText(event.target.value)
                                 }
                               />
                             </label>
@@ -1667,12 +1748,9 @@ export default function ProductsPage() {
                     รายละเอียด (หนึ่งบรรทัดต่อรายการ)
                     <textarea
                       rows={3}
-                      value={editing.description.join("\n")}
+                      value={descriptionText}
                       onChange={(event) =>
-                        change(
-                          "description",
-                          event.target.value.split("\n").filter(Boolean),
-                        )
+                        setDescriptionText(event.target.value)
                       }
                     />
                   </label>
@@ -1914,14 +1992,19 @@ export default function ProductsPage() {
           title={`ส่วนลดเฉพาะเมนู ${promoProductTarget.name}`}
           subtitle="กำหนดส่วนลดแยกตามช่องทาง และระยะเวลาเป็นเวลาไทย (UTC+7)"
           initial={promoProductTarget.promotion}
+          saving={promoSaving}
+          saveError={promoError}
           basePrices={{
             walkInQr: getProductPrice(promoProductTarget, "หน้าร้าน"),
             lineman: getProductPrice(promoProductTarget, "Lineman"),
             grab: getProductPrice(promoProductTarget, "Grab"),
           }}
-          onClose={() => setPromoProductTarget(null)}
+          onClose={() => {
+            setPromoProductTarget(null);
+            setPromoError("");
+          }}
           onSave={(nextConfig) =>
-            void saveQuickProductPromo(promoProductTarget, nextConfig)
+            saveQuickProductPromo(promoProductTarget, nextConfig)
           }
         />
       )}
@@ -1930,16 +2013,25 @@ export default function ProductsPage() {
         <PromotionOverrideModal
           title={`ส่วนลดเฉพาะตัวเลือก ${promoChoiceTarget.name}`}
           subtitle="ใช้กับราคาเพิ่มของตัวเลือกนี้เท่านั้น (สามารถลดเหลือ 0 บาทได้)"
-          initial={promotions.choicePromotions[promoChoiceTarget.id]}
+          initial={getChoicePromotionConfig(
+            promoChoiceTarget,
+            promotions.choicePromotions,
+          )}
           allowZero
+          ignoreZeroBasePrice={promoChoiceIsLegacyTopping}
+          saving={promoSaving}
+          saveError={promoError}
           basePrices={{
             walkInQr: getChoiceSurcharge(promoChoiceTarget, "หน้าร้าน"),
             lineman: getChoiceSurcharge(promoChoiceTarget, "Lineman"),
             grab: getChoiceSurcharge(promoChoiceTarget, "Grab"),
           }}
-          onClose={() => setPromoChoiceTarget(null)}
+          onClose={() => {
+            setPromoChoiceTarget(null);
+            setPromoError("");
+          }}
           onSave={(nextConfig) =>
-            void saveQuickChoicePromo(promoChoiceTarget, nextConfig)
+            saveQuickChoicePromo(promoChoiceTarget, nextConfig)
           }
         />
       )}

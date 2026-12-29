@@ -8,7 +8,13 @@ import {
   ShieldCheck,
   Upload,
 } from "lucide-react";
-import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { Link } from "react-router-dom";
 import {
   getAppCheckDiagnostics,
@@ -27,6 +33,7 @@ import { db, firebaseReady } from "../firebase";
 import { formatThaiDateTime } from "../lib";
 import { getMenuImage } from "../menuImages";
 import { readPrivateOptionGroups } from "../optionCatalogueRepository";
+import { useProductImages } from "../productImages";
 import { loadAllOrdersForBackup } from "../staffFirestore";
 import { useAuth, useData } from "../store";
 
@@ -43,8 +50,10 @@ export default function DevToolsPage() {
     importBackup,
   } = useData();
   const { user } = useAuth();
+  const uploadedImages = useProductImages();
   const showLegacyFields = useShowLegacyFields();
   const input = useRef<HTMLInputElement>(null);
+  const copiedTimerRef = useRef<number | null>(null);
 
   const [unlocked, setUnlocked] = useState(() => isDevUnlocked());
   const [pin, setPin] = useState("");
@@ -55,11 +64,22 @@ export default function DevToolsPage() {
     localStorage.getItem("gym-last-backup") || "",
   );
   const [message, setMessage] = useState("");
+  const [messageTone, setMessageTone] = useState<"success" | "error">(
+    "success",
+  );
   const [backingUp, setBackingUp] = useState(false);
   const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(
     null,
   );
   const [restoring, setRestoring] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   const appCheckDiagnostics = useSyncExternalStore(
     subscribeToAppCheckDiagnostics,
@@ -86,19 +106,27 @@ export default function DevToolsPage() {
   };
 
   const copyId = async (id: string) => {
+    if (!navigator.clipboard?.writeText) return;
     try {
-      await navigator.clipboard?.writeText(id);
+      await navigator.clipboard.writeText(id);
     } catch {
-      // Clipboard API may be unavailable in restricted contexts/tests.
+      return;
     }
     setCopiedId(id);
-    setTimeout(() => setCopiedId((current) => (current === id ? "" : current)), 1500);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      setCopiedId((current) => (current === id ? "" : current));
+      copiedTimerRef.current = null;
+    }, 1500);
   };
 
   const backup = async () => {
     try {
       setBackingUp(true);
       if (catalogueError) {
+        setMessageTone("error");
         setMessage(
           "ไม่สามารถสำรองข้อมูลกลุ่มตัวเลือกได้ในขณะนี้ จึงไม่สร้างไฟล์สำรองที่ไม่ครบ",
         );
@@ -111,6 +139,7 @@ export default function DevToolsPage() {
         db ? readPrivateOptionGroups(db) : Promise.resolve(optionGroups),
       ]);
       if (!backupOrders.complete) {
+        setMessageTone("error");
         setMessage(
           "ข้อมูลออเดอร์เกินขีดจำกัด 5,000 รายการ จึงไม่สร้างไฟล์สำรองที่ไม่ครบ",
         );
@@ -130,17 +159,20 @@ export default function DevToolsPage() {
         null,
         2,
       );
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(
+      const objectUrl = URL.createObjectURL(
         new Blob([payload], { type: "application/json" }),
       );
+      const link = document.createElement("a");
+      link.href = objectUrl;
       link.download = `greek-more-backup-${createdAt.slice(0, 10)}.json`;
       link.click();
-      URL.revokeObjectURL(link.href);
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
       localStorage.setItem("gym-last-backup", createdAt);
       setLastBackup(createdAt);
+      setMessageTone("success");
       setMessage("สำรองข้อมูลเรียบร้อย");
     } catch (cause) {
+      setMessageTone("error");
       setMessage(
         cause instanceof Error ? cause.message : "สำรองข้อมูลไม่สำเร็จ",
       );
@@ -161,9 +193,11 @@ export default function DevToolsPage() {
       setRestoring(true);
       const data = JSON.parse(await pendingRestoreFile.text());
       await importBackup(data);
+      setMessageTone("success");
       setMessage("นำเข้าข้อมูลเรียบร้อย");
       setPendingRestoreFile(null);
     } catch (reason) {
+      setMessageTone("error");
       setMessage(reason instanceof Error ? reason.message : "นำเข้าไม่สำเร็จ");
       setPendingRestoreFile(null);
     } finally {
@@ -276,6 +310,8 @@ export default function DevToolsPage() {
           <div className="dev-image-list">
             {sortedProducts.map((product) => {
               const mappedSrc = getMenuImage(product.id, product.name);
+              const uploaded = uploadedImages[product.id];
+              const hasImage = Boolean(mappedSrc || uploaded);
               const isCopied = copiedId === product.id;
               return (
                 <article className="dev-image-row" key={product.id}>
@@ -299,13 +335,15 @@ export default function DevToolsPage() {
                     <small>
                       {mappedSrc
                         ? mappedSrc
-                        : `ยังไม่ผูก · พาธที่แนะนำ: /images/menu/${product.id}.webp`}
+                        : uploaded
+                          ? "อัปโหลดแล้ว (product_images)"
+                          : `ยังไม่ผูก · พาธที่แนะนำ: /images/menu/${product.id}.webp`}
                     </small>
                   </div>
                   <span
-                    className={`status ${mappedSrc ? "completed" : "pending"}`}
+                    className={`status ${hasImage ? "completed" : "pending"}`}
                   >
-                    {mappedSrc ? "มีรูปภาพ" : "ยังไม่ผูก (ใช้อีโมจิ)"}
+                    {hasImage ? "มีรูปภาพ" : "ยังไม่ผูก (ใช้อีโมจิ)"}
                   </span>
                 </article>
               );
@@ -316,7 +354,16 @@ export default function DevToolsPage() {
 
       {activeTab === "backup" && (
         <section role="tabpanel">
-          {message && <div className="notice success">{message}</div>}
+          {message && (
+            <div
+              className={
+                messageTone === "error" ? "notice error" : "notice success"
+              }
+              role={messageTone === "error" ? "alert" : "status"}
+            >
+              {message}
+            </div>
+          )}
           <div className="notice">
             <strong>คำเตือน:</strong> การกู้คืนไฟล์ JSON จะเขียนทับข้อมูลสินค้า
             กลุ่มตัวเลือก ออเดอร์ และ Public Projection ที่มี ID ตรงกันทันที

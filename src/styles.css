@@ -988,6 +988,11 @@ main>.page {
   color: #326b3e;
 }
 
+.notice.error {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
 .login-page {
   min-height: 100vh;
   display: grid;
@@ -1091,7 +1096,7 @@ main>.page {
   }
 }
 
-@media (max-width:780px) {
+@media (max-width:767px) {
   body {
     padding-bottom: 68px;
   }

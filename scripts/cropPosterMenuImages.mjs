@@ -114,7 +114,13 @@ async function main() {
   console.log(`Done. Generated ${results.length} menu images.`);
 }
 
-main().catch((error) => {
-  console.error("Failed to crop poster menu images:", error);
-  process.exitCode = 1;
-});
+const isDirectExecution =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectExecution) {
+  main().catch((error) => {
+    console.error("Failed to crop poster menu images:", error);
+    process.exitCode = 1;
+  });
+}

@@ -112,6 +112,10 @@ export default function ReportsPage() {
     saveReportExclusions(excludedCategories, excludedProducts);
   }, [excludedCategories, excludedProducts]);
 
+  useEffect(() => {
+    saveReportGpRates(gpRates);
+  }, [gpRates]);
+
   const todayStr = businessDate();
   const bounds = useMemo(
     () => getReportDateBounds(range, todayStr),
@@ -136,7 +140,12 @@ export default function ReportsPage() {
         setOrders(result.rows);
         setComplete(result.complete);
       })
-      .catch(() => active && setLoadError("โหลดข้อมูลรายงานไม่สำเร็จ"))
+      .catch(() => {
+        if (!active) return;
+        setOrders([]);
+        setComplete(true);
+        setLoadError("โหลดข้อมูลรายงานไม่สำเร็จ");
+      })
       .finally(() => active && setLoading(false));
     return () => {
       active = false;
@@ -204,12 +213,9 @@ export default function ReportsPage() {
   const totalGpVatDeduction =
     lmPayout.totalDeduction + grabPayout.totalDeduction;
   const grossBeforeGpVat = sales;
-  const estimatedGrandNet =
-    cashTotal +
-    transferTotal +
-    projectTotal +
-    lmPayout.netPayout +
-    grabPayout.netPayout;
+  const estimatedGrandNet = Number(
+    Math.max(0, grossBeforeGpVat - totalGpVatDeduction).toFixed(2),
+  );
 
   const maxHourlySales = Math.max(
     0,
@@ -232,7 +238,7 @@ export default function ReportsPage() {
       ranked(
         valid.flatMap((order) =>
           order.items.flatMap((item) =>
-            item.selectedOptions.flatMap((name) =>
+            (item.selectedOptions ?? []).flatMap((name) =>
               Array(item.quantity).fill(name),
             ),
           ),
@@ -270,11 +276,7 @@ export default function ReportsPage() {
 
   const updateGpRate = (key: keyof ReportGpRates, raw: string) => {
     const num = Math.max(0, Math.min(100, Number(raw) || 0));
-    setGpRates((prev) => {
-      const next = { ...prev, [key]: num };
-      saveReportGpRates(next);
-      return next;
-    });
+    setGpRates((prev) => ({ ...prev, [key]: num }));
   };
 
   const exportExcel = async () => {

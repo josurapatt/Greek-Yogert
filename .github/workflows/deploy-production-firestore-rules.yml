@@ -37,6 +37,11 @@ jobs:
           version: 11.7.0
           run_install: false
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
       - name: Verify restricted Production target and approved source
         env:
           APPROVED_SOURCE_SHA: ${{ inputs.approved_source_sha }}
@@ -47,15 +52,18 @@ jobs:
           test -n "$FIREBASE_PROJECT_ID" || { echo "Missing required GitHub secret: FIREBASE_PROJECT_ID"; exit 1; }
           test "$FIREBASE_PROJECT_ID" = "greek-yogert" || { echo "Production rules workflow must target exactly greek-yogert"; exit 1; }
           test "$FIREBASE_PROJECT_ID" != "greek-yogert-customer-uat-2026" || { echo "Customer QR UAT cannot be targeted by the Production rules workflow"; exit 1; }
+          node -e "const cfg=require('./firebase.production-rules.json'); if (cfg.firestore?.rules !== 'firestore.production.rules' || cfg.hosting || cfg.functions || cfg.database || cfg.storage) throw new Error('Production rules config must target firestore.production.rules only')"
 
       - name: Prepare Firebase service-account credentials
         env:
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
         run: |
           test -n "$FIREBASE_SERVICE_ACCOUNT_JSON" || { echo "Missing required GitHub secret: FIREBASE_SERVICE_ACCOUNT_JSON"; exit 1; }
+          umask 077
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
-          node -e "JSON.parse(require('fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS, 'utf8'))"
+          node -e "const c=JSON.parse(require('fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS,'utf8')); if (c.project_id !== 'greek-yogert' || c.project_id === 'greek-yogert-customer-uat-2026' || c.project_id !== process.env.FIREBASE_PROJECT_ID) throw new Error('Production credential project mismatch')"
 
       - name: Deploy Firestore rules only
         env:
@@ -65,3 +73,7 @@ jobs:
           test "$FIREBASE_PROJECT_ID" = "greek-yogert" || { echo "Production rules workflow must target exactly greek-yogert"; exit 1; }
           test "$FIREBASE_PROJECT_ID" != "greek-yogert-customer-uat-2026" || { echo "Customer QR UAT cannot be targeted by the Production rules workflow"; exit 1; }
           pnpm dlx firebase-tools@15.23.0 deploy --config firebase.production-rules.json --project "$FIREBASE_PROJECT_ID" --only firestore:rules --non-interactive
+
+      - name: Clean up temporary Production credentials
+        if: always()
+        run: rm -f "${{ runner.temp }}/firebase-service-account.json"

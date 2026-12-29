@@ -27,6 +27,8 @@ import {
   setDoc,
   updateDoc,
   writeBatch,
+  type DocumentData,
+  type DocumentReference,
   type Firestore,
 } from "firebase/firestore";
 import { auth, db, firebaseReady } from "./firebase";
@@ -90,6 +92,7 @@ import {
   createOrder,
   DEFAULT_PACKAGING_PRICING,
   nextLocalQueue,
+  normalizeOrderItemsForSave,
   normalizePackagingPricing,
   normalizeToppingPackaging,
   orderTotals,
@@ -599,6 +602,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const replaceOrder = useCallback(
     async (id: string, draft: OrderDraft, existingOrder?: ShopOrder) =>
       trackSaving(async () => {
+        if (!draft.items.length)
+          throw new Error("ตะกร้าว่าง ไม่สามารถส่งออเดอร์ได้");
         const current =
           orders.find((order) => order.id === id) ??
           existingOrder ??
@@ -609,7 +614,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           draft.paymentMethod,
         );
         if (paymentError) throw new Error(paymentError);
-        const items = prepareOrderItems(
+        const preparedItems = prepareOrderItems(
           draft.items,
           products,
           draft.channel,
@@ -621,21 +626,43 @@ export function DataProvider({ children }: { children: ReactNode }) {
           undefined,
           packagingPricing,
         );
+        const items = normalizeOrderItemsForSave(
+          preparedItems,
+          draft.channel,
+        );
         const totals = orderTotals(items, draft.discount);
+        const originalSubtotal = items.reduce(
+          (sum, item) =>
+            sum + (item.originalUnitPrice ?? item.unitPrice) * item.quantity,
+          0,
+        );
+        const promoDiscountTotal = items.reduce(
+          (sum, item) => sum + (item.discountAmount ?? 0) * item.quantity,
+          0,
+        );
         const patch = toFirestoreData({
           customerName: draft.customerName.trim() || "ลูกค้าทั่วไป",
           channel: draft.channel,
           paymentMethod: draft.paymentMethod,
           items,
           ...totals,
+          originalSubtotal,
+          promoDiscountTotal,
           updatedAt: new Date().toISOString(),
         });
-        if (db) await updateDoc(doc(db, "orders", id), patch);
+        if (db)
+          await updateDoc(doc(db, "orders", id), {
+            ...patch,
+            paymentMethods: deleteField(),
+          });
         else
           setOrders((rows) =>
-            rows.map((order) =>
-              order.id === id ? { ...order, ...patch } : order,
-            ),
+            rows.map((order) => {
+              if (order.id !== id) return order;
+              const { paymentMethods: _paymentMethods, ...rest } = order;
+              void _paymentMethods;
+              return { ...rest, ...patch };
+            }),
           );
       }),
     [
@@ -1336,114 +1363,182 @@ export function DataProvider({ children }: { children: ReactNode }) {
       (data.optionGroups !== undefined && !Array.isArray(data.optionGroups))
     )
       throw new Error("รูปแบบไฟล์สำรองไม่ถูกต้อง");
-    if (db) {
-      const firestore = db;
-      const importedProducts = data.products.map(normalizeProduct);
-      const [
-        current,
-        catalogue,
-        availabilitySnapshot,
-        promotionsSnapshot,
-        packagingSnapshot,
-      ] = await Promise.all([
-        getDocs(query(collection(firestore, "products"), limit(100))),
-        readPrivateOptionGroups(firestore),
-        getDoc(doc(firestore, "settings", "toppingAvailability")),
-        getDoc(doc(firestore, "settings", "promotions")),
-        getDoc(doc(firestore, "settings", "packagingPricing")),
-      ]);
-      const canonicalAvailability =
-        (availabilitySnapshot.data()?.availability as
-          | ToppingAvailability
-          | undefined) ?? {};
-      const nextPromotions = data.promotions
-        ? normalizePromotionsSettings(data.promotions)
-        : promotionsSnapshot.exists()
-          ? normalizePromotionsSettings(promotionsSnapshot.data())
-          : undefined;
-      const nextPackagingPricing = data.packagingPricing
-        ? normalizePackagingPricing(data.packagingPricing)
-        : packagingSnapshot.exists()
-          ? normalizePackagingPricing(packagingSnapshot.data())
-          : undefined;
-      const importedIds = new Set(
-        importedProducts.map((product) => product.id),
-      );
-      const source = [
-        ...current.docs
-          .map((entry) => normalizeProduct(entry.data() as Product))
-          .filter((entry) => !importedIds.has(entry.id)),
-        ...importedProducts,
-      ];
-      const prepared = prepareCatalogueForBackupRestore(
-        source,
-        catalogue,
-        data.optionGroups,
-      );
-      const projection = buildPublicProjection(
-        prepared.products,
-        canonicalAvailability,
-        prepared.catalogue,
-        nextPromotions,
-        nextPackagingPricing,
-      );
-      const batch = writeBatch(firestore);
-      importedProducts.forEach((product) =>
-        batch.set(
-          doc(firestore, "products", product.id),
-          toFirestoreData(product),
-        ),
-      );
-      prepared.catalogue.forEach((group) => {
-        const previous = catalogue.find((entry) => entry.id === group.id);
-        if (!sameOptionGroup(previous, group))
-          writePrivateOptionGroup(batch, firestore, group, previous);
-      });
-      if (data.promotions && nextPromotions)
-        batch.set(
-          doc(firestore, "settings", "promotions"),
-          toFirestoreData(nextPromotions),
+    await catalogueWriteQueueRef.current.enqueue(async () => {
+      if (db) {
+        const firestore = db;
+        const importedProducts = data.products.map(normalizeProduct);
+        const [
+          current,
+          catalogue,
+          availabilitySnapshot,
+          promotionsSnapshot,
+          packagingSnapshot,
+        ] = await Promise.all([
+          getDocs(query(collection(firestore, "products"), limit(100))),
+          readPrivateOptionGroups(firestore),
+          getDoc(doc(firestore, "settings", "toppingAvailability")),
+          getDoc(doc(firestore, "settings", "promotions")),
+          getDoc(doc(firestore, "settings", "packagingPricing")),
+        ]);
+        const canonicalAvailability =
+          (availabilitySnapshot.data()?.availability as
+            | ToppingAvailability
+            | undefined) ?? {};
+        const nextPromotions = data.promotions
+          ? normalizePromotionsSettings(data.promotions)
+          : promotionsSnapshot.exists()
+            ? normalizePromotionsSettings(promotionsSnapshot.data())
+            : undefined;
+        const nextPackagingPricing = data.packagingPricing
+          ? normalizePackagingPricing(data.packagingPricing)
+          : packagingSnapshot.exists()
+            ? normalizePackagingPricing(packagingSnapshot.data())
+            : undefined;
+        const importedIds = new Set(
+          importedProducts.map((product) => product.id),
         );
-      if (data.packagingPricing && nextPackagingPricing)
-        batch.set(
-          doc(firestore, "settings", "packagingPricing"),
-          toFirestoreData(nextPackagingPricing),
+        const source = [
+          ...current.docs
+            .map((entry) => normalizeProduct(entry.data() as Product))
+            .filter((entry) => !importedIds.has(entry.id)),
+          ...importedProducts,
+        ];
+        const prepared = prepareCatalogueForBackupRestore(
+          source,
+          catalogue,
+          data.optionGroups,
         );
-      Object.entries(projection.menu).forEach(([id, value]) =>
-        batch.set(doc(firestore, "publicMenu", id), value),
-      );
-      Object.entries(projection.optionGroups).forEach(([id, value]) =>
-        batch.set(doc(firestore, "publicOptionGroups", id), value),
-      );
-      batch.set(
-        doc(firestore, "publicSettings", "promotions"),
-        projection.promotions,
-      );
-      batch.set(
-        doc(firestore, "publicSettings", "packagingPricing"),
-        projection.packagingPricing,
-      );
-      batch.set(
-        doc(firestore, "publicSettings", "customerRequestPolicy"),
-        projection.requestPolicy,
-      );
-      batch.set(
-        doc(firestore, "publicProjectionControl", publicProjectionControlId),
-        projection.control,
-      );
-      await batch.commit();
-      await Promise.all(
-        data.orders.map((order) =>
-          setDoc(doc(firestore, "orders", order.id), order),
-        ),
-      );
-    } else {
+        const projection = buildPublicProjection(
+          prepared.products,
+          canonicalAvailability,
+          prepared.catalogue,
+          nextPromotions,
+          nextPackagingPricing,
+        );
+
+        type BatchOp = {
+          reference: DocumentReference;
+          data: DocumentData;
+        };
+        const ops: BatchOp[] = [];
+        const writer = {
+          set(reference: DocumentReference, payload: DocumentData) {
+            ops.push({
+              reference,
+              data: toFirestoreData(payload),
+            });
+            return reference;
+          },
+        };
+        importedProducts.forEach((product) =>
+          writer.set(
+            doc(firestore, "products", product.id),
+            product as unknown as DocumentData,
+          ),
+        );
+        prepared.catalogue.forEach((group) => {
+          const previous = catalogue.find((entry) => entry.id === group.id);
+          if (!sameOptionGroup(previous, group))
+            writePrivateOptionGroup(writer, firestore, group, previous);
+        });
+        if (data.promotions && nextPromotions)
+          writer.set(
+            doc(firestore, "settings", "promotions"),
+            nextPromotions as unknown as DocumentData,
+          );
+        if (data.packagingPricing && nextPackagingPricing)
+          writer.set(
+            doc(firestore, "settings", "packagingPricing"),
+            nextPackagingPricing as unknown as DocumentData,
+          );
+        Object.entries(projection.menu).forEach(([id, value]) =>
+          writer.set(
+            doc(firestore, "publicMenu", id),
+            value as unknown as DocumentData,
+          ),
+        );
+        Object.entries(projection.optionGroups).forEach(([id, value]) =>
+          writer.set(
+            doc(firestore, "publicOptionGroups", id),
+            value as unknown as DocumentData,
+          ),
+        );
+        writer.set(
+          doc(firestore, "publicSettings", "promotions"),
+          projection.promotions as unknown as DocumentData,
+        );
+        writer.set(
+          doc(firestore, "publicSettings", "packagingPricing"),
+          projection.packagingPricing as unknown as DocumentData,
+        );
+        const finalOps: BatchOp[] = [
+          {
+            reference: doc(
+              firestore,
+              "publicSettings",
+              "customerRequestPolicy",
+            ),
+            data: toFirestoreData(projection.requestPolicy),
+          },
+          {
+            reference: doc(
+              firestore,
+              "publicProjectionControl",
+              publicProjectionControlId,
+            ),
+            data: toFirestoreData(projection.control),
+          },
+        ];
+        const chunks: BatchOp[][] = [];
+        for (let index = 0; index < ops.length; index += 400)
+          chunks.push(ops.slice(index, index + 400));
+        if (
+          chunks.length > 0 &&
+          chunks[chunks.length - 1].length + finalOps.length <= 400
+        )
+          chunks[chunks.length - 1].push(...finalOps);
+        else chunks.push(finalOps);
+        for (const chunk of chunks) {
+          const batch = writeBatch(firestore);
+          for (const op of chunk) batch.set(op.reference, op.data);
+          await batch.commit();
+        }
+
+        productsRef.current = prepared.products;
+        optionGroupsRef.current = prepared.catalogue;
+
+        const restoreOrder = async (order: ShopOrder) => {
+          const orderRef = doc(firestore, "orders", order.id);
+          const snapshot = await getDoc(orderRef);
+          const sanitized = toFirestoreData(order);
+          if (!snapshot.exists() && order.status !== "pending") {
+            await setDoc(
+              orderRef,
+              toFirestoreData({
+                ...order,
+                status: "pending" as const,
+                completedAt: undefined,
+                cancelledAt: undefined,
+              }),
+            );
+          }
+          await setDoc(orderRef, sanitized);
+        };
+        for (let index = 0; index < data.orders.length; index += 20) {
+          await Promise.all(
+            data.orders.slice(index, index + 20).map(restoreOrder),
+          );
+        }
+        return;
+      }
       const importedProducts = data.products.map(normalizeProduct);
       const prepared = prepareCatalogueForBackupRestore(
         importedProducts,
         optionGroups,
         data.optionGroups,
       );
+      productsRef.current = prepared.products;
+      optionGroupsRef.current = prepared.catalogue;
       setProducts(prepared.products);
       setOptionGroups(prepared.catalogue);
       if (data.promotions)
@@ -1451,7 +1546,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (data.packagingPricing)
         setPackagingPricing(normalizePackagingPricing(data.packagingPricing));
       setOrders(data.orders);
-    }
+    });
     },
     [optionGroups],
   );

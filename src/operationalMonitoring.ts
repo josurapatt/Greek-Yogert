@@ -185,7 +185,7 @@ export function evaluateOperationalIndicators(input: {
     },
     {
       id: "projection-health",
-      label: "ความสมบูรณ์ของ Public Projection V2",
+      label: "ความสมบูรณ์ของ Public Projection V3",
       severity: input.projectionHealthy ? "ok" : "critical",
       detail: input.projectionHealthy
         ? "fingerprint และเอกสารสาธารณะตรงกัน"

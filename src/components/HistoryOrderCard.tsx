@@ -91,6 +91,7 @@ export default function HistoryOrderCard({
       aria-label={`เปิดรายละเอียดออเดอร์ ${order.queueNumber}`}
       onClick={() => onOpenDetail?.(order)}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onOpenDetail?.(order);

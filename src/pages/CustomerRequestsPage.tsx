@@ -254,6 +254,7 @@ export default function CustomerRequestsPage() {
                     <div className="v4-inline-reject-box">
                       <input
                         type="text"
+                        maxLength={200}
                         aria-label="เหตุผลที่ปฏิเสธ (ไม่บังคับ)"
                         placeholder="ระบุเหตุผลที่ปฏิเสธ (ไม่บังคับ)"
                         value={rejectReasons[request.id] ?? ""}

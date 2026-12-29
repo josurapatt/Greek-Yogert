@@ -160,10 +160,28 @@ describe("DevToolsPage PIN gate and tabs", () => {
     expect(screen.getAllByText("มีรูปภาพ").length).toBe(5);
     expect(screen.getAllByText("ยังไม่ผูก (ใช้อีโมจิ)").length).toBe(1);
 
-    fireEvent.click(screen.getAllByRole("button", { name: /คัดลอก ID/ })[0]);
-    expect(
-      await screen.findByRole("button", { name: /คัดลอกแล้ว/ }),
-    ).toBeTruthy();
+    const prevClipboard = Object.getOwnPropertyDescriptor(
+      navigator,
+      "clipboard",
+    );
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    try {
+      fireEvent.click(screen.getAllByRole("button", { name: /คัดลอก ID/ })[0]);
+      expect(
+        await screen.findByRole("button", { name: /คัดลอกแล้ว/ }),
+      ).toBeTruthy();
+      expect(writeText).toHaveBeenCalledWith("apple-ohlala");
+    } finally {
+      if (prevClipboard) {
+        Object.defineProperty(navigator, "clipboard", prevClipboard);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
+    }
   });
 
   it("toggles legacy fields visibility for the session from the health tab", () => {

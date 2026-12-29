@@ -53,8 +53,8 @@ jobs:
           test "$VITE_APP_ENVIRONMENT" = "production" || { echo "Production environment mode is required"; exit 1; }
           test "$VITE_CUSTOMER_QR_ENABLED" = "true" || { echo "Customer QR must remain enabled in the Production build"; exit 1; }
 
-      - name: Run tests
-        run: pnpm test
+      - name: Run typecheck, lint, and tests
+        run: pnpm exec tsc -b && pnpm lint && pnpm test
 
       - name: Build production app
         env:
@@ -70,12 +70,14 @@ jobs:
 
       - name: Prepare Firebase service-account credentials
         env:
+          FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/firebase-service-account.json
         run: |
           test -n "$FIREBASE_SERVICE_ACCOUNT_JSON"
+          umask 077
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
-          node -e "JSON.parse(require('fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS, 'utf8'))"
+          node -e "const c=JSON.parse(require('fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS,'utf8')); if (c.project_id !== 'greek-yogert' || c.project_id === 'greek-yogert-customer-uat-2026' || c.project_id !== process.env.FIREBASE_PROJECT_ID) throw new Error('Production credential project mismatch')"
 
       - name: Deploy Hosting
         env:
@@ -85,7 +87,11 @@ jobs:
           test "$FIREBASE_PROJECT_ID" != "greek-yogert-customer-uat-2026" || { echo "Customer QR UAT cannot be targeted by the Production workflow"; exit 1; }
           test "$FIREBASE_PROJECT_ID" = "greek-yogert" || { echo "Production deployment must target exactly greek-yogert"; exit 1; }
           test -f "$GOOGLE_APPLICATION_CREDENTIALS"
-          pnpm dlx firebase-tools@latest deploy \
+          pnpm dlx firebase-tools@15.23.0 deploy \
             --project "$FIREBASE_PROJECT_ID" \
             --only hosting \
             --non-interactive
+
+      - name: Clean up temporary Production credentials
+        if: always()
+        run: rm -f "${{ runner.temp }}/firebase-service-account.json"

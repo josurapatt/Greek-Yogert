@@ -197,6 +197,13 @@ export function saveCashSettlement(
   safeWriteJson(CASH_SETTLEMENTS_KEY, current);
 }
 
+export function clearCashSettlement(orderId: string): void {
+  const current = loadCashSettlements();
+  if (!Object.prototype.hasOwnProperty.call(current, orderId)) return;
+  delete current[orderId];
+  safeWriteJson(CASH_SETTLEMENTS_KEY, current);
+}
+
 export function loadAutoResetChannel(): boolean {
   try {
     return localStorage.getItem(AUTO_RESET_CHANNEL_KEY) === "on";

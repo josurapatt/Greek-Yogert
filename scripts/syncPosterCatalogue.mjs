@@ -37,7 +37,7 @@ const DEFAULT_PLATFORM_EXTRA_TOPPING_IDS = [
  * If a live Firestore document omits `channelPrices`, the app resolves `Lineman`/`Grab`
  * from these seeded defaults rather than falling back to the base walk-in price.
  */
-const SEEDED_PLATFORM_PRICES = {
+export const SEEDED_PLATFORM_PRICES = {
   "apple-ohlala": { Lineman: 89, Grab: 89 },
   "healthy-banana": { Lineman: 99, Grab: 99 },
   "plain-greek": { Lineman: 79, Grab: 79 },

@@ -1,7 +1,8 @@
-import { RotateCcw, Volume2 } from "lucide-react";
+import { LogOut, RotateCcw, Volume2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import CustomerOrderingOperationsPanel from "../components/CustomerOrderingOperationsPanel";
+import { useAuth } from "../store";
 import {
   loadAutoResetChannel,
   loadSoundEnabled,
@@ -12,6 +13,7 @@ import {
 } from "../utils/posPreferences";
 
 export default function SettingsPage() {
+  const { user, logout, isDemo } = useAuth();
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() =>
     loadSoundEnabled(),
   );
@@ -100,6 +102,31 @@ export default function SettingsPage() {
             />
             <span />
           </label>
+        </div>
+      </section>
+
+      <section
+        className="v4-card v4-counter-prefs"
+        aria-label="บัญชีผู้ใช้งาน"
+      >
+        <div>
+          <p className="v4-eyebrow">Account</p>
+          <h2>บัญชีผู้ใช้งาน</h2>
+        </div>
+        <div className="v4-counter-pref-row">
+          <div className="v4-counter-pref-info">
+            <div>
+              <strong>{user?.email || (isDemo ? "โหมดทดลองในเครื่อง" : "พนักงานร้าน")}</strong>
+              <small>ออกจากระบบบนอุปกรณ์นี้เมื่อเลิกกะ</small>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="v4-btn v4-btn-danger"
+            onClick={() => void logout()}
+          >
+            <LogOut size={16} aria-hidden="true" /> ออกจากระบบ
+          </button>
         </div>
       </section>
 

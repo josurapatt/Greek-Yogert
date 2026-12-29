@@ -34,6 +34,7 @@ import {
   paymentMethodsForChannel,
   priceCartItem,
   productSupportsSeparatedPackaging,
+  repriceCartItems,
   separatedPackagingAvailabilityId,
   validatePaymentMethod,
 } from "../lib";
@@ -376,7 +377,10 @@ export default function OrderPage() {
       undefined,
       packagingPricing,
     );
-    update(item.id, repriced);
+    update(item.id, {
+      ...repriced,
+      validationError: repriced.validationError,
+    });
   };
 
   const handleStartReorder = () => {
@@ -582,6 +586,7 @@ export default function OrderPage() {
                 type="button"
                 className={`v4-cat-pill ${selectedCategory === "all" ? "is-active" : ""}`}
                 aria-pressed={selectedCategory === "all"}
+                disabled={reorder.active}
                 onClick={() => setSelectedCategory("all")}
               >
                 ทั้งหมด
@@ -592,6 +597,7 @@ export default function OrderPage() {
                   type="button"
                   className={`v4-cat-pill ${selectedCategory === category.name ? "is-active" : ""}`}
                   aria-pressed={selectedCategory === category.name}
+                  disabled={reorder.active}
                   onClick={() => setSelectedCategory(category.name)}
                 >
                   {category.name}
@@ -1051,7 +1057,22 @@ export default function OrderPage() {
                       );
                       showStaffToast({
                         message: "ล้างตะกร้าแล้ว",
-                        onUndo: () => prevItems.forEach((item) => add(item)),
+                        onUndo: () =>
+                          repriceCartItems(
+                            prevItems,
+                            products,
+                            activeChannel,
+                            toppings,
+                            toppingAvailability,
+                            optionGroups,
+                            orderSurchargeChannel(
+                              editingOrder,
+                              activeChannel,
+                            ),
+                            promotions,
+                            undefined,
+                            packagingPricing,
+                          ).forEach((item) => add(item)),
                       });
                     }}
                   >
@@ -1098,7 +1119,7 @@ export default function OrderPage() {
 
       {mobileCartOpen && (
         <div
-          className="v4-backdrop"
+          className="v4-backdrop v4-cart-backdrop"
           onClick={() => setMobileCartOpen(false)}
           aria-hidden="true"
         />

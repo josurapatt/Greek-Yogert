@@ -38,6 +38,25 @@ export const PROMOTION_ROUNDING_LABELS: Record<PromotionChannel, string> = {
   grab: "ปัดเศษตามหลักคณิตศาสตร์ (.5 ปัดขึ้น)",
 };
 
+const PROMOTION_CHANNEL_SHORT_LABELS: Record<PromotionChannel, string> = {
+  walkInQr: "หน้าร้าน/QR",
+  lineman: "LINE MAN",
+  grab: "Grab",
+};
+
+export function getChoicePromotionKey(choice: Pick<OptionChoice, "id" | "availabilityId">): string {
+  return choice.availabilityId ?? choice.id;
+}
+
+export function getChoicePromotionConfig(
+  choice: Pick<OptionChoice, "id" | "availabilityId">,
+  choicePromotions: Record<string, ChoicePromotionConfig> | undefined,
+): ChoicePromotionConfig | undefined {
+  if (!choicePromotions) return undefined;
+  const key = getChoicePromotionKey(choice);
+  return choicePromotions[key] ?? choicePromotions[choice.id];
+}
+
 export const DEFAULT_CHANNEL_DISCOUNT: ChannelDiscountConfig = {
   enabled: false,
   type: "percent",
@@ -456,7 +475,7 @@ export function resolveChoicePromotion(
 export function validateChannelDiscount(
   config: ChannelDiscountConfig | undefined,
   basePrice?: number,
-  options: { allowZero?: boolean } = {},
+  options: { allowZero?: boolean; ignoreZeroBasePrice?: boolean } = {},
 ): string | null {
   if (!config || !config.enabled) return null;
   if (!isDiscountType(config.type)) return "ประเภทส่วนลดไม่ถูกต้อง";
@@ -464,6 +483,15 @@ export function validateChannelDiscount(
   if (config.type === "fixed_baht") {
     if (!Number.isInteger(config.value) || config.value <= 0)
       return "ส่วนลดแบบบาทต้องเป็นจำนวนเต็มมากกว่า 0 บาท";
+    if (
+      options.ignoreZeroBasePrice &&
+      basePrice !== undefined &&
+      basePrice === 0
+    ) {
+      if (config.value > 5000)
+        return "ส่วนลดต้องไม่เกิน 5,000 บาท";
+      return null;
+    }
     if (basePrice !== undefined) {
       if (basePrice <= 0) return "ไม่สามารถตั้งส่วนลดสำหรับสินค้าราคา 0 บาทได้";
       if (!options.allowZero && config.value >= basePrice)
@@ -538,6 +566,7 @@ export function validateChoicePromotion(
   config: ChoicePromotionConfig | undefined,
   choice: OptionChoice,
   getSurcharge: (choice: OptionChoice, channel: ChoiceSurchargeChannel) => number,
+  options: { isLegacyTopping?: boolean } = {},
 ): string[] {
   if (!config || config.inheritStoreDiscount !== false) return [];
   if (config.overrideMode !== "custom") return [];
@@ -551,7 +580,10 @@ export function validateChoicePromotion(
       choice,
       representativeOrderChannel(channel),
     );
-    const error = validateChannelDiscount(rule, basePrice, { allowZero: true });
+    const error = validateChannelDiscount(rule, basePrice, {
+      allowZero: true,
+      ignoreZeroBasePrice: options.isLegacyTopping,
+    });
     if (error) errors.push(`${PROMOTION_CHANNEL_LABELS[channel]}: ${error}`);
   }
   return errors;
@@ -963,6 +995,25 @@ export function formatScheduleSummary(
 ): string {
   if (!schedule || schedule.mode === "manual") return "เปิด/ปิดเอง";
   return `${schedule.startDate ?? "?"} ถึง ${schedule.endDate ?? "?"} (เวลาไทย)`;
+}
+
+export function formatOverrideChannelsSummary(
+  config: ProductPromotionConfig | undefined,
+): string {
+  if (
+    !config ||
+    config.inheritStoreDiscount !== false ||
+    config.overrideMode !== "custom"
+  )
+    return "ปิดใช้งาน";
+  const parts = PROMOTION_CHANNELS.flatMap((channel) => {
+    const rule = config.channels?.[channel];
+    if (!rule?.enabled) return [];
+    return [
+      `${PROMOTION_CHANNEL_SHORT_LABELS[channel]} ${formatChannelRuleSummary(rule)}`,
+    ];
+  });
+  return parts.length > 0 ? parts.join(" · ") : "ปิดใช้งาน";
 }
 
 export function cloneStorePromotion(

@@ -26,6 +26,7 @@ interface QueueOrderCardProps {
   onComplete?: (order: ShopOrder) => void;
   onCancel?: (order: ShopOrder) => void;
   onOpenDetail?: (order: ShopOrder) => void;
+  busy?: boolean;
 }
 
 const CHANNEL_BADGE_COLORS: Record<
@@ -60,6 +61,7 @@ export default function QueueOrderCard({
   onComplete,
   onCancel,
   onOpenDetail,
+  busy = false,
 }: QueueOrderCardProps) {
   const quantity = order.items.reduce((sum, item) => sum + item.quantity, 0);
   const orderTime = formatThaiDateTime(order.createdAt)
@@ -262,6 +264,7 @@ export default function QueueOrderCard({
               type="button"
               className="v4-btn v4-btn-danger"
               aria-label={`ยกเลิก ${order.queueNumber}`}
+              disabled={busy}
               onClick={() => onCancel(order)}
             >
               <XCircle size={16} /> ยกเลิก
@@ -272,6 +275,7 @@ export default function QueueOrderCard({
               type="button"
               className="v4-btn v4-btn-success"
               aria-label={`เสร็จสิ้น ${order.queueNumber}`}
+              disabled={busy}
               onClick={() => onComplete(order)}
             >
               <CheckCircle2 size={17} /> เสร็จสิ้น

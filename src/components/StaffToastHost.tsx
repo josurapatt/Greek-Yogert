@@ -2,6 +2,7 @@ import { RotateCcw, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   dismissStaffToast,
+  showStaffToast,
   subscribeStaffToast,
   type StaffToastPayload,
 } from "../utils/staffToastBus";
@@ -17,10 +18,25 @@ export default function StaffToastHost() {
     const fn = toast.onUndo;
     dismissStaffToast();
     if (!fn) return;
+    const showUndoError = (cause: unknown) => {
+      showStaffToast({
+        message:
+          cause instanceof Error && cause.message
+            ? cause.message
+            : "ไม่สามารถเลิกทำรายการได้ กรุณาลองใหม่",
+        durationMs: 4000,
+      });
+    };
     try {
-      void Promise.resolve(fn()).catch(() => undefined);
-    } catch {
-      // Ignore synchronous undo failures; the toast is already dismissed.
+      const result = fn();
+      if (
+        result &&
+        typeof (result as PromiseLike<unknown>).then === "function"
+      ) {
+        void Promise.resolve(result).catch(showUndoError);
+      }
+    } catch (cause) {
+      showUndoError(cause);
     }
   };
 

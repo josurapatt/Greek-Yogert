@@ -4,7 +4,11 @@ import {
   initializeApp,
   type ServiceAccount,
 } from "firebase-admin/app";
-import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import {
+  getFirestore,
+  type DocumentReference,
+  type Firestore,
+} from "firebase-admin/firestore";
 import { readFileSync } from "node:fs";
 import {
   maxOptionGroupsPerCatalogue,
@@ -174,10 +178,14 @@ export function readRecoveryCredential(
   return credential as CredentialFile;
 }
 
-type DataDocument = { id: string; data(): unknown };
+type DataDocument = {
+  id: string;
+  ref: DocumentReference;
+  data(): unknown;
+};
 
 function targetIsReferenced(
-  products: DataDocument[],
+  products: Array<{ id: string; data(): unknown }>,
   groupId: string,
   choiceId: string,
 ): boolean {
@@ -200,7 +208,7 @@ function targetIsReferenced(
 
 function validateCandidate(
   choices: { size: number; docs: DataDocument[] },
-  products: DataDocument[],
+  products: Array<{ id: string; data(): unknown }>,
   input: RecoveryInput,
 ) {
   if (choices.size <= maximumChoices)
