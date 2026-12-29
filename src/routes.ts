@@ -1,4 +1,5 @@
 export const staffOrderPath = "/order";
+export const staffExpensesPath = "/expenses";
 
 export function isCustomerRoute(pathname: string): boolean {
   return pathname === "/order" || pathname.startsWith("/order/status/");

@@ -1,3 +1,5 @@
+/// <reference types="node" />
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fallbackOptionGroups } from "./optionCatalogue";
 import type { OptionGroup } from "./types";
@@ -20,8 +22,10 @@ vi.mock("firebase/firestore", () => firestoreMocks);
 
 import {
   optionGroupReadLimit,
+  publicOptionGroupReadLimit,
   readPrivateOptionGroups,
   readPrivateOptionGroupsInTransaction,
+  readPublicOptionGroups,
   subscribePrivateOptionGroups,
   subscribePublicOptionGroups,
   writePrivateOptionGroup,
@@ -296,11 +300,62 @@ describe("bounded option catalogue repositories", () => {
       },
     );
     subscribePublicOptionGroups({} as never, update);
-    expect(firestoreMocks.limit).toHaveBeenCalledWith(optionGroupReadLimit);
+    expect(firestoreMocks.limit).toHaveBeenCalledWith(publicOptionGroupReadLimit);
     expect(update).toHaveBeenCalledOnce();
     expect(
       update.mock.calls[0][0].map((group: OptionGroup) => group.id),
     ).toEqual(["custom", "toppings", "granola-flavour"]);
+  });
+
+  it("reads public option groups with the public-only query limit", async () => {
+    firestoreMocks.getDocs.mockResolvedValue({
+      docs: [
+        snapshot("custom", {
+          ...customGroup,
+          choices: [],
+        }),
+      ],
+    });
+
+    await readPublicOptionGroups({} as never);
+
+    expect(firestoreMocks.collection).toHaveBeenCalledWith(
+      {},
+      "publicOptionGroups",
+    );
+    expect(firestoreMocks.orderBy).toHaveBeenCalledWith("displayOrder");
+    expect(firestoreMocks.limit).toHaveBeenCalledWith(publicOptionGroupReadLimit);
+  });
+
+  it("keeps repository read limits aligned with both rules files", () => {
+    const limitFor = (rules: string, matchPattern: RegExp) => {
+      const match = rules.match(matchPattern);
+      expect(match).not.toBeNull();
+      return Number(match![1]);
+    };
+    const privateGroupPattern =
+      /match \/optionGroups\/\{groupId\}\s*\{\s*allow get:[^\n]*;\s*allow list:[^;]*request\.query\.limit <= (\d+);/;
+    const publicGroupPattern =
+      /match \/publicOptionGroups\/\{groupId\}\s*\{\s*allow get:[^\n]*;\s*allow list:[^;]*request\.query\.limit <= (\d+);/;
+    const choicePattern =
+      /match \/choices\/\{choiceId\}\s*\{\s*allow get:[^\n]*;\s*allow list:[^;]*request\.query\.limit <= (\d+);/;
+
+    for (const rulesPath of [
+      "firestore.production.rules",
+      "firestore.promotional-uat.rules",
+    ]) {
+      const rules = readFileSync(rulesPath, "utf8");
+      const privateGroupLimit = limitFor(rules, privateGroupPattern);
+      const publicGroupLimit = limitFor(rules, publicGroupPattern);
+      const choiceLimit = limitFor(rules, choicePattern);
+
+      expect(optionGroupReadLimit).toBe(21);
+      expect(optionGroupReadLimit).toBeLessThanOrEqual(privateGroupLimit);
+      expect(publicOptionGroupReadLimit).toBe(20);
+      expect(publicOptionGroupReadLimit).toBeLessThanOrEqual(publicGroupLimit);
+      expect(optionChoiceReadLimit).toBe(51);
+      expect(optionChoiceReadLimit).toBeLessThanOrEqual(choiceLimit);
+    }
   });
 
   it("bounds exact trusted-confirmation reads and falls back only for missing committed groups", async () => {

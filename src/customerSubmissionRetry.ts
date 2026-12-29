@@ -88,6 +88,18 @@ export function prepareCustomerSubmissionEnvelope(
   return envelope;
 }
 
+export function clearPreparedCustomerSubmissionEnvelope(
+  uid: string,
+  retryId?: string,
+): boolean {
+  const current = loadCustomerSubmissionEnvelope(uid);
+  if (!current || current.state !== "prepared") return false;
+  if (retryId && current.retryId !== retryId) return false;
+  localStorage.removeItem(envelopeKey(uid));
+  notifyCustomerSubmissionStorage();
+  return true;
+}
+
 export function markCustomerSubmissionUncertain(
   envelope: CustomerSubmissionEnvelope,
 ) {

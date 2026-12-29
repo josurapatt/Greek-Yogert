@@ -6,6 +6,7 @@ import {
   MessageSquare,
   Package,
   PlusCircle,
+  Receipt,
   Settings,
   Volume2,
   VolumeX,
@@ -14,7 +15,7 @@ import { runtimeConfig } from "@runtime-config";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { pendingCustomerRequests } from "../customerRequests";
-import { staffOrderPath } from "../routes";
+import { staffExpensesPath, staffOrderPath } from "../routes";
 import { useAuth, useData } from "../store";
 import {
   loadSoundEnabled,
@@ -33,59 +34,96 @@ interface NavItem {
   mobile: boolean;
 }
 
-const baseNav: NavItem[] = [
+interface NavSection {
+  id: string;
+  title: string;
+  items: NavItem[];
+}
+
+const navSections: NavSection[] = [
   {
-    to: staffOrderPath,
-    label: "รับออเดอร์",
-    shortLabel: "รับออเดอร์",
-    icon: PlusCircle,
-    mobile: true,
+    id: "pos",
+    title: "หน้าร้าน (POS)",
+    items: [
+      {
+        to: staffOrderPath,
+        label: "รับออเดอร์",
+        shortLabel: "รับออเดอร์",
+        icon: PlusCircle,
+        mobile: true,
+      },
+      ...(runtimeConfig.customerQrEnabled
+        ? [
+            {
+              to: "/customer-requests",
+              label: "คำขอ QR",
+              shortLabel: "คำขอ QR",
+              icon: MessageSquare,
+              mobile: true,
+            },
+          ]
+        : []),
+      {
+        to: "/queue",
+        label: "คิวทำออเดอร์",
+        shortLabel: "คิว",
+        icon: ClipboardList,
+        mobile: true,
+      },
+      {
+        to: "/history",
+        label: "ประวัติ",
+        shortLabel: "ประวัติ",
+        icon: History,
+        mobile: true,
+      },
+      {
+        to: "/products",
+        label: "สินค้า",
+        shortLabel: "สินค้า",
+        icon: Package,
+        mobile: true,
+      },
+    ],
   },
-  ...(runtimeConfig.customerQrEnabled
-    ? [
-        {
-          to: "/customer-requests",
-          label: "คำขอ QR",
-          shortLabel: "คำขอ QR",
-          icon: MessageSquare,
-          mobile: true,
-        },
-      ]
-    : []),
   {
-    to: "/queue",
-    label: "คิวทำออเดอร์",
-    shortLabel: "คิว",
-    icon: ClipboardList,
-    mobile: true,
+    id: "summary",
+    title: "สรุปยอด",
+    items: [
+      {
+        to: "/reports",
+        label: "รายงาน",
+        shortLabel: "รายงาน",
+        icon: BarChart3,
+        mobile: true,
+      },
+    ],
   },
   {
-    to: "/history",
-    label: "ประวัติ",
-    shortLabel: "ประวัติ",
-    icon: History,
-    mobile: true,
+    id: "backoffice",
+    title: "หลังร้าน",
+    items: [
+      {
+        to: staffExpensesPath,
+        label: "รายจ่าย",
+        shortLabel: "รายจ่าย",
+        icon: Receipt,
+        mobile: true,
+      },
+    ],
   },
   {
-    to: "/reports",
-    label: "รายงาน",
-    shortLabel: "รายงาน",
-    icon: BarChart3,
-    mobile: true,
-  },
-  {
-    to: "/products",
-    label: "สินค้า",
-    shortLabel: "สินค้า",
-    icon: Package,
-    mobile: true,
-  },
-  {
-    to: "/settings",
-    label: "ตั้งค่า",
-    shortLabel: "ตั้งค่า",
-    icon: Settings,
-    mobile: false,
+    id: "system",
+    title: "ระบบ",
+    items: [
+      {
+        to: "/settings",
+        label: "ตั้งค่า",
+        shortLabel: "ตั้งค่า",
+        icon: Settings,
+        mobile: false,
+      },
+    ],
   },
 ];
 
@@ -185,7 +223,9 @@ export default function Layout({ children }: { children: ReactNode }) {
         ? "โหมดทดลอง"
         : "ออนไลน์";
 
-  const mobileNav = baseNav.filter((item) => item.mobile);
+  const mobileNav = navSections
+    .flatMap((section) => section.items)
+    .filter((item) => item.mobile);
   const path = location.pathname;
   const pageTitle =
     path === "/" || path.startsWith("/order") || path.startsWith("/cart")
@@ -198,7 +238,9 @@ export default function Layout({ children }: { children: ReactNode }) {
             ? "ประวัติออเดอร์"
             : path.startsWith("/reports")
               ? "รายงานยอดขาย"
-              : path.startsWith("/products")
+              : path.startsWith("/expenses")
+                ? "รายจ่ายและการจัดซื้อ"
+                : path.startsWith("/products")
                 ? "จัดการสินค้า & โปรฯ"
                 : path.startsWith("/settings")
                   ? "ตั้งค่าร้าน"
@@ -216,37 +258,57 @@ export default function Layout({ children }: { children: ReactNode }) {
             <small>POS V4</small>
           </span>
         </NavLink>
-        <nav>
-          {baseNav.map(({ to, label, shortLabel, icon: Icon }) => {
-            const badge = badgeFor(to);
-            const isQueue = to === "/queue";
-            return (
-              <NavLink
-                key={to}
-                to={to}
-                className={({ isActive }) =>
-                  `v4-nav-link${isQueue ? " is-queue-nav" : ""}${isActive || (to === staffOrderPath && location.pathname === "/") ? " active" : ""}`
-                }
-                aria-label={label}
-                title={label}
+        <nav className="v4-nav-groups" aria-label="หมวดหมู่เมนู">
+          {navSections.map((section, sectionIndex) => (
+            <div
+              key={section.id}
+              className="v4-nav-section"
+              role="group"
+              aria-labelledby={`v4-nav-section-${section.id}`}
+            >
+              {sectionIndex > 0 && (
+                <hr className="v4-nav-divider" aria-hidden="true" />
+              )}
+              <span
+                id={`v4-nav-section-${section.id}`}
+                className="v4-nav-section-label"
               >
-                <span className="v4-nav-icon-wrap">
-                  <Icon size={20} aria-hidden="true" />
-                  {badge > 0 && (
-                    <span
-                      className={`v4-rail-badge${isQueue ? " is-purple" : ""}`}
-                      aria-hidden="true"
+                {section.title}
+              </span>
+              <div className="v4-nav-section-items">
+                {section.items.map(({ to, label, shortLabel, icon: Icon }) => {
+                  const badge = badgeFor(to);
+                  const isQueue = to === "/queue";
+                  return (
+                    <NavLink
+                      key={to}
+                      to={to}
+                      className={({ isActive }) =>
+                        `v4-nav-link${isQueue ? " is-queue-nav" : ""}${isActive || (to === staffOrderPath && location.pathname === "/") ? " active" : ""}`
+                      }
+                      aria-label={label}
+                      title={label}
                     >
-                      {badge > 99 ? "99+" : badge}
-                    </span>
-                  )}
-                </span>
-                <span className="v4-nav-label-full">{label}</span>
-                <span className="v4-nav-label-short">{shortLabel}</span>
-                <PendingBadge count={badge} />
-              </NavLink>
-            );
-          })}
+                      <span className="v4-nav-icon-wrap">
+                        <Icon size={20} aria-hidden="true" />
+                        {badge > 0 && (
+                          <span
+                            className={`v4-rail-badge${isQueue ? " is-purple" : ""}`}
+                            aria-hidden="true"
+                          >
+                            {badge > 99 ? "99+" : badge}
+                          </span>
+                        )}
+                      </span>
+                      <span className="v4-nav-label-full">{label}</span>
+                      <span className="v4-nav-label-short">{shortLabel}</span>
+                      <PendingBadge count={badge} />
+                    </NavLink>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </nav>
         <button
           type="button"

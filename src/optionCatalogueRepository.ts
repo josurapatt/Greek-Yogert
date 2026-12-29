@@ -36,6 +36,7 @@ import type {
 } from "./types";
 
 export const optionGroupReadLimit = maxOptionGroupsPerCatalogue + 1;
+export const publicOptionGroupReadLimit = maxOptionGroupsPerCatalogue;
 
 export interface PrivateCatalogueWriter {
   set(reference: DocumentReference, data: DocumentData): unknown;
@@ -137,7 +138,7 @@ export async function readPublicOptionGroups(
     query(
       collection(firestore, "publicOptionGroups"),
       orderBy("displayOrder"),
-      limit(optionGroupReadLimit),
+      limit(publicOptionGroupReadLimit),
     ),
   );
   return publicGroupsFromDocuments(snapshot.docs);
@@ -313,7 +314,7 @@ export function subscribePublicOptionGroups(
     query(
       collection(firestore, "publicOptionGroups"),
       orderBy("displayOrder"),
-      limit(optionGroupReadLimit),
+      limit(publicOptionGroupReadLimit),
     ),
     (snapshot) => {
       try {

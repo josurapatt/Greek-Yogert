@@ -55,6 +55,8 @@ export default function CustomerOrderPage() {
     promotions,
     packagingPricing,
     loading,
+    authError = "",
+    retryAuth,
     orderingControl = { status: "enabled", enabled: true, message: "" },
     pendingSubmission = null,
     activeRequestId = null,
@@ -223,6 +225,24 @@ export default function CustomerOrderPage() {
           <div className="customer-brand-mark">G&amp;M</div>
           <p>กำลังเปิดเมนู…</p>
         </div>
+      </main>
+    );
+
+  if (authError)
+    return (
+      <main className="customer-page">
+        <section className="customer-status-card">
+          <p className="validation" role="alert">
+            {authError}
+          </p>
+          <button
+            type="button"
+            className="customer-btn-secondary"
+            onClick={() => (retryAuth ? retryAuth() : window.location.reload())}
+          >
+            ลองเชื่อมต่ออีกครั้ง
+          </button>
+        </section>
       </main>
     );
 
