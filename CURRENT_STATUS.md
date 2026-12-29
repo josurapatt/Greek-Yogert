@@ -7,7 +7,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 - **Last verified:** 2026-12-28 (Asia/Bangkok)
 - **Repository:** `josurapatt/Greek-Yogert`
 - **Integrated branch:** `main` (App/Production baseline `f562ba8` + PR #45, PR #46, PR #47 Package A, PR #48 Package B, and Lean workflow docs; always verify live `HEAD` via Git)
-- **Active PRs:** Draft PR for Package C (`chore/package-c-safe-cleanliness-dead-code`) — pending review (no merge, no Production deploy).
+- **Active PRs:** Draft PR for `chore/uat-baseline-sync` (isolated UAT V4.1 baseline sync — keep Draft/unmerged unless approved; no Production impact).
 - **Configurable Catalogue workstream:** Closed (WP-CC-01, 02, 03, 05 complete; WP-CC-04 dropped).
 - **Package B (Bundle Split & Performance):** `perf/package-b-bundle-split-and-performance` reduced `index-*.js` from 637.90 kB → 346.96 kB and `index-*.css` from 113.93 kB → 39.49 kB for `/order`; integrated via PR #48.
 - **Package C (Safe Cleanliness & Dead Code):** `chore/package-c-safe-cleanliness-dead-code` removes unused deps (`date-fns`, `@testing-library/jest-dom`), 4 Vite starter assets, dead/duplicate CSS (`index-*.css` 39.49 kB → 33.04 kB, `StaffApp-*.css` 74.53 kB → 65.61 kB), dead code/exports, and extracts `src/utils/crossTabLock.ts` (keeping `firestore.promotional-uat.rules` and `scripts/cropPosterMenuImages.mjs` untouched); `tsc -b`, `oxlint`, `vitest` (66/66 files, 600 passed | 1 skipped), `vite build`, and `validateAppCheckBundle.mjs --mode production-disabled` pass.
@@ -24,9 +24,10 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 ### Isolated Customer QR UAT (`greek-yogert-customer-uat-2026`)
 
-- **Customer Ordering:** Enabled for isolated UAT testing.
-- **App Check (Path B):** Monitoring-only (`ReCaptchaEnterpriseProvider`, unenforced).
-- **Staff & Test Data:** Designated capable/ordinary Staff accounts active; zero unintended temporary test requests or orders.
+- **Baseline Sync (`chore/uat-baseline-sync`):** Automated UAT-only workflow (`.github/workflows/sync-customer-qr-uat-baseline.yml`) syncs `firestore.production.rules`, `firestore.indexes.json`, latest `main` (`229e041`) Hosting on `https://greek-yogert-customer-uat-2026.web.app/`, sanitized zero-PII Production catalogue/settings (`21` products, `4` optionGroups / `29` choices, `promotions`, `packagingPricing`), and Projection V3 while preserving `users/*` and `customerOrdering` controls (zero `orders` / `customerOrderRequests` copied).
+- **Customer Ordering:** Preserved existing UAT runtime control state (`settings/customerOrdering` & `publicSettings/customerOrdering`).
+- **App Check (Path B):** Monitoring-only (`ReCaptchaEnterpriseProvider`, unenforced) in historical App Check branch; disabled in the V4.1 parity baseline build to match Production.
+- **Staff & Test Data:** Designated capable/ordinary Staff accounts preserved; stale UAT `orders`, `customerOrderRequests`, `counters`, and `product_images` wiped cleanly during baseline sync.
 
 ## Recently Completed
 

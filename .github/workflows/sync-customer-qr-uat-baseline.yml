@@ -1,0 +1,190 @@
+name: Sync Customer QR UAT Baseline
+
+on:
+  workflow_dispatch:
+    inputs:
+      sync_catalogue_snapshot:
+        description: Wipe stale UAT data and import sanitized catalogue snapshot
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "true"
+          - "false"
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-customer-qr-uat-baseline
+  cancel-in-progress: false
+
+jobs:
+  sync-uat-baseline:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/chore/uat-baseline-sync')) ||
+      (github.event_name == 'pull_request' && github.head_ref == 'chore/uat-baseline-sync' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    environment: customer-qr-uat
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+
+      - name: Verify exact source checkout
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.7.0
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify TypeScript, lint, and tests
+        run: pnpm exec tsc -b && pnpm lint && pnpm test
+
+      - name: Deploy Firestore Rules and indexes to isolated UAT
+        id: rules
+        env:
+          CUSTOMER_UAT_FIREBASE_PROJECT_ID: ${{ secrets.CUSTOMER_UAT_FIREBASE_PROJECT_ID }}
+          CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/customer-uat-service-account.json
+        run: |
+          test "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" = "greek-yogert-customer-uat-2026"
+          test "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" != "greek-yogert"
+          test -n "$CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON"
+          printf '%s' "$CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          node -e "const credential=JSON.parse(require('fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS,'utf8')); if (credential.project_id !== process.env.CUSTOMER_UAT_FIREBASE_PROJECT_ID) throw new Error('UAT credential project mismatch')"
+          node -e "const config=require('./firebase.customer-uat.json'); if (config.firestore?.rules !== 'firestore.production.rules' || !config.hosting || config.functions || config.database || config.storage) throw new Error('UAT config permits only Firestore Rules, indexes, and Hosting'); if (config.hosting.public !== 'dist') throw new Error('UAT hosting must deploy dist')"
+          rules_sha256=$(sha256sum firestore.production.rules | awk '{print $1}')
+          echo "rules_sha256=$rules_sha256" >> "$GITHUB_OUTPUT"
+          pnpm dlx firebase-tools@15.23.0 deploy \
+            --config firebase.customer-uat.json \
+            --project "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" \
+            --only firestore:rules,firestore:indexes \
+            --non-interactive
+
+      - name: Build isolated Customer QR UAT app
+        env:
+          VITE_APP_ENVIRONMENT: customer-qr-uat
+          VITE_CUSTOMER_QR_ENABLED: "true"
+          VITE_FIREBASE_API_KEY: ${{ secrets.CUSTOMER_UAT_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.CUSTOMER_UAT_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.CUSTOMER_UAT_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ secrets.CUSTOMER_UAT_FIREBASE_STORAGE_BUCKET }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.CUSTOMER_UAT_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.CUSTOMER_UAT_FIREBASE_APP_ID }}
+        run: |
+          for variable in VITE_FIREBASE_API_KEY VITE_FIREBASE_AUTH_DOMAIN VITE_FIREBASE_PROJECT_ID VITE_FIREBASE_STORAGE_BUCKET VITE_FIREBASE_MESSAGING_SENDER_ID VITE_FIREBASE_APP_ID; do
+            test -n "${!variable}" || { echo "Missing required Customer QR UAT secret: $variable"; exit 1; }
+          done
+          test "$VITE_FIREBASE_PROJECT_ID" = "greek-yogert-customer-uat-2026"
+          test "$VITE_FIREBASE_PROJECT_ID" != "greek-yogert"
+          test "$VITE_APP_ENVIRONMENT" = "customer-qr-uat"
+          test "$VITE_CUSTOMER_QR_ENABLED" = "true"
+          pnpm build
+
+      - name: Deploy live isolated UAT Hosting
+        env:
+          CUSTOMER_UAT_FIREBASE_PROJECT_ID: ${{ secrets.CUSTOMER_UAT_FIREBASE_PROJECT_ID }}
+          CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/customer-uat-service-account.json
+        run: |
+          test "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" = "greek-yogert-customer-uat-2026"
+          test "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" != "greek-yogert"
+          test -n "$CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON"
+          printf '%s' "$CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          node -e "const credential=JSON.parse(require('fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS,'utf8')); if (credential.project_id !== process.env.CUSTOMER_UAT_FIREBASE_PROJECT_ID) throw new Error('UAT credential project mismatch')"
+          pnpm dlx firebase-tools@15.23.0 deploy \
+            --config firebase.customer-uat.json \
+            --project "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" \
+            --only hosting \
+            --non-interactive
+
+      - name: Wipe stale UAT data and import sanitized catalogue snapshot
+        if: github.event_name == 'pull_request' || inputs.sync_catalogue_snapshot == 'true'
+        env:
+          CUSTOMER_UAT_FIREBASE_PROJECT_ID: ${{ secrets.CUSTOMER_UAT_FIREBASE_PROJECT_ID }}
+          CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/customer-uat-service-account.json
+        run: |
+          test "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" = "greek-yogert-customer-uat-2026"
+          test "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" != "greek-yogert"
+          test -n "$CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON"
+          printf '%s' "$CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          node -e "const credential=JSON.parse(require('fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS,'utf8')); if (credential.project_id !== process.env.CUSTOMER_UAT_FIREBASE_PROJECT_ID) throw new Error('UAT credential project mismatch')"
+          node scripts/syncUatBaselineFromSnapshot.mjs \
+            --project "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" \
+            --snapshot scripts/fixtures/uat-baseline-catalogue-snapshot.json
+
+      - name: Refresh UAT Projection V3 and verify idempotency
+        id: projection
+        env:
+          CUSTOMER_UAT_FIREBASE_PROJECT_ID: ${{ secrets.CUSTOMER_UAT_FIREBASE_PROJECT_ID }}
+          CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/customer-uat-service-account.json
+          SYNC_CATALOGUE: ${{ github.event_name == 'pull_request' || inputs.sync_catalogue_snapshot == 'true' }}
+        run: |
+          test "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" = "greek-yogert-customer-uat-2026"
+          test "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" != "greek-yogert"
+          test -n "$CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON"
+          printf '%s' "$CUSTOMER_UAT_FIREBASE_SERVICE_ACCOUNT_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          trap 'rm -f "$GOOGLE_APPLICATION_CREDENTIALS"' EXIT
+          node -e "const credential=JSON.parse(require('fs').readFileSync(process.env.GOOGLE_APPLICATION_CREDENTIALS,'utf8')); if (credential.project_id !== process.env.CUSTOMER_UAT_FIREBASE_PROJECT_ID) throw new Error('UAT credential project mismatch')"
+          dry_run=$(pnpm -s projection:public -- --project "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" --mode dry-run)
+          echo "Projection dry-run: $dry_run"
+          fp=$(node -e "const d = JSON.parse(process.argv[1]); process.stdout.write(d.fingerprint || '');" "$dry_run")
+          test -n "$fp" || { echo "Failed to read projection fingerprint"; exit 1; }
+          apply_out=$(pnpm -s projection:public -- --project "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" --mode apply --expected-fingerprint "$fp" --confirm APPLY_PUBLIC_PROJECTION --allow-stale-delete true)
+          echo "Projection apply: $apply_out"
+          verify_out=$(pnpm -s projection:public -- --project "$CUSTOMER_UAT_FIREBASE_PROJECT_ID" --mode dry-run)
+          echo "Projection idempotency check: $verify_out"
+          node -e "const d = JSON.parse(process.argv[1]); const syncCatalogue = process.env.SYNC_CATALOGUE === 'true'; if (d.writeCount !== 0 || d.schemaVersion !== 3 || d.publicTarget.existingMenuDocuments !== d.source.products || d.publicTarget.currentOptionGroups.length !== d.source.persistedOptionGroups || (syncCatalogue && (d.source.products !== 21 || d.source.persistedOptionGroups !== 4 || d.publicTarget.existingMenuDocuments !== 21 || d.publicTarget.currentOptionGroups.length !== 4)) || d.publicTarget.staleDocuments.length !== 0 || d.publicTarget.staleOptionGroups.length !== 0 || d.publicTarget.promotions !== 'current' || d.publicTarget.packagingPricing !== 'current' || d.publicTarget.availability !== 'current' || d.publicTarget.requestPolicy !== 'current' || d.publicTarget.control !== 'current') { console.error('Projection verification failed:', d); process.exit(1); }" "$verify_out"
+          echo "fingerprint=$fp" >> "$GITHUB_OUTPUT"
+
+      - name: Verify live UAT Hosting artifact
+        env:
+          UAT_BASE_URL: https://greek-yogert-customer-uat-2026.web.app
+        run: |
+          asset=$(grep -oE '/assets/index-[A-Za-z0-9_.-]+\.js' dist/index.html | head -n 1)
+          test -n "$asset" || { echo "Failed to extract /assets/index-*.js from dist/index.html"; exit 1; }
+          verified=false
+          for attempt in 1 2 3 4 5; do
+            root_code=$(curl -sS -o "$RUNNER_TEMP/uat-root.html" -w "%{http_code}" "$UAT_BASE_URL/" || true)
+            order_code=$(curl -sS -o "$RUNNER_TEMP/uat-order.html" -w "%{http_code}" "$UAT_BASE_URL/order" || true)
+            if [ "$root_code" = "200" ] && [ "$order_code" = "200" ] && grep -qF "$asset" "$RUNNER_TEMP/uat-root.html" && grep -qF "$asset" "$RUNNER_TEMP/uat-order.html"; then
+              verified=true
+              break
+            fi
+            echo "Hosting verification attempt $attempt failed (root=$root_code, order=$order_code); retrying in 3s"
+            sleep 3
+          done
+          if [ "$verified" != "true" ]; then
+            echo "Live UAT Hosting failed to serve $asset with HTTP 200 on / and /order"
+            exit 1
+          fi
+          echo "Verified live UAT Hosting HTTP 200 on / and /order with asset $asset"
+          {
+            echo "### Sync Customer QR UAT Baseline"
+            echo ""
+            echo "- Firebase project: \`greek-yogert-customer-uat-2026\`"
+            echo "- Rules SHA-256: \`${{ steps.rules.outputs.rules_sha256 }}\`"
+            echo "- Projection fingerprint: \`${{ steps.projection.outputs.fingerprint }}\`"
+            echo "- Hosting artifact: \`$asset\` (HTTP 200 on \`/\` and \`/order\`)"
+          } >> "$GITHUB_STEP_SUMMARY"
