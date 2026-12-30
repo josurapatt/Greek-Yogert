@@ -29,5 +29,7 @@ raw-images/
 *.sw?
 .agents/run-trace.json
 .agents/reports/
+.agents/logs/
+.agents/scratch/
 .firebaserc
 *-service-account*.json

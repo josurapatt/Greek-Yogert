@@ -4,12 +4,11 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 ## Operational Snapshot
 
-- **Last verified:** 2026-12-29 (Asia/Bangkok)
+- **Last verified:** 2026-12-30 (Asia/Bangkok)
 - **Repository:** `josurapatt/Greek-Yogert`
-- **Integrated branch:** `main` (`80c3f0e` — PR #53 merged and live on Production `greek-yogert`; always verify live `HEAD` via Git)
+- **Integrated branch:** `main` (`a22ece2` — PR #54 merged; PR #52 closed; always verify live `HEAD` via Git)
 - **Active PRs:**
-  - **Stabilization & Hardening Draft PR (`fix/v4-stabilization-and-hardening`):** Consolidated post-PR #53 P1/P2/P3 bug fixes, CI/workflow hardening, maintenance script fixes, and `react-router-dom` `7.18.8` security upgrade (`pnpm audit --prod`: `21 → 14` vulnerabilities, closing all 7 `react-router` advisories). Pending owner inspection on UAT Preview before merge/Production Hosting deploy.
-  - **Draft PR #52 (`chore/uat-baseline-sync`):** Inspected read-only (6 files, targets pre-PR #53 `229e041`, conflicts on `CURRENT_STATUS.md`/`WORK_LOG.md`); left untouched pending owner decision to close or rebase.
+  - **3-Model v2 Workflow Upgrade Draft PR (`chore/optimize-3-model-workflow-v2`):** Max-token-savings workflow (`AGENTS.md`, `helium-reviewer.md`, `.agents/run-worker.mjs`, `.agents/check-gate.mjs`, `.agents/render-trace.mjs`, `.gitignore`, `scripts/agentWorkflow.test.ts`), plus `CURRENT_STATUS.md`/`WORK_LOG.md` sync. Zero app runtime or Production impact.
 - **Expenses & Purchase Tracking Module + Customer QR Hotfixes (`feat/expenses-module`, merged via PR #53 at `80c3f0e`):** Isolated lazy-loaded `/expenses` 3-tab module + `ReportsPage` `รายจ่าย & เทียบยอด` tab, `publicOptionGroups` read limit fix (`20` vs private `21`), Customer QR `pendingSubmission` pre-write deadlock fix, anonymous auth error/retry UI, `rejection-rate` calculation fix, `firestore.promotional-uat.rules` `<= 21` parity sync, and non-weakening 1,000-expression rules refactor.
 - **Configurable Catalogue workstream:** Closed (WP-CC-01, 02, 03, 05 complete; WP-CC-04 dropped).
 - **Package B (Bundle Split & Performance):** Integrated via PR #48 (`index-*.js` 637.90 kB → 346.96 kB, `index-*.css` 113.93 kB → 39.49 kB for `/order`).
@@ -19,7 +18,7 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 ### Production (`greek-yogert`)
 
-- **Hosting:** Deployed and live on `80c3f0e` (run `52470933831`, `HTTP 200` on `/` and `/order`), including Expenses & Purchase Tracking (PR #53), Customer QR hotfixes, Promotional Discount System (PR #38), and V4 UI Redesign Phases V4-0 to V4-3 (PR #40–#43). Stabilization Draft PR has **zero Production impact**.
+- **Hosting:** Deployed and live on `80c3f0e` (run `52470933831`, `HTTP 200` on `/` and `/order`), including Expenses & Purchase Tracking (PR #53), Customer QR hotfixes, Promotional Discount System (PR #38), and V4 UI Redesign Phases V4-0 to V4-3 (PR #40–#43). PR #54 (`a22ece2`) is merged on `main` (verify live Hosting deploy separately before assuming it is live). Draft PR `chore/optimize-3-model-workflow-v2` has **zero Production impact**.
 - **Rules, Indexes & Config:** `firebase.json` pinned to `firestore.production.rules` (deployed via `deploy-production-firestore-rules.yml` run `52470805805`, `success`, including `expense_*` rules + `optionGroups` `list <= 21` + non-weakening expression-count refactor); all 6 composite indexes `READY`; 2 explicit Staff authorization documents active.
 - **Projection & Catalogue:** Projection V3 active (`granola-flavour`: 12 choices, `toppings`: 14 choices); 21 products synced with WebP poster menu images while preserving existing LINE MAN / Grab prices.
 - **Auth & Ordering:** Customer Ordering enabled via capable-Staff runtime control; Anonymous + Email/Password Auth enabled.
@@ -34,6 +33,8 @@ Current operational snapshot only. For completed milestones and lessons learned,
 
 ## Recently Completed
 
+- **PR #54 (merged at `a22ece2`):** Post-PR #53 stabilization, hardening, CI/workflow consolidation, maintenance script fixes, and `react-router-dom` `7.18.8` security upgrade (`pnpm audit --prod`: `21 → 14` vulnerabilities).
+- **PR #52 (closed):** `chore/uat-baseline-sync` closed without merge on 2026-12-29.
 - **PR #53 (merged & live at `80c3f0e`):** Expenses & Purchase Tracking module + Customer QR P0/P1/P2 hotfixes + 1,000-expression rules refactor. Deployed strictly Rules (`52470805805`) → Hosting (`52470933831`), verified `HTTP 200` on `/` and `/order`.
 - **PR #50 & PR #51 (merged):** Synced staff `optionGroups` `list <= 21` rule (`fix/option-groups-rules-limit-21`) and added optional per-model token tracking to `.agents/render-trace.mjs` (`chore/trace-token-tracking`).
 - **3-Tier Cloud Agentic Workflow (PR #45, PR #46 & Docs Refactor):** Configured Neon (Orchestrator) → DeepSeek free via `opencode` CLI (`opencode/deepseek-v4.1-flash-free`) → `@helium-reviewer` (read-only subagent).
@@ -50,5 +51,5 @@ See [WORK_LOG.md](./WORK_LOG.md) for earlier milestones (PR #32–#37 and prior)
 
 ## Immediate Next Steps
 
-1. Owner inspects the `fix/v4-stabilization-and-hardening` Draft PR and its Hosting-only UAT Preview (`/` and `/order`); upon explicit approval, merge to `main` and deploy Production Hosting only (zero rules changes).
-2. Owner decides whether to close Draft PR #52 (`chore/uat-baseline-sync`, safe to close if the one-off UAT baseline reset is finished) or rebase it onto current `main`.
+1. Owner reviews the `chore/optimize-3-model-workflow-v2` Draft PR and `.agents/reports/latest-trace.html`; upon approval, merge to `main` (zero Production impact).
+2. Confirm whether PR #54 (`a22ece2`) should be deployed to Production Hosting only (zero rules changes) after inspecting its UAT Preview, if not yet deployed.
