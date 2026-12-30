@@ -17,6 +17,7 @@
 - **Precedence:** User prompt → `AGENTS.md` → `CURRENT_STATUS.md` → `WORK_LOG.md` → `ROADMAP.md` → `README.md` & code.
 - **Before work:** Do NOT re-read `AGENTS.md` (already auto-loaded). Read `CURRENT_STATUS.md`, read **ONLY lines `1–20`** of `WORK_LOG.md` unless investigating older history, read `ROADMAP.md` only for new feature scoping or release gates, and verify live Git/GitHub state in one combined command (`git status -sb && git log -n 5 --oneline`). Stop and report if docs and repo/GitHub conflict materially.
 - **Domain & Security Specs:** If the task touches Auth, Customer QR, Staff Confirmation, Firestore Rules, UAT Seed, or CI/CD secrets, **you MUST read `docs/INVARIANTS.md` first**.
+- **On-Demand Project Skills (`.agents/skills/`):** Load only when relevant — `guarded-production-release` (approved Production deploys), `playwright-ipad-audit` (4-viewport UI/ergonomics audit), `pos-ipad-guardrails` (iPadOS Safari toggles, AudioContext, Customer QR bundle & CSS isolation).
 - **Before concluding any task/PR:** Append a concise entry (`What was done`, `Outcome`, `Lesson / Note`) to `WORK_LOG.md` and update `CURRENT_STATUS.md` (drafting may be delegated to Free Worker). Edit `ROADMAP.md` only when explicitly authorized.
 
 ## 3. Environments & Production Protection
