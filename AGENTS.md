@@ -1,22 +1,23 @@
 # AGENTS.md — GreekYogurtOrderApp
 
-## 1. 3-Tier Delegation Workflow (Neon -> DeepSeek -> Helium)
-1. **Plan (Gemini Neon):** Read context, verify Git/PR state, and define exact file scope before coding.
-2. **Implement (Size-Based Routing):**
-   - **Small tasks (≤2 files & ≤100 changed lines, e.g., hotfixes, minor CSS/copy, comments):** Handle directly with the native Executor (**Gemini Helium**) to avoid delegation overhead. Skip DeepSeek.
-   - **Medium/Large tasks (>2 files or >100 changed lines, refactors, multi-file features):** Delegate coding to DeepSeek via OpenCode CLI:
-     `opencode run --standalone --auto --model opencode/deepseek-v4.1-flash-free "<plan & file scope>" < /dev/null`
-   - After either path, run `pnpm build` and `pnpm lint` to verify.
-3. **Review (Gemini Helium):** Call `@helium-reviewer` subagent once after build passes.
-4. **Circuit Breaker:** Stop and report if build fails or reviewer rejects >3 times. Never weaken/delete tests to pass.
-5. **Trace Report (Zero-Token HTML):** Before opening/updating a Draft PR, write execution summary to `.agents/run-trace.json` (`{ branch, task, generatedAt, steps: [{ order, model, stage, status, durationSec, inputTokens?, outputTokens?, summary }] }`) and run `node .agents/render-trace.mjs`.
-6. **Final Approval (Gemini Neon):** Review final diff and open a Draft PR.
+## 1. 3-Tier Max-Savings Delegation Workflow (Neon -> Free Workers -> Helium)
+1. **Plan (Gemini Neon):** Follow minimal startup reads (Section 2). If exploring `>3` files or large files (`>400` lines), delegate read-only scanning first via `node .agents/run-worker.mjs --mode research "<questions>"` (`opencode --agent plan`, `$0`). Define exact file allowlist (`--allow`) and risk level before coding.
+2. **Implement (Free-Worker-First Routing):**
+   - **Micro-Edit ONLY (`1 file & ≤15 changed lines`, non-security, e.g., typo/copy/1-line CSS):** Gemini Helium may edit directly.
+   - **Firestore Security Rules (`*.rules`):** Always delegate to `@firestore-rules-author` subagent (never Free Worker).
+   - **Everything else (`>15 lines` or `>1 file`, features, bugfixes, refactors, unit/component tests, `WORK_LOG.md`/`CURRENT_STATUS.md` updates):** Delegate via:
+     `node .agents/run-worker.mjs --mode code --allow "<files>" "<plan & verification>"`
+     (Zero-retention fallback chain: `opencode/deepseek-v4.1-flash-free` -> `opencode/hy4-flash-free` -> `openrouter/z-ai/glm-5.3:free`). The worker must run `tsc -b`, `oxlint`, and targeted `vitest` and self-fix up to 2 times before exiting; verbose logs go to `.agents/logs/` and exact tokens auto-record to `.agents/run-trace.json`.
+3. **Deterministic Gate (0 Tokens):** Run `node .agents/check-gate.mjs --allow "<files>"` (verifies `0 CRLF`, protected files untouched, scope, zero secret leaks, zero test weakening, `tsc -b`, `oxlint`, `vitest`, Production `vite build`, App Check & Customer QR bundle isolation). If it fails, send the concise error summary back to the Free Worker.
+4. **Review (Gemini Helium):** Call `@helium-reviewer` **once** after the 0-token gate passes (fresh read-only context; skip only for non-logic/non-security Micro-Edits `≤15 lines`). If `Critical:` or `Warning:` findings need `>5 lines` to fix, pass the bullets back to the **Free Worker** to fix, then re-run `check-gate.mjs` and re-verify.
+5. **Circuit Breaker:** Stop and report if Gate or Reviewer fails `>3` cycles. Never weaken/skip/delete tests to pass.
+6. **Trace & Draft PR (Risk-Based Escalation):** Run `node .agents/render-trace.mjs`. For standard tasks, **Gemini Helium** commits, pushes the branch, and opens the Draft PR directly. Escalate to **Gemini Neon** for final diff sign-off ONLY when touching `docs/INVARIANTS.md` boundaries (Auth, Customer QR, Staff Confirmation, Firestore Rules, UAT Seed, CI/CD secrets) or when the Circuit Breaker triggers.
 
-## 2. Reading Order & Docs-as-Code
+## 2. Reading Order & Context Hygiene
 - **Precedence:** User prompt → `AGENTS.md` → `CURRENT_STATUS.md` → `WORK_LOG.md` → `ROADMAP.md` → `README.md` & code.
-- **Before work:** Read `AGENTS.md`, `CURRENT_STATUS.md`, recent `WORK_LOG.md`, `ROADMAP.md`, and verify live Git/GitHub state. Stop and report if docs and repo/GitHub conflict materially.
+- **Before work:** Do NOT re-read `AGENTS.md` (already auto-loaded). Read `CURRENT_STATUS.md`, read **ONLY lines `1–20`** of `WORK_LOG.md` unless investigating older history, read `ROADMAP.md` only for new feature scoping or release gates, and verify live Git/GitHub state in one combined command (`git status -sb && git log -n 5 --oneline`). Stop and report if docs and repo/GitHub conflict materially.
 - **Domain & Security Specs:** If the task touches Auth, Customer QR, Staff Confirmation, Firestore Rules, UAT Seed, or CI/CD secrets, **you MUST read `docs/INVARIANTS.md` first**.
-- **Before concluding any task/PR:** Append a concise entry (`What was done`, `Outcome`, `Lesson / Note`) to `WORK_LOG.md` and update `CURRENT_STATUS.md`. Edit `ROADMAP.md` only when explicitly authorized.
+- **Before concluding any task/PR:** Append a concise entry (`What was done`, `Outcome`, `Lesson / Note`) to `WORK_LOG.md` and update `CURRENT_STATUS.md` (drafting may be delegated to Free Worker). Edit `ROADMAP.md` only when explicitly authorized.
 
 ## 3. Environments & Production Protection
 - **Production (`greek-yogert`):** PROTECTED. Without explicit release approval, NEVER deploy to Production, modify `main`, alter Production Auth/rules/indexes, or read/write/copy Production data. Never infer release permission from passed UAT.
