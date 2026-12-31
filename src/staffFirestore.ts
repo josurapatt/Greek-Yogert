@@ -311,17 +311,28 @@ export async function loadAllOrdersForBackup(
   const rows: ShopOrder[] = [];
   let cursor: QueryDocumentSnapshot | null = null;
   while (rows.length < reportOrderCap) {
+    const pageLimit = Math.min(reportPageSize, reportOrderCap - rows.length);
     const constraints: QueryConstraint[] = [orderBy("createdAt", "desc")];
     if (cursor) constraints.push(startAfter(cursor));
-    constraints.push(limit(reportPageSize));
+    constraints.push(limit(pageLimit));
     const snapshot = await getDocs(
       query(collection(firestore, "orders"), ...constraints),
     );
     rows.push(...snapshot.docs.map((entry) => entry.data() as ShopOrder));
     cursor = snapshot.docs.at(-1) ?? null;
-    if (snapshot.size < reportPageSize) return { rows, complete: true };
+    if (snapshot.size < pageLimit) return { rows, complete: true };
   }
-  return { rows: rows.slice(0, reportOrderCap), complete: false };
+  if (!cursor) return { rows, complete: true };
+  const probe = await getDocs(
+    query(
+      collection(firestore, "orders"),
+      orderBy("createdAt", "desc"),
+      startAfter(cursor),
+      limit(1),
+    ),
+  );
+  const hasMore = probe.docs.length > 0;
+  return { rows: rows.slice(0, reportOrderCap), complete: !hasMore };
 }
 
 export async function loadLatestRequests(

@@ -98,6 +98,132 @@ describe("bounded option catalogue repositories", () => {
     expect(writer.set.mock.calls[1][1]).not.toHaveProperty("id");
   });
 
+  it("forces writing all choices when parentSnapshot is missing even if previous has identical choices", () => {
+    const writer = { set: vi.fn() };
+    const group = { ...customGroup, choices: [customChoice] };
+
+    writePrivateOptionGroup(writer as never, {} as never, group, group, {
+      parentSnapshot: snapshot("custom", undefined),
+    });
+
+    expect(writer.set.mock.calls).toEqual([
+      ["optionGroups/custom", serializePrivateOptionGroup(group)],
+      [
+        "optionGroups/custom/choices/choice",
+        serializePrivateOptionChoice(customChoice),
+      ],
+    ]);
+  });
+
+  it("forces writing all choices when parentSnapshot is a legacy embedded doc even if previous matches", () => {
+    const writer = { set: vi.fn() };
+    const group = { ...customGroup, choices: [customChoice] };
+
+    writePrivateOptionGroup(writer as never, {} as never, group, group, {
+      parentSnapshot: snapshot("custom", group),
+    });
+
+    expect(writer.set.mock.calls).toEqual([
+      ["optionGroups/custom", serializePrivateOptionGroup(group)],
+      [
+        "optionGroups/custom/choices/choice",
+        serializePrivateOptionChoice(customChoice),
+      ],
+    ]);
+  });
+
+  it("skips unchanged choices only when parentSnapshot confirms a canonical parent doc", () => {
+    const writer = { set: vi.fn() };
+    const unchanged = customChoice;
+    const changed = {
+      ...customChoice,
+      id: "choice-2",
+      displayOrder: 1,
+      surcharge: 5,
+    };
+    const previous = {
+      ...customGroup,
+      choices: [unchanged, { ...changed, surcharge: 0 }],
+    };
+    const next = { ...customGroup, choices: [unchanged, changed] };
+
+    writePrivateOptionGroup(writer as never, {} as never, next, previous, {
+      parentSnapshot: snapshot("custom", serializePrivateOptionGroup(previous)),
+    });
+
+    expect(writer.set.mock.calls).toEqual([
+      ["optionGroups/custom", serializePrivateOptionGroup(next)],
+      [
+        "optionGroups/custom/choices/choice-2",
+        serializePrivateOptionChoice(changed),
+      ],
+    ]);
+  });
+
+  it("tracks canonical vs legacy/missing groups from readPrivateOptionGroups and subscribePrivateOptionGroups", async () => {
+    const firestore = { name: "mock-db" } as never;
+    const group = { ...customGroup, choices: [customChoice] };
+    // First load a legacy embedded doc -> writePrivateOptionGroup must write all choices
+    firestoreMocks.getDocs.mockResolvedValueOnce({
+      docs: [snapshot("custom", group)],
+    });
+    await readPrivateOptionGroups(firestore);
+    const legacyWriter = { set: vi.fn() };
+    writePrivateOptionGroup(legacyWriter as never, firestore, group, group);
+    expect(legacyWriter.set).toHaveBeenCalledTimes(2);
+
+    // Load a missing fallback group -> writePrivateOptionGroup must write all choices
+    const toppings = fallbackOptionGroups.find((g) => g.id === "toppings")!;
+    const fallbackWriter = { set: vi.fn() };
+    writePrivateOptionGroup(
+      fallbackWriter as never,
+      firestore,
+      toppings,
+      toppings,
+    );
+    expect(fallbackWriter.set).toHaveBeenCalledTimes(1 + toppings.choices.length);
+
+    // Load canonical parent doc -> unchanged choices skipped
+    firestoreMocks.getDocs
+      .mockResolvedValueOnce({
+        docs: [snapshot("custom", serializePrivateOptionGroup(group))],
+      })
+      .mockResolvedValueOnce({
+        docs: [snapshot("choice", serializePrivateOptionChoice(customChoice))],
+      });
+    await readPrivateOptionGroups(firestore);
+    const canonicalWriter = { set: vi.fn() };
+    writePrivateOptionGroup(canonicalWriter as never, firestore, group, group);
+    expect(canonicalWriter.set.mock.calls).toEqual([
+      ["optionGroups/custom", serializePrivateOptionGroup(group)],
+    ]);
+
+    // Subscribe confirms canonical doc on a fresh Firestore instance
+    const subFirestore = { name: "mock-sub-db" } as never;
+    firestoreMocks.onSnapshot.mockImplementation(
+      (source: { parts: unknown[] }, next: (value: unknown) => void) => {
+        if (source.parts[0] === "optionGroups")
+          next({
+            docs: [snapshot("custom", serializePrivateOptionGroup(group))],
+          });
+        else
+          next({
+            docs: [
+              snapshot("choice", serializePrivateOptionChoice(customChoice)),
+            ],
+          });
+        return vi.fn();
+      },
+    );
+    const stop = subscribePrivateOptionGroups(subFirestore, vi.fn());
+    const subWriter = { set: vi.fn() };
+    writePrivateOptionGroup(subWriter as never, subFirestore, group, group);
+    expect(subWriter.set.mock.calls).toEqual([
+      ["optionGroups/custom", serializePrivateOptionGroup(group)],
+    ]);
+    stop();
+  });
+
   it("rejects a 51st application-managed Choice before any persistence write", () => {
     const writer = { set: vi.fn() };
     const overflow = Array.from({ length: 51 }, (_, index) => ({

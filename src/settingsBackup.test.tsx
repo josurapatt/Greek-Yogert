@@ -13,6 +13,8 @@ import { fallbackOptionGroups } from "./optionCatalogue";
 
 const mocks = vi.hoisted(() => ({
   catalogueError: "",
+  syncError: "",
+  loading: false,
   importBackup: vi.fn(async () => undefined),
 }));
 
@@ -27,6 +29,8 @@ vi.mock("./store", () => ({
     products: defaultProducts,
     optionGroups: fallbackOptionGroups,
     catalogueError: mocks.catalogueError,
+    syncError: mocks.syncError,
+    loading: mocks.loading,
     orders: [],
     importBackup: mocks.importBackup,
   }),
@@ -60,6 +64,8 @@ afterEach(() => {
 
 beforeEach(() => {
   mocks.catalogueError = "";
+  mocks.syncError = "";
+  mocks.loading = false;
   mocks.importBackup.mockClear();
   localStorage.clear();
   sessionStorage.clear();
@@ -142,5 +148,41 @@ describe("DevToolsPage backup and restore with optionGroups", () => {
       { optionGroups: typeof fallbackOptionGroups },
     ];
     expect(payload.optionGroups).toEqual(fallbackOptionGroups);
+  });
+
+  it("refuses to create a backup while data is still loading", async () => {
+    const createObjectURL = vi.fn(() => "blob:backup");
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL,
+      revokeObjectURL: vi.fn(),
+    });
+    mocks.loading = true;
+    openBackupTab();
+    fireEvent.click(screen.getByRole("button", { name: /ดาวน์โหลด JSON/ }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("กำลังโหลดข้อมูลร้าน"),
+    );
+    expect(createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("refuses to create a backup when syncError is present", async () => {
+    const createObjectURL = vi.fn(() => "blob:backup");
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL,
+      revokeObjectURL: vi.fn(),
+    });
+    mocks.syncError = "การเชื่อมต่อรายการสินค้าขาดหาย กรุณารีเฟรชหน้าเว็บ";
+    openBackupTab();
+    fireEvent.click(screen.getByRole("button", { name: /ดาวน์โหลด JSON/ }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "การเชื่อมต่อรายการสินค้าขาดหาย",
+      ),
+    );
+    expect(createObjectURL).not.toHaveBeenCalled();
   });
 });

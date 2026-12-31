@@ -46,6 +46,8 @@ export default function DevToolsPage() {
     promotions,
     packagingPricing,
     catalogueError,
+    syncError,
+    loading,
     orders,
     importBackup,
   } = useData();
@@ -125,6 +127,20 @@ export default function DevToolsPage() {
   const backup = async () => {
     try {
       setBackingUp(true);
+      if (loading) {
+        setMessageTone("error");
+        setMessage(
+          "กำลังโหลดข้อมูลร้านจากฐานข้อมูล กรุณารอให้โหลดเสร็จก่อนสร้างไฟล์สำรอง",
+        );
+        return;
+      }
+      if (syncError) {
+        setMessageTone("error");
+        setMessage(
+          `ไม่สามารถสำรองข้อมูลได้เนื่องจากข้อมูลซิงก์ไม่สมบูรณ์ (${syncError}) จึงไม่สร้างไฟล์สำรองที่ไม่ครบ`,
+        );
+        return;
+      }
       if (catalogueError) {
         setMessageTone("error");
         setMessage(
