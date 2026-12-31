@@ -124,6 +124,11 @@ export function toCustomerPublicProduct(
           ),
         }
       : {}),
+    ...(!product.active &&
+    (product.disabledSource === "menu" ||
+      product.disabledSource === "availability")
+      ? { disabledSource: product.disabledSource }
+      : {}),
   };
 }
 
@@ -162,6 +167,10 @@ export function customerPublicProductToProduct(
             }),
           ),
         }
+      : {}),
+    ...(product.disabledSource === "menu" ||
+    product.disabledSource === "availability"
+      ? { disabledSource: product.disabledSource }
       : {}),
     channelPrices: { [customerStorefrontChannel]: product.storefrontPrice },
   };

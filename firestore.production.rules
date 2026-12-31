@@ -62,7 +62,9 @@ service cloud.firestore {
         && validMoney(value.basePrice)
         && validMoney(value.premiumIncludedSurcharge)
         && validMoney(value.extraToppingCharges)
-        && validMoney(value.unitPrice);
+        && validMoney(value.unitPrice)
+        && value.unitPrice
+          == value.basePrice + value.premiumIncludedSurcharge + value.extraToppingCharges;
     }
     function validAppliedPromotion(value) {
       return value is map
@@ -129,6 +131,7 @@ service cloud.firestore {
           == item.packagingSurchargePerUnit * item.quantity
         && item.unitPrice
           == item.priceBreakdown.unitPrice + item.packagingSurchargePerUnit
+        && item.basePrice == item.priceBreakdown.basePrice
         && validCustomerItemPromo(item);
     }
     function requestPolicy() {
@@ -389,7 +392,12 @@ service cloud.firestore {
         && request.resource.data.queueNumber is string
         && validStaffPayment(request.resource.data.paymentMethod)
         && request.resource.data.paymentMethods is list
+        && request.resource.data.paymentMethods.size() >= 1
+        && request.resource.data.paymentMethods.size() <= 3
+        && request.resource.data.paymentMethods.toSet().difference(['สด', 'โอน', 'โครงการ'].toSet()).size() == 0
         && request.resource.data.linePaymentMethods is map
+        && request.resource.data.linePaymentMethods.size() >= 1
+        && request.resource.data.linePaymentMethods.size() <= 12
         && request.resource.data.confirmedAt is string
         && request.resource.data.updatedAt is string
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -409,14 +417,16 @@ service cloud.firestore {
         ]);
     }
     function validPublicMenu(data, productId) {
-      return data.keys().hasOnly([
+      let ks = data.keys();
+      return ks.hasOnly([
           'id', 'name', 'emoji', 'description', 'active', 'storefrontPrice',
           'optionMode', 'includedToppings', 'maxSelectedOptions',
           'granolaOptions', 'availableToppingIds', 'premiumToppingIds',
           'premiumIncludedSurcharge', 'extraNormalPrice', 'extraPremiumPrice',
-          'supportsSeparatedToppingPackaging', 'optionGroupAssignments'
+          'supportsSeparatedToppingPackaging', 'disabledSource',
+          'optionGroupAssignments'
         ])
-        && data.keys().hasAll([
+        && ks.hasAll([
           'id', 'name', 'emoji', 'description', 'active', 'storefrontPrice',
           'optionMode', 'includedToppings', 'maxSelectedOptions',
           'granolaOptions', 'availableToppingIds',
@@ -425,67 +435,90 @@ service cloud.firestore {
         ])
         && data.id == productId
         && data.id is string
-        && data.name is string
+        && validBoundedString(data.name, 120)
+        && data.name.size() > 0
         && data.emoji is string
         && data.description is list
         && data.active is bool
-        && data.storefrontPrice is number
-        && data.storefrontPrice >= 0
+        && (!('disabledSource' in data)
+          || (!data.active && data.disabledSource in ['menu', 'availability']))
+        && validMoney(data.storefrontPrice)
         && data.optionMode in ['none', 'granola', 'toppings']
         && data.includedToppings is int
         && data.includedToppings >= 0
+        && data.includedToppings <= 10
         && data.maxSelectedOptions is int
-        && data.maxSelectedOptions >= data.includedToppings
+        && data.maxSelectedOptions >= 0
         && data.maxSelectedOptions <= 10
+        && (
+          data.optionMode != 'toppings'
+          || 'optionGroupAssignments' in data
+          || data.maxSelectedOptions == 0
+          || data.maxSelectedOptions >= data.includedToppings
+        )
         && data.granolaOptions is list
         && data.availableToppingIds is list
-        && (!data.keys().hasAny(['premiumToppingIds']) || data.premiumToppingIds is list)
-        && data.premiumIncludedSurcharge is number
-        && data.extraNormalPrice is number
-        && data.extraPremiumPrice is number
+        && (!('premiumToppingIds' in data) || data.premiumToppingIds is list)
+        && validMoney(data.premiumIncludedSurcharge)
+        && validMoney(data.extraNormalPrice)
+        && validMoney(data.extraPremiumPrice)
         && data.supportsSeparatedToppingPackaging is bool
-        && (!data.keys().hasAny(['optionGroupAssignments'])
-          || (data.optionGroupAssignments is list
-            && data.optionGroupAssignments.size() <= 10
-            && validProductAssignmentAt(data.optionGroupAssignments, 0)
-            && validProductAssignmentAt(data.optionGroupAssignments, 1)
-            && validProductAssignmentAt(data.optionGroupAssignments, 2)
-            && validProductAssignmentAt(data.optionGroupAssignments, 3)
-            && validProductAssignmentAt(data.optionGroupAssignments, 4)
-            && validProductAssignmentAt(data.optionGroupAssignments, 5)
-            && validProductAssignmentAt(data.optionGroupAssignments, 6)
-            && validProductAssignmentAt(data.optionGroupAssignments, 7)
-            && validProductAssignmentAt(data.optionGroupAssignments, 8)
-            && validProductAssignmentAt(data.optionGroupAssignments, 9)));
+        && (!('optionGroupAssignments' in data)
+          || validProductAssignments(data.optionGroupAssignments));
     }
-    function validProductAssignmentAt(assignments, index) {
-      return assignments.size() <= index
-        || validProductAssignment(assignments[index]);
+    function validProductAssignment(a, k) {
+      let c = a.get('choiceIds', []);
+      let mn = a.get('minSelections', 0);
+      let mx = a.get('maxSelections', 10);
+      return a.keys().hasOnly(k)
+        && a.groupId > '' && a.groupId.size() <= 120
+        && c is list && c.size() <= 50
+        && a.get('required', false) is bool
+        && mn is int && mn >= 0 && mn <= 10
+        && mx is int && mx >= 0 && mx <= 10
+        && mx >= mn;
     }
-    function validProductAssignment(assignment) {
-      return assignment is map
-        && assignment.keys().hasOnly([
-          'groupId', 'choiceIds', 'required', 'minSelections', 'maxSelections'
-        ])
-        && assignment.keys().hasAll(['groupId'])
-        && validBoundedString(assignment.groupId, 120)
-        && assignment.groupId.size() > 0
-        && (!assignment.keys().hasAny(['choiceIds'])
-          || (assignment.choiceIds is list
-            && assignment.choiceIds.size() <= 50))
-        && (!assignment.keys().hasAny(['required'])
-          || assignment.required is bool)
-        && (!assignment.keys().hasAny(['minSelections'])
-          || (assignment.minSelections is int
-            && assignment.minSelections >= 0
-            && assignment.minSelections <= 10))
-        && (!assignment.keys().hasAny(['maxSelections'])
-          || (assignment.maxSelections is int
-            && assignment.maxSelections >= 0
-            && assignment.maxSelections <= 10))
-        && (!assignment.keys().hasAny(['minSelections', 'maxSelections'])
-          || !assignment.keys().hasAll(['minSelections', 'maxSelections'])
-          || assignment.maxSelections >= assignment.minSelections);
+    function validStrictProductAssignments0To4(assignments, n, k) {
+      return validProductAssignment(assignments[0], k)
+        && (n <= 1 || validProductAssignment(assignments[1], k))
+        && (n <= 2 || validProductAssignment(assignments[2], k))
+        && (n <= 3 || validProductAssignment(assignments[3], k))
+        && (n <= 4 || validProductAssignment(assignments[4], k));
+    }
+    function validProductAssignmentCompact(a, k) {
+      let mn = a.get('minSelections', 0);
+      let mx = a.get('maxSelections', 10);
+      return a.keys().hasOnly(k)
+        && a.groupId > ''
+        && mn >= 0
+        && mx <= 10
+        && mx >= mn;
+    }
+    function validCompactProductAssignments0To9(assignments, n, k) {
+      return validProductAssignmentCompact(assignments[0], k)
+        && validProductAssignmentCompact(assignments[1], k)
+        && validProductAssignmentCompact(assignments[2], k)
+        && validProductAssignmentCompact(assignments[3], k)
+        && validProductAssignmentCompact(assignments[4], k)
+        && validProductAssignmentCompact(assignments[5], k)
+        && (n <= 6 || validProductAssignmentCompact(assignments[6], k))
+        && (n <= 7 || validProductAssignmentCompact(assignments[7], k))
+        && (n <= 8 || validProductAssignmentCompact(assignments[8], k))
+        && (n <= 9 || validProductAssignmentCompact(assignments[9], k));
+    }
+    function validProductAssignments(assignments) {
+      // Two-tier validation stays safely within Firestore's 1,000-expression ceiling:
+      // - Tier 1 (<=5 assignments): strict key allowlist plus all 5 field types/bounds.
+      // - Tier 2 (6..10 assignments): per-slot key allowlist, non-empty groupId, and
+      //   min/max selection bounds across all 10 slots to block leaked private fields.
+      let n = assignments.size();
+      let k = ['groupId', 'choiceIds', 'required', 'minSelections', 'maxSelections'];
+      return assignments is list
+        && n <= 10
+        && (n == 0
+          || (n <= 5
+            ? validStrictProductAssignments0To4(assignments, n, k)
+            : validCompactProductAssignments0To9(assignments, n, k)));
     }
     function validChoiceChannelSurcharges(value) {
       return value is map
@@ -905,6 +938,27 @@ service cloud.firestore {
         && validOptionGroup(request.resource.data, groupId);
       allow delete: if false;
     }
+    function validPublicStorePromotion(p) {
+      return p is map
+        && p.keys().hasOnly([
+          'enabled', 'type', 'value', 'scheduleMode', 'startDate', 'endDate',
+          'applyToToppings'
+        ])
+        && p.keys().hasAll([
+          'enabled', 'type', 'value', 'scheduleMode', 'applyToToppings'
+        ])
+        && p.enabled is bool
+        && p.type in ['fixed_baht', 'percent']
+        && p.value is number
+        && p.value > 0
+        && p.value <= 5000
+        && (p.type != 'percent' || (p.value >= 1 && p.value <= 99))
+        && p.scheduleMode in ['manual', 'date_range']
+        && p.applyToToppings is bool
+        && (!('startDate' in p) || validIsoDateString(p.startDate))
+        && (!('endDate' in p) || validIsoDateString(p.endDate))
+        && (p.scheduleMode == 'manual' || ('startDate' in p && 'endDate' in p && p.startDate <= p.endDate));
+    }
     function validPublicPromotions(data) {
       return data.keys().hasOnly([
           'schemaVersion', 'storePromotion', 'productOverrides', 'choiceOverrides'
@@ -913,9 +967,11 @@ service cloud.firestore {
           'schemaVersion', 'storePromotion', 'productOverrides', 'choiceOverrides'
         ])
         && data.schemaVersion == 1
-        && (data.storePromotion == null || data.storePromotion is map)
+        && (data.storePromotion == null || validPublicStorePromotion(data.storePromotion))
         && data.productOverrides is map
-        && data.choiceOverrides is map;
+        && data.productOverrides.size() <= 100
+        && data.choiceOverrides is map
+        && data.choiceOverrides.size() <= 200;
     }
 
     match /publicSettings/toppingAvailability {
@@ -1027,6 +1083,10 @@ service cloud.firestore {
         && request.resource.data.id == resource.data.id
         && request.resource.data.businessDate == resource.data.businessDate
         && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.queueNumber == resource.data.queueNumber
+        && request.resource.data.customerName is string
+        && request.resource.data.subtotal is number
+        && request.resource.data.discount is number
         && validStatus(request.resource.data.status)
         && request.resource.data.items is list
         && request.resource.data.items.size() > 0
@@ -1035,7 +1095,11 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /counters/{businessDate} {
-      allow read, create, update: if isAuthorizedStaff();
+      allow get: if isAuthorizedStaff();
+      allow list: if isAuthorizedStaff() && request.query.limit <= 100;
+      allow create, update: if isAuthorizedStaff()
+        && request.resource.data.lastSequence is int
+        && request.resource.data.lastSequence >= 0;
       allow delete: if false;
     }
     match /settings/customerOrdering {
@@ -1058,7 +1122,9 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /settings/{document} {
-      allow read, create, update: if isAuthorizedStaff()
+      allow get: if isAuthorizedStaff() && document != 'customerOrdering';
+      allow list: if false;
+      allow create, update: if isAuthorizedStaff()
         && document != 'customerOrdering';
       allow delete: if false;
     }

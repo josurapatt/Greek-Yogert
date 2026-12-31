@@ -36,12 +36,7 @@ describe("promotional discount CSS & UAT workflow guardrails", () => {
 
     expect(prodRules).not.toContain("\r\n");
     expect(uatRules).not.toContain("\r\n");
-    expect(uatRules).toMatch(
-      /match \/optionGroups\/\{groupId\}\s*\{\s*allow get: if isAuthorizedStaff\(\);\s*allow list: if isAuthorizedStaff\(\) && request\.query\.limit <= 21;/,
-    );
-    expect(uatRules).toMatch(
-      /match \/publicOptionGroups\/\{groupId\}\s*\{\s*allow get: if isAnonymousCustomer\(\) \|\| isAuthorizedStaff\(\);\s*allow list: if \(isAnonymousCustomer\(\) \|\| isAuthorizedStaff\(\)\)\s*&& request\.query\.limit <= 20;/,
-    );
+    expect(uatRules).toBe(prodRules);
     expect(prodRules).toMatch(
       /match \/optionGroups\/\{groupId\}\s*\{\s*allow get: if isAuthorizedStaff\(\);\s*allow list: if isAuthorizedStaff\(\) && request\.query\.limit <= 21;/,
     );
@@ -49,37 +44,21 @@ describe("promotional discount CSS & UAT workflow guardrails", () => {
       /match \/publicOptionGroups\/\{groupId\}\s*\{\s*allow get: if isAnonymousCustomer\(\) \|\| isAuthorizedStaff\(\);\s*allow list: if \(isAnonymousCustomer\(\) \|\| isAuthorizedStaff\(\)\)\s*&& request\.query\.limit <= 20;/,
     );
     expect(prodRules).toContain("data.optionGroupIds.size() <= 20");
-    expect(
-      prodRules.indexOf("match /expense_categories/{categoryId}"),
-    ).toBeGreaterThan(-1);
-    const prefixMarker =
-      "match /users/{userId} {\n      allow get: if nonAnonymousUser() && request.auth.uid == userId;\n      allow list, create, update, delete: if false;\n    }\n";
-    const uatPrefixEnd = uatRules.indexOf(prefixMarker) + prefixMarker.length;
-    const prodPrefixEnd = prodRules.indexOf(prefixMarker) + prefixMarker.length;
-    expect(uatPrefixEnd).toBeGreaterThan(prefixMarker.length);
-    expect(prodPrefixEnd).toBeGreaterThan(prefixMarker.length);
-    expect(uatRules.slice(0, uatPrefixEnd)).toBe(
-      prodRules.slice(0, prodPrefixEnd),
-    );
-
-    const appendedSection = prodRules.slice(prodPrefixEnd);
     for (const collectionRule of [
       "match /expense_categories/{categoryId}",
       "match /expense_items/{itemId}",
       "match /expense_entries/{entryId}",
     ]) {
-      expect(appendedSection).toContain(collectionRule);
+      expect(prodRules).toContain(collectionRule);
+      expect(uatRules).toContain(collectionRule);
     }
-    expect(
-      appendedSection.match(/allow delete: if false;/g)?.length ?? 0,
-    ).toBe(3);
-    expect(appendedSection.trimEnd().endsWith(
-      "match /{document=**} {\n      allow read, write: if false;\n    }\n  }\n}",
-    )).toBe(true);
 
     for (const token of [
       "match /publicSettings/promotions",
       "validPublicPromotions",
+      "validPublicStorePromotion",
+      "validProductAssignments",
+      "disabledSource",
       "validCustomerItemPromo",
       "validAppliedPromotion",
       "value.channel == 'walkInQr'",

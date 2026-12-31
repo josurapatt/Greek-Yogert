@@ -198,6 +198,7 @@ export interface PublicCustomerProduct {
   extraPremiumPrice: number;
   supportsSeparatedToppingPackaging: boolean;
   optionGroupAssignments?: ProductOptionGroupAssignment[];
+  disabledSource?: ProductDisabledSource;
 }
 
 export interface PriceBreakdown {

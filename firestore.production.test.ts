@@ -1806,7 +1806,7 @@ describe("Promotional discounts & packagingPricing publicSettings + item promo s
     );
 
     const discountedItem = item("line-1", {
-      basePrice: 59,
+      basePrice: 53,
       unitPrice: 53,
       priceBreakdown: {
         basePrice: 53,
@@ -2282,5 +2282,506 @@ describe("Expenses & Purchase Tracking collections (staff-only, soft-delete, bou
         validEntry("staff", { updatedBy: "someone-else" }),
       ),
     );
+  });
+});
+
+describe("PR-R1 expression headroom, schema parity, and hardened validation", () => {
+  const fullAssignment = (index: number) => ({
+    groupId: `grp-${index}`,
+    choiceIds: Array.from({ length: 10 }, (_, j) => `c${j}`),
+    required: true,
+    minSelections: 1,
+    maxSelections: 5,
+  });
+
+  const basePublicProduct = (overrides: Record<string, unknown> = {}) => ({
+    ...publicProduct(),
+    premiumToppingIds: [],
+    ...overrides,
+  });
+
+  it("evaluates 10/10 full optionGroupAssignments within Firestore expression limits and enforces assignment constraints", async () => {
+    await seed({ "users/staff": { role: "staff", active: true } });
+    const staff = environment
+      .authenticatedContext("staff", passwordToken)
+      .firestore();
+
+    await assertSucceeds(
+      setDoc(
+        doc(staff, "publicMenu/full-5"),
+        basePublicProduct({
+          id: "full-5",
+          optionMode: "toppings",
+          includedToppings: 3,
+          maxSelectedOptions: 10,
+          optionGroupAssignments: Array.from({ length: 5 }, (_, i) =>
+            fullAssignment(i),
+          ),
+        }),
+      ),
+    );
+    await assertSucceeds(
+      setDoc(
+        doc(staff, "publicMenu/full-6"),
+        basePublicProduct({
+          id: "full-6",
+          optionMode: "toppings",
+          includedToppings: 3,
+          maxSelectedOptions: 10,
+          optionGroupAssignments: Array.from({ length: 6 }, (_, i) =>
+            fullAssignment(i),
+          ),
+        }),
+      ),
+    );
+    await assertSucceeds(
+      setDoc(
+        doc(staff, "publicMenu/full-10"),
+        basePublicProduct({
+          id: "full-10",
+          active: false,
+          disabledSource: "menu",
+          optionMode: "toppings",
+          includedToppings: 3,
+          maxSelectedOptions: 10,
+          optionGroupAssignments: Array.from({ length: 10 }, (_, i) =>
+            fullAssignment(i),
+          ),
+        }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "publicMenu/full-11"),
+        basePublicProduct({
+          id: "full-11",
+          optionGroupAssignments: Array.from({ length: 11 }, (_, i) =>
+            fullAssignment(i),
+          ),
+        }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "publicMenu/bad-key"),
+        basePublicProduct({
+          id: "bad-key",
+          optionGroupAssignments: [{ ...fullAssignment(0), extra: true }],
+        }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "publicMenu/bad-range"),
+        basePublicProduct({
+          id: "bad-range",
+          optionGroupAssignments: [
+            { ...fullAssignment(0), minSelections: 6, maxSelections: 5 },
+          ],
+        }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "publicMenu/tier2-bad-key"),
+        basePublicProduct({
+          id: "tier2-bad-key",
+          optionMode: "toppings",
+          includedToppings: 3,
+          maxSelectedOptions: 10,
+          optionGroupAssignments: Array.from({ length: 10 }, (_, i) =>
+            i === 9 ? { ...fullAssignment(i), extra: true } : fullAssignment(i),
+          ),
+        }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "publicMenu/tier2-bad-range"),
+        basePublicProduct({
+          id: "tier2-bad-range",
+          optionMode: "toppings",
+          includedToppings: 3,
+          maxSelectedOptions: 10,
+          optionGroupAssignments: Array.from({ length: 10 }, (_, i) =>
+            i === 9
+              ? { ...fullAssignment(i), minSelections: 6, maxSelections: 5 }
+              : fullAssignment(i),
+          ),
+        }),
+      ),
+    );
+  });
+
+  it("enforces publicMenu disabledSource, money, name length, and legacy topping count parity", async () => {
+    await seed({ "users/staff": { role: "staff", active: true } });
+    const staff = environment
+      .authenticatedContext("staff", passwordToken)
+      .firestore();
+
+    await assertSucceeds(
+      setDoc(
+        doc(staff, "publicMenu/discontinued"),
+        basePublicProduct({
+          id: "discontinued",
+          active: false,
+          disabledSource: "menu",
+        }),
+      ),
+    );
+    await assertSucceeds(
+      setDoc(
+        doc(staff, "publicMenu/soldout"),
+        basePublicProduct({
+          id: "soldout",
+          active: false,
+          disabledSource: "availability",
+        }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "publicMenu/active-with-source"),
+        basePublicProduct({
+          id: "active-with-source",
+          active: true,
+          disabledSource: "menu",
+        }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "publicMenu/invalid-source"),
+        basePublicProduct({
+          id: "invalid-source",
+          active: false,
+          disabledSource: "other",
+        }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "publicMenu/float-price"),
+        basePublicProduct({ id: "float-price", storefrontPrice: 59.5 }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "publicMenu/over-price"),
+        basePublicProduct({ id: "over-price", storefrontPrice: 5001 }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "publicMenu/neg-extra"),
+        basePublicProduct({ id: "neg-extra", extraNormalPrice: -5 }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "publicMenu/empty-name"),
+        basePublicProduct({ id: "empty-name", name: "" }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "publicMenu/long-name"),
+        basePublicProduct({ id: "long-name", name: "ก".repeat(121) }),
+      ),
+    );
+
+    // Legacy optionMode: "toppings" with includedToppings: 3
+    await assertSucceeds(
+      setDoc(
+        doc(staff, "publicMenu/legacy-assigned"),
+        basePublicProduct({
+          id: "legacy-assigned",
+          optionMode: "toppings",
+          includedToppings: 3,
+          maxSelectedOptions: 2,
+          optionGroupAssignments: [{ groupId: "sauce" }],
+        }),
+      ),
+    );
+    await assertSucceeds(
+      setDoc(
+        doc(staff, "publicMenu/legacy-archived-group"),
+        basePublicProduct({
+          id: "legacy-archived-group",
+          optionMode: "toppings",
+          includedToppings: 3,
+          maxSelectedOptions: 0,
+        }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "publicMenu/legacy-invalid-range"),
+        basePublicProduct({
+          id: "legacy-invalid-range",
+          optionMode: "toppings",
+          includedToppings: 3,
+          maxSelectedOptions: 2,
+        }),
+      ),
+    );
+  });
+
+  it("rejects forged priceBreakdown math and basePrice mismatch while allowing max 12-line batch", async () => {
+    await seedRuntime(true);
+    const allowedIds = Array.from({ length: 10 }, (_, i) => `o${i}`);
+    const allowedLabels = Array.from({ length: 10 }, (_, i) => `L${i}`);
+    await seed({
+      "publicSettings/customerRequestPolicy": {
+        schemaVersion: 3,
+        fingerprint: "fp-max",
+        productLimits: {
+          "plain-greek": {
+            minimum: 0,
+            maximum: 10,
+            allowedIds,
+            allowedLabels,
+          },
+        },
+      },
+      "publicProjectionControl/current": {
+        schemaVersion: 3,
+        fingerprint: "fp-max",
+        menuIds: ["plain-greek"],
+        optionGroupIds: ["toppings"],
+      },
+    });
+    const anon = environment
+      .authenticatedContext("customer-a", anonymousToken)
+      .firestore();
+
+    await assertFails(
+      writeCustomerRequest(
+        anon,
+        request("req-bad-breakdown", "customer-a", {
+          items: [
+            item("line-1", {
+              basePrice: 123,
+              unitPrice: 0,
+              lineTotal: 0,
+              priceBreakdown: {
+                basePrice: 123,
+                premiumIncludedSurcharge: 456,
+                extraToppingCharges: 789,
+                unitPrice: 0,
+              },
+            }),
+          ],
+          subtotal: 0,
+          total: 0,
+        }),
+      ),
+    );
+    await assertFails(
+      writeCustomerRequest(
+        anon,
+        request("req-base-mismatch", "customer-a", {
+          items: [
+            item("line-1", {
+              basePrice: 59,
+              unitPrice: 53,
+              lineTotal: 53,
+              priceBreakdown: {
+                basePrice: 53,
+                premiumIncludedSurcharge: 0,
+                extraToppingCharges: 0,
+                unitPrice: 53,
+              },
+            }),
+          ],
+          subtotal: 53,
+          total: 53,
+        }),
+      ),
+    );
+
+    const maxItems = Array.from({ length: 12 }, (_, i) =>
+      item(`line-${i}`, {
+        basePrice: 90,
+        selectedOptions: allowedLabels,
+        selectedOptionIds: allowedIds,
+        quantity: 2,
+        unitPrice: 100,
+        priceBreakdown: {
+          basePrice: 90,
+          premiumIncludedSurcharge: 5,
+          extraToppingCharges: 0,
+          unitPrice: 95,
+        },
+        lineTotal: 200,
+        toppingPackaging: "separated",
+        toppingPackagingLabel: "แยกท็อปปิ้ง",
+        packagingSurchargePerUnit: 5,
+        packagingSurchargeTotal: 10,
+        originalUnitPrice: 110,
+        discountAmount: 10,
+        finalUnitPrice: 100,
+        appliedPromotion: {
+          source: "store_default",
+          type: "fixed_baht",
+          value: 10,
+          channel: "walkInQr",
+        },
+      }),
+    );
+    await assertSucceeds(
+      writeCustomerRequest(
+        anon,
+        request("req-max-12", "customer-a", {
+          items: maxItems,
+          subtotal: 2400,
+          total: 2400,
+          itemCount: 24,
+        }),
+      ),
+    );
+  });
+
+  it("validates publicSettings/promotions storePromotion schema against private leaks and bad bounds", async () => {
+    await seed({ "users/staff": { role: "staff", active: true } });
+    const staff = environment
+      .authenticatedContext("staff", passwordToken)
+      .firestore();
+    const ref = doc(staff, "publicSettings/promotions");
+    const baseStore = {
+      enabled: true,
+      type: "percent",
+      value: 10,
+      scheduleMode: "manual",
+      applyToToppings: false,
+    };
+
+    await assertSucceeds(
+      setDoc(ref, {
+        schemaVersion: 1,
+        storePromotion: baseStore,
+        productOverrides: {},
+        choiceOverrides: {},
+      }),
+    );
+    await assertSucceeds(
+      setDoc(ref, {
+        schemaVersion: 1,
+        storePromotion: {
+          ...baseStore,
+          type: "fixed_baht",
+          value: 20,
+          scheduleMode: "date_range",
+          startDate: "2026-12-01",
+          endDate: "2026-12-31",
+        },
+        productOverrides: {},
+        choiceOverrides: {},
+      }),
+    );
+
+    const badStores = [
+      { ...baseStore, lineman: { type: "percent", value: 15 } },
+      { ...baseStore, grab: { type: "percent", value: 15 } },
+      { ...baseStore, updatedAt: "2026-12-30T00:00:00.000Z" },
+      { ...baseStore, channels: {} },
+      { ...baseStore, scheduleMode: "date_range" },
+      {
+        ...baseStore,
+        scheduleMode: "date_range",
+        startDate: "2026-12-31",
+        endDate: "2026-12-01",
+      },
+      { ...baseStore, type: "fixed_baht", value: 5001 },
+      { ...baseStore, type: "percent", value: 100 },
+      { ...baseStore, type: "percent", value: 0 },
+    ];
+    for (const storePromotion of badStores) {
+      await assertFails(
+        setDoc(ref, {
+          schemaVersion: 1,
+          storePromotion,
+          productOverrides: {},
+          choiceOverrides: {},
+        }),
+      );
+    }
+  });
+
+  it("hardens staff confirmation payment validation, order queueNumber immutability, counters, and settings list bounds", async () => {
+    await seed({
+      "users/staff": { role: "staff", active: true },
+      "customerOrderRequests/req-confirm": storedRequest("req-confirm"),
+      "orders/20260714-001": order(),
+      "counters/2026-07-14": { lastSequence: 1 },
+      "settings/promotions": { storePromotion: { enabled: false } },
+    });
+    const staff = environment
+      .authenticatedContext("staff", passwordToken)
+      .firestore();
+
+    const confirmPayload = (overrides: Record<string, unknown>) => ({
+      ...storedRequest("req-confirm"),
+      status: acceptedByShop,
+      confirmedOrderId: "20260714-001",
+      queueNumber: "Q001",
+      paymentMethod: "สด",
+      paymentMethods: ["สด"],
+      linePaymentMethods: { "line-1": "สด" },
+      confirmedAt: "2026-07-14T00:01:00.000Z",
+      updatedAt: "2026-07-14T00:01:00.000Z",
+      ...overrides,
+    });
+    await assertFails(
+      setDoc(
+        doc(staff, "customerOrderRequests/req-confirm"),
+        confirmPayload({ paymentMethods: [] }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "customerOrderRequests/req-confirm"),
+        confirmPayload({ paymentMethods: ["Platform"] }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(staff, "customerOrderRequests/req-confirm"),
+        confirmPayload({ linePaymentMethods: {} }),
+      ),
+    );
+
+    await assertFails(
+      setDoc(
+        doc(staff, "orders/20260714-001"),
+        order({ queueNumber: "Q002" }),
+      ),
+    );
+    await assertSucceeds(
+      setDoc(
+        doc(staff, "orders/20260714-001"),
+        order({ status: "completed", customerName: "ลูกค้าแก้ไข" }),
+      ),
+    );
+
+    await assertSucceeds(
+      getDocs(query(collection(staff, "counters"), limit(100))),
+    );
+    await assertFails(getDocs(collection(staff, "counters")));
+    await assertFails(
+      getDocs(query(collection(staff, "counters"), limit(101))),
+    );
+    await assertSucceeds(
+      setDoc(doc(staff, "counters/2026-07-15"), { lastSequence: 0 }),
+    );
+    await assertFails(
+      setDoc(doc(staff, "counters/2026-07-15"), { lastSequence: -1 }),
+    );
+    await assertFails(
+      setDoc(doc(staff, "counters/2026-07-15"), { lastSequence: 1.5 }),
+    );
+
+    await assertSucceeds(getDoc(doc(staff, "settings/promotions")));
+    await assertFails(getDocs(query(collection(staff, "settings"), limit(1))));
   });
 });
