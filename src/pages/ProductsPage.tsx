@@ -169,6 +169,11 @@ export default function ProductsPage() {
   const [saved, setSaved] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [assignmentValidationError, setAssignmentValidationError] =
+    useState("");
+  useEffect(() => {
+    setAssignmentValidationError("");
+  }, [editing?.id]);
   const [pendingProductIds, setPendingProductIds] = useState<Set<string>>(
     () => new Set(),
   );
@@ -392,17 +397,27 @@ export default function ProductsPage() {
       setSaveError(promoErrors.join(" • "));
       return;
     }
+    if (assignmentValidationError) {
+      setSaveError(assignmentValidationError);
+      return;
+    }
     try {
       setSaving(true);
       setSaveError("");
-      if (nextProduct.optionGroupAssignments !== undefined)
-        normalizeProductOptionGroupAssignments(
-          nextProduct.optionGroupAssignments,
-        );
-      productSelectedOptionLimits(nextProduct, optionGroups);
-      const productToSave: Product = nextProduct.active
-        ? { ...nextProduct, disabledSource: undefined }
-        : nextProduct;
+      const normalizedAssignments =
+        nextProduct.optionGroupAssignments !== undefined
+          ? normalizeProductOptionGroupAssignments(
+              nextProduct.optionGroupAssignments,
+            )
+          : undefined;
+      const normalizedProduct: Product =
+        normalizedAssignments !== undefined
+          ? { ...nextProduct, optionGroupAssignments: normalizedAssignments }
+          : nextProduct;
+      productSelectedOptionLimits(normalizedProduct, optionGroups);
+      const productToSave: Product = normalizedProduct.active
+        ? { ...normalizedProduct, disabledSource: undefined }
+        : normalizedProduct;
       await saveProduct(productToSave);
       setOptimisticProductState((current) => ({ ...current }));
       if (editingCategory) {
@@ -1657,6 +1672,7 @@ export default function ProductsPage() {
                     onChange={(assignments) =>
                       change("optionGroupAssignments", assignments)
                     }
+                    onValidationChange={setAssignmentValidationError}
                     optionGroups={optionGroups}
                     product={editing}
                     showLegacyFields={showLegacyFields}
@@ -1929,7 +1945,11 @@ export default function ProductsPage() {
                     </details>
                   )}
 
-                {saveError && <p className="validation">{saveError}</p>}
+                {saveError && (
+                  <p className="validation" role="alert">
+                    {saveError}
+                  </p>
+                )}
                 </div>
                 <div className="v4-modal-foot">
                   <button

@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   catalogueAdminErrorMessage,
   resolveCatalogueDraftIds,
+  sameOptionGroup,
 } from "../catalogueAdmin";
 import { useShowLegacyFields } from "../devMode";
 import {
@@ -22,7 +23,10 @@ import {
   normalizePackagingPricing,
   validatePackagingPricing,
 } from "../lib";
-import { fallbackOptionGroups } from "../optionCatalogue";
+import {
+  fallbackOptionGroups,
+  normalizeOptionGroup,
+} from "../optionCatalogue";
 import { useData } from "../store";
 import {
   applyIdOrder,
@@ -133,13 +137,81 @@ const newChoice = (index: number): OptionChoice => ({
   everUsed: false,
 });
 
-function createStableFloatingId(name: string): string {
+export function createStableFloatingId(name: string): string {
+  const stamp = Date.now().toString(36);
+  const maxSlugLength = Math.max(1, 120 - "choice-".length - 1 - stamp.length);
   const slug = name
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-  return slug ? `choice-${slug}-${Date.now().toString(36)}` : `choice-${Date.now().toString(36)}`;
+    .replace(/^-|-$/g, "")
+    .slice(0, maxSlugLength)
+    .replace(/-+$/g, "");
+  return slug ? `choice-${slug}-${stamp}` : `choice-${stamp}`;
+}
+
+function matchesIgnoringEverUsedPromotion(
+  expected: OptionGroup,
+  actual: OptionGroup,
+): boolean {
+  const exp = normalizeOptionGroup(expected);
+  const act = normalizeOptionGroup(actual);
+  if (
+    exp.id !== act.id ||
+    exp.displayName !== act.displayName ||
+    exp.active !== act.active ||
+    exp.displayOrder !== act.displayOrder ||
+    exp.required !== act.required ||
+    exp.minSelections !== act.minSelections ||
+    exp.maxSelections !== act.maxSelections ||
+    exp.allowDuplicates !== act.allowDuplicates ||
+    exp.pricingMode !== act.pricingMode ||
+    exp.choices.length !== act.choices.length
+  )
+    return false;
+  const actById = new Map(act.choices.map((c) => [c.id, c]));
+  return exp.choices.every((expChoice) => {
+    const actChoice = actById.get(expChoice.id);
+    if (!actChoice) return false;
+    if (expChoice.everUsed && !actChoice.everUsed) return false;
+    const { everUsed: _e1, ...expRest } = expChoice;
+    const { everUsed: _e2, ...actRest } = actChoice;
+    void _e1;
+    void _e2;
+    return JSON.stringify(expRest) === JSON.stringify(actRest);
+  });
+}
+
+export function buildUndoOptionGroupSave(
+  before: OptionGroup,
+  after: OptionGroup,
+  committed?: OptionGroup,
+  live?: OptionGroup,
+): { next: OptionGroup; previous: OptionGroup } {
+  const candidate = live ?? committed;
+  const previous =
+    candidate && matchesIgnoringEverUsedPromotion(after, candidate)
+      ? candidate
+      : committed && matchesIgnoringEverUsedPromotion(after, committed)
+        ? committed
+        : after;
+  const committedEverUsedById = new Map(
+    previous.choices.map((c) => [c.id, c.everUsed]),
+  );
+  const beforeIds = new Set(before.choices.map((c) => c.id));
+  const nextChoices: OptionChoice[] = [
+    ...before.choices.map((c) => ({
+      ...c,
+      everUsed: c.everUsed || committedEverUsedById.get(c.id) === true,
+    })),
+    ...previous.choices
+      .filter((c) => !beforeIds.has(c.id))
+      .map((c) => ({ ...c, active: false })),
+  ];
+  return {
+    next: { ...before, choices: nextChoices },
+    previous,
+  };
 }
 
 function ReadOnlyChannelStrip({ choice }: { choice: OptionChoice }) {
@@ -231,6 +303,9 @@ export default function OptionGroupManager({
   };
   const [error, setError] = useState("");
   const [choiceError, setChoiceError] = useState("");
+  const [pickerError, setPickerError] = useState("");
+  const optionGroupsRef = useRef(optionGroups);
+  optionGroupsRef.current = optionGroups;
 
   const poolReorder = useReorderDraft();
   const groupReorder = useReorderDraft();
@@ -462,13 +537,22 @@ export default function OptionGroupManager({
       setSaving(true);
       setError("");
       const resolved = resolveCatalogueDraftIds(editor.draft, optionGroups);
-      await saveOptionGroup(resolved, editor.original);
+      const committed =
+        (await saveOptionGroup(resolved, editor.original)) ?? undefined;
       setEditor(null);
       if (archivesGroup || archivesChoices) {
         showStaffToast({
           message: `บันทึกและเก็บถาวรรายการใน "${resolved.displayName}" แล้ว`,
           onUndo: prevOriginal
-            ? () => saveOptionGroup(prevOriginal, resolved)
+            ? async () => {
+                const { next, previous } = buildUndoOptionGroupSave(
+                  prevOriginal,
+                  resolved,
+                  committed,
+                  optionGroupsRef.current.find((g) => g.id === resolved.id),
+                );
+                await saveOptionGroup(next, previous);
+              }
             : undefined,
         });
       }
@@ -589,8 +673,8 @@ export default function OptionGroupManager({
       setChoiceSaving(true);
       setChoiceError("");
 
-      // Propagate updates to every Firestore group containing this availabilityId,
-      // saving the directly edited group first.
+      // Propagate metadata updates to every Firestore group containing this availabilityId,
+      // saving the directly edited group first without waking unlinked (active: false) copies.
       const matchedGroups = optionGroups.filter((g) =>
         g.choices.some(
           (c) =>
@@ -608,25 +692,39 @@ export default function OptionGroupManager({
             ]
           : matchedGroups;
 
+      const updatedByGroupId = new Map<string, OptionGroup>();
       for (const grp of targetGroups) {
         const nextChoices = grp.choices.map((c) => {
           const matches =
             c.id === choiceEditor.choice.id ||
             (c.availabilityId ?? c.id) === key;
           if (!matches) return c;
+          const isDirectCardChoice =
+            choiceEditor.source === "card" &&
+            grp.id === choiceEditor.group?.id &&
+            c.id === choiceEditor.choice.id;
           return {
             ...c,
             name: patchedChoice.name,
             classification: patchedChoice.classification,
             surcharge: patchedChoice.surcharge,
             channelSurcharges: patchedChoice.channelSurcharges,
-            active:
-              choiceEditor.source === "card" && grp.id !== choiceEditor.group?.id
+            active: isDirectCardChoice
+              ? patchedChoice.active
+              : choiceEditor.source === "card"
                 ? c.active
-                : patchedChoice.active,
+                : c.active
+                  ? patchedChoice.active
+                  : false,
           };
         });
-        await saveOptionGroup({ ...grp, choices: nextChoices }, grp);
+        const nextGroup: OptionGroup = { ...grp, choices: nextChoices };
+        if (!sameOptionGroup(grp, nextGroup)) {
+          const committed = (await saveOptionGroup(nextGroup, grp)) ?? nextGroup;
+          updatedByGroupId.set(grp.id, committed);
+        } else {
+          updatedByGroupId.set(grp.id, grp);
+        }
       }
 
       // Update floating pool copy only after all Firestore group commits succeed.
@@ -637,10 +735,41 @@ export default function OptionGroupManager({
         updateFloatingChoices(
           floatingChoices.map((c) =>
             (c.availabilityId ?? c.id) === key
-              ? { ...c, ...patchedChoice, id: c.id, availabilityId: key }
+              ? {
+                  ...c,
+                  ...patchedChoice,
+                  id: c.id,
+                  availabilityId: key,
+                  active:
+                    choiceEditor.source === "card"
+                      ? c.active
+                      : patchedChoice.active,
+                }
               : c,
           ),
         );
+      } else if (choiceEditor.source === "pool" && patchedChoice.active) {
+        const hasActiveInAnyGroup = optionGroups.some((grp) => {
+          const effectiveGrp = updatedByGroupId.get(grp.id) ?? grp;
+          return (
+            effectiveGrp.active &&
+            effectiveGrp.choices.some(
+              (c) => c.active && (c.availabilityId ?? c.id) === key,
+            )
+          );
+        });
+        if (!hasActiveInAnyGroup) {
+          updateFloatingChoices([
+            ...floatingChoices,
+            {
+              ...patchedChoice,
+              id: choiceEditor.choice.id,
+              availabilityId: key,
+              active: true,
+              displayOrder: floatingChoices.length,
+            },
+          ]);
+        }
       }
 
       setChoiceEditor(null);
@@ -667,28 +796,35 @@ export default function OptionGroupManager({
   ) => {
     if (archiveBusyKey) return;
     const prevFloatingChoices = structuredClone(floatingChoices);
-    const pairs: Array<{ before: OptionGroup; after: OptionGroup }> = [];
-    for (const grp of optionGroups) {
-      const hasChoice = grp.choices.some(
-        (c) => (c.availabilityId ?? c.id) === entry.key,
-      );
-      if (!hasChoice) continue;
-      const before = structuredClone(grp);
-      const after: OptionGroup = {
-        ...grp,
-        choices: grp.choices.map((c) =>
-          (c.availabilityId ?? c.id) === entry.key
-            ? { ...c, active: nextActive }
-            : c,
-        ),
-      };
-      pairs.push({ before, after });
+    const pairs: Array<{
+      before: OptionGroup;
+      after: OptionGroup;
+      committed?: OptionGroup;
+    }> = [];
+    if (!nextActive) {
+      for (const grp of optionGroups) {
+        const hasActiveChoice = grp.choices.some(
+          (c) => c.active && (c.availabilityId ?? c.id) === entry.key,
+        );
+        if (!hasActiveChoice) continue;
+        const before = structuredClone(grp);
+        const after: OptionGroup = {
+          ...grp,
+          choices: grp.choices.map((c) =>
+            c.active && (c.availabilityId ?? c.id) === entry.key
+              ? { ...c, active: false }
+              : c,
+          ),
+        };
+        pairs.push({ before, after });
+      }
     }
     try {
       setArchiveBusyKey(entry.key);
       setError("");
-      for (const { before, after } of pairs) {
-        await saveOptionGroup(after, before);
+      for (const pair of pairs) {
+        pair.committed =
+          (await saveOptionGroup(pair.after, pair.before)) ?? undefined;
       }
       const existsInFloating = prevFloatingChoices.some(
         (c) => (c.availabilityId ?? c.id) === entry.key,
@@ -701,6 +837,15 @@ export default function OptionGroupManager({
               : c,
           ),
         );
+      } else if (nextActive) {
+        updateFloatingChoices([
+          ...prevFloatingChoices,
+          {
+            ...entry.choice,
+            active: true,
+            availabilityId: entry.key,
+          },
+        ]);
       }
       showStaffToast({
         message: nextActive
@@ -709,8 +854,14 @@ export default function OptionGroupManager({
         durationMs: withUndo ? 5000 : 2500,
         onUndo: withUndo
           ? async () => {
-              for (const { before, after } of pairs) {
-                await saveOptionGroup(before, after);
+              for (const pair of pairs) {
+                const { next, previous } = buildUndoOptionGroupSave(
+                  pair.before,
+                  pair.after,
+                  pair.committed,
+                  optionGroupsRef.current.find((g) => g.id === pair.before.id),
+                );
+                await saveOptionGroup(next, previous);
               }
               updateFloatingChoices(prevFloatingChoices);
             }
@@ -795,6 +946,7 @@ export default function OptionGroupManager({
     const selectedSet = new Set(selectedKeys);
     try {
       setPickerSaving(true);
+      setPickerError("");
       setError("");
       const existingByKey = new Map(
         pickerGroup.choices.map((c) => [c.availabilityId ?? c.id, c]),
@@ -885,13 +1037,14 @@ export default function OptionGroupManager({
         if (changed) updateFloatingChoices(nextFloating);
       }
 
+      setPickerError("");
       setPickerGroup(null);
       showStaffToast({
         message: `บันทึกสมาชิกกลุ่ม ${pickerGroup.displayName} แล้ว${addedKeys.length ? ` (+${addedKeys.length})` : ""}`,
         durationMs: 3000,
       });
     } catch (cause) {
-      setError(
+      setPickerError(
         catalogueAdminErrorMessage(
           cause,
           "ไม่สามารถบันทึกสมาชิกในกลุ่มได้ กรุณาลองใหม่",
@@ -1362,7 +1515,10 @@ export default function OptionGroupManager({
                       type="button"
                       className="v4-btn v4-btn-primary v4-compact-action"
                       disabled={groupReorder.active || isMemberReordering}
-                      onClick={() => setPickerGroup(structuredClone(group))}
+                      onClick={() => {
+                        setPickerError("");
+                        setPickerGroup(structuredClone(group));
+                      }}
                     >
                       <Users size={15} /> เลือกสมาชิกในกลุ่ม
                     </button>
@@ -2028,7 +2184,11 @@ export default function OptionGroupManager({
           group={pickerGroup}
           pool={choicePool}
           busy={pickerSaving}
-          onClose={() => setPickerGroup(null)}
+          error={pickerError}
+          onClose={() => {
+            setPickerError("");
+            setPickerGroup(null);
+          }}
           onSave={handleSaveGroupMembers}
         />
       )}

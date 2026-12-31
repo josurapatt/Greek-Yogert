@@ -57,6 +57,7 @@ import {
   fallbackOptionGroups,
   mergeOptionGroupsWithFallback,
   normalizeOptionGroup,
+  normalizeProductOptionGroupAssignments,
 } from "./optionCatalogue";
 import {
   readPrivateOptionGroups,
@@ -266,7 +267,10 @@ interface DataValue {
   ): Promise<void>;
   setOrderStatus(id: string, status: ShopOrder["status"]): Promise<void>;
   saveProduct(product: Product): Promise<void>;
-  saveOptionGroup(group: OptionGroup, previous?: OptionGroup): Promise<void>;
+  saveOptionGroup(
+    group: OptionGroup,
+    previous?: OptionGroup,
+  ): Promise<OptionGroup | void>;
   savePromotions(next: PromotionsSettings): Promise<void>;
   savePackagingPricing(next: SeparatedPackagingPricing): Promise<void>;
   setToppingAvailability(id: string, available: boolean): Promise<void>;
@@ -278,6 +282,98 @@ interface DataValue {
     packagingPricing?: SeparatedPackagingPricing;
   }): Promise<void>;
 }
+
+const VALID_ORDER_STATUSES = new Set<ShopOrder["status"]>([
+  "pending",
+  "completed",
+  "cancelled",
+]);
+
+function isPlainObjectRecord(
+  value: unknown,
+): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+export function validateBackupOrders(orders: unknown[]): ShopOrder[] {
+  const seenIds = new Set<string>();
+  const validated: ShopOrder[] = [];
+  for (let index = 0; index < orders.length; index += 1) {
+    const raw = orders[index];
+    const orderError = (reason?: string) =>
+      new Error(
+        `ข้อมูลออเดอร์ในไฟล์สำรองไม่ถูกต้อง (รายการที่ ${index + 1}${reason ? `: ${reason}` : ""})`,
+      );
+    if (!isPlainObjectRecord(raw)) throw orderError("รูปแบบไม่ใช่ object");
+    if (
+      typeof raw.id !== "string" ||
+      raw.id.length === 0 ||
+      raw.id.includes("/")
+    )
+      throw orderError("id ไม่ถูกต้อง");
+    if (seenIds.has(raw.id)) throw orderError("id ซ้ำกัน");
+    seenIds.add(raw.id);
+    if (typeof raw.queueNumber !== "string" || raw.queueNumber.length === 0)
+      throw orderError("queueNumber ไม่ถูกต้อง");
+    if (
+      typeof raw.businessDate !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(raw.businessDate)
+    )
+      throw orderError("businessDate ไม่ถูกต้อง");
+    if (typeof raw.customerName !== "string")
+      throw orderError("customerName ไม่ถูกต้อง");
+    if (
+      typeof raw.status !== "string" ||
+      !VALID_ORDER_STATUSES.has(raw.status as ShopOrder["status"])
+    )
+      throw orderError("status ไม่ถูกต้อง");
+    if (
+      !Array.isArray(raw.items) ||
+      raw.items.length === 0 ||
+      raw.items.some((item) => !isPlainObjectRecord(item))
+    )
+      throw orderError("items ไม่ถูกต้อง");
+    if (typeof raw.subtotal !== "number" || !Number.isFinite(raw.subtotal))
+      throw orderError("subtotal ไม่ถูกต้อง");
+    if (typeof raw.discount !== "number" || !Number.isFinite(raw.discount))
+      throw orderError("discount ไม่ถูกต้อง");
+    if (
+      typeof raw.total !== "number" ||
+      !Number.isFinite(raw.total) ||
+      raw.total < 0
+    )
+      throw orderError("total ไม่ถูกต้อง");
+    if (typeof raw.createdAt !== "string" || raw.createdAt.length === 0)
+      throw orderError("createdAt ไม่ถูกต้อง");
+    try {
+      toFirestoreData(raw);
+    } catch {
+      throw orderError("ข้อมูลมีค่า undefined ใน array");
+    }
+    validated.push(raw as unknown as ShopOrder);
+  }
+  return validated;
+}
+
+export function deriveBackupCounterSequences(
+  orders: ShopOrder[],
+): Map<string, number> {
+  const maxByDate = new Map<string, number>();
+  for (const order of orders) {
+    const queueMatch = order.queueNumber.match(/^[Qq](\d+)$/);
+    const idMatch = queueMatch ? null : order.id.match(/-(\d+)$/);
+    const rawDigits = queueMatch?.[1] ?? idMatch?.[1];
+    if (!rawDigits) continue;
+    const seq = Number.parseInt(rawDigits, 10);
+    if (!Number.isInteger(seq) || seq <= 0) continue;
+    const current = maxByDate.get(order.businessDate) ?? 0;
+    if (seq > current) maxByDate.set(order.businessDate, seq);
+  }
+  return maxByDate;
+}
+
 const DataContext = createContext<DataValue | null>(null);
 const PRODUCTS_KEY = "gym-products-v1";
 const ORDERS_KEY = "gym-orders-v1";
@@ -716,32 +812,35 @@ export function DataProvider({ children }: { children: ReactNode }) {
     ) => {
       const plan = publicProjectionWritePlan(current, next);
       plan.menuIds.forEach((id) =>
-        transaction.set(doc(firestore, "publicMenu", id), next.menu[id]),
+        transaction.set(
+          doc(firestore, "publicMenu", id),
+          toFirestoreData(next.menu[id]),
+        ),
       );
       plan.optionGroupIds.forEach((id) =>
         transaction.set(
           doc(firestore, "publicOptionGroups", id),
-          next.optionGroups[id],
+          toFirestoreData(next.optionGroups[id]),
         ),
       );
       if (plan.updatePromotions)
         transaction.set(
           doc(firestore, "publicSettings", "promotions"),
-          next.promotions,
+          toFirestoreData(next.promotions),
         );
       if (plan.updatePackagingPricing)
         transaction.set(
           doc(firestore, "publicSettings", "packagingPricing"),
-          next.packagingPricing,
+          toFirestoreData(next.packagingPricing),
         );
       if (!plan.updatePolicyAndControl) return;
       transaction.set(
         doc(firestore, "publicSettings", "customerRequestPolicy"),
-        next.requestPolicy,
+        toFirestoreData(next.requestPolicy),
       );
       transaction.set(
         doc(firestore, "publicProjectionControl", publicProjectionControlId),
-        next.control,
+        toFirestoreData(next.control),
       );
     },
     [],
@@ -750,6 +849,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const saveProduct = useCallback(
     async (product: Product) => {
     const normalized = normalizeProduct(product);
+    if (normalized.optionGroupAssignments !== undefined) {
+      normalized.optionGroupAssignments =
+        normalizeProductOptionGroupAssignments(
+          normalized.optionGroupAssignments,
+        );
+    }
     if (db) {
       const firestore = db;
       return catalogueWriteQueueRef.current.enqueue(() => {
@@ -918,6 +1023,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
               normalizeProduct(entry.data() as Product),
             );
             let committedCatalogue: OptionGroup[] = catalogue;
+            let committedGroup: OptionGroup = normalized;
             await runTransaction(firestore, async (transaction) => {
               const availabilityRef = doc(
                 firestore,
@@ -984,6 +1090,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 products: currentProducts,
               });
               committedCatalogue = prepared.catalogue;
+              committedGroup = prepared.group;
               const projection = buildPublicProjection(
                 currentProducts,
                 canonicalAvailability,
@@ -996,6 +1103,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 firestore,
                 prepared.group,
                 currentGroup,
+                { parentSnapshot: persistedGroup },
               );
               writePublicProjectionChanges(
                 transaction,
@@ -1006,6 +1114,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             });
             optionGroupsRef.current = committedCatalogue;
             setOptionGroups(committedCatalogue);
+            return committedGroup;
           }),
           CATALOGUE_WRITE_TIMEOUT_MS,
         ),
@@ -1018,6 +1127,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         products,
       });
       setOptionGroups(prepared.catalogue);
+      return prepared.group;
     }
     },
     [
@@ -1358,11 +1468,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
       packagingPricing?: SeparatedPackagingPricing;
     }) => {
     if (
+      !data ||
+      typeof data !== "object" ||
       !Array.isArray(data.products) ||
       !Array.isArray(data.orders) ||
       (data.optionGroups !== undefined && !Array.isArray(data.optionGroups))
     )
       throw new Error("รูปแบบไฟล์สำรองไม่ถูกต้อง");
+    const validatedOrders = validateBackupOrders(data.orders);
     await catalogueWriteQueueRef.current.enqueue(async () => {
       if (db) {
         const firestore = db;
@@ -1464,6 +1577,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
           ),
         );
         writer.set(
+          doc(firestore, "publicSettings", "toppingAvailability"),
+          { availability: projection.availability } as unknown as DocumentData,
+        );
+        writer.set(
           doc(firestore, "publicSettings", "promotions"),
           projection.promotions as unknown as DocumentData,
         );
@@ -1507,6 +1624,37 @@ export function DataProvider({ children }: { children: ReactNode }) {
         productsRef.current = prepared.products;
         optionGroupsRef.current = prepared.catalogue;
 
+        const counterEntries = [
+          ...deriveBackupCounterSequences(validatedOrders).entries(),
+        ];
+        for (let index = 0; index < counterEntries.length; index += 20) {
+          await Promise.all(
+            counterEntries
+              .slice(index, index + 20)
+              .map(([date, importedMaxSeq]) =>
+                runTransaction(firestore, async (transaction) => {
+                  const counterRef = doc(firestore, "counters", date);
+                  const snapshot = await transaction.get(counterRef);
+                  const rawSeq = snapshot.data()?.lastSequence;
+                  const existingSeq =
+                    snapshot.exists() &&
+                    typeof rawSeq === "number" &&
+                    Number.isInteger(rawSeq) &&
+                    rawSeq >= 0
+                      ? rawSeq
+                      : 0;
+                  const nextSequence = Math.max(existingSeq, importedMaxSeq);
+                  if (!snapshot.exists() || nextSequence > existingSeq) {
+                    transaction.set(counterRef, {
+                      lastSequence: nextSequence,
+                      updatedAt: new Date().toISOString(),
+                    });
+                  }
+                }),
+              ),
+          );
+        }
+
         const restoreOrder = async (order: ShopOrder) => {
           const orderRef = doc(firestore, "orders", order.id);
           const snapshot = await getDoc(orderRef);
@@ -1524,9 +1672,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
           }
           await setDoc(orderRef, sanitized);
         };
-        for (let index = 0; index < data.orders.length; index += 20) {
+        for (let index = 0; index < validatedOrders.length; index += 20) {
           await Promise.all(
-            data.orders.slice(index, index + 20).map(restoreOrder),
+            validatedOrders.slice(index, index + 20).map(restoreOrder),
           );
         }
         return;
@@ -1545,7 +1693,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         setPromotions(normalizePromotionsSettings(data.promotions));
       if (data.packagingPricing)
         setPackagingPricing(normalizePackagingPricing(data.packagingPricing));
-      setOrders(data.orders);
+      setOrders(validatedOrders);
     });
     },
     [optionGroups],

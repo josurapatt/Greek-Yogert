@@ -14,6 +14,7 @@ interface GroupMemberPickerModalProps {
   group: OptionGroup;
   pool: PoolChoiceEntry[];
   busy?: boolean;
+  error?: string;
   onClose: () => void;
   onSave: (selectedKeys: string[]) => void | Promise<void>;
 }
@@ -22,6 +23,7 @@ export default function GroupMemberPickerModal({
   group,
   pool,
   busy = false,
+  error = "",
   onClose,
   onSave,
 }: GroupMemberPickerModalProps) {
@@ -147,6 +149,11 @@ export default function GroupMemberPickerModal({
               })
             )}
           </div>
+          {error && (
+            <p className="validation" role="alert">
+              {error}
+            </p>
+          )}
         </div>
 
         <div className="v4-modal-foot">

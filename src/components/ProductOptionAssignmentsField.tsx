@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useShowLegacyFields } from "../devMode";
 import {
   legacyProductOptionGroupAssignments,
+  maxOptionGroupsPerProduct,
   normalizeProductOptionGroupAssignments,
 } from "../optionCatalogue";
 import type {
@@ -15,6 +16,7 @@ interface Props {
   optionGroups: OptionGroup[];
   showLegacyFields?: boolean;
   onChange(assignments: ProductOptionGroupAssignment[] | undefined): void;
+  onValidationChange?(error: string): void;
 }
 
 function parseLimitText(raw: string): {
@@ -39,13 +41,17 @@ function AssignmentLimitInputs({
   group,
   assignment,
   onUpdate,
+  onErrorChange,
 }: {
   productId: string;
   group: OptionGroup;
   assignment: ProductOptionGroupAssignment;
   onUpdate(patch: Partial<ProductOptionGroupAssignment>): void;
+  onErrorChange(groupId: string, error: string): void;
 }) {
-  const resolvedMin = assignment.minSelections ?? group.minSelections;
+  const resolvedRequired = assignment.required ?? group.required;
+  const resolvedMin =
+    assignment.minSelections ?? (resolvedRequired ? group.minSelections : 0);
   const resolvedMax = assignment.maxSelections ?? group.maxSelections;
   const [minRaw, setMinRaw] = useState(String(resolvedMin));
   const [maxRaw, setMaxRaw] = useState(String(resolvedMax));
@@ -75,16 +81,37 @@ function AssignmentLimitInputs({
       ? "จำนวนเลือกขั้นต่ำต้องไม่มากกว่าจำนวนเลือกสูงสุด"
       : "";
 
+  const inputError = minParse.error
+    ? `จำนวนเลือกขั้นต่ำ${minParse.error}`
+    : maxParse.error
+      ? `จำนวนเลือกสูงสุด${maxParse.error}`
+      : rangeError;
+
+  useEffect(() => {
+    onErrorChange(group.id, inputError);
+  }, [group.id, inputError, onErrorChange]);
+
+  useEffect(() => {
+    return () => {
+      onErrorChange(group.id, "");
+    };
+  }, [group.id, onErrorChange]);
+
   return (
     <div className="assignment-limits">
       <label>
         จำเป็นต้องเลือก
         <input
-          checked={assignment.required ?? group.required}
+          checked={resolvedRequired}
           type="checkbox"
           onChange={(event) =>
             onUpdate({
               required: event.target.checked,
+              ...(!event.target.checked &&
+              assignment.minSelections !== undefined &&
+              assignment.minSelections > 0
+                ? { minSelections: undefined }
+                : {}),
             })
           }
         />
@@ -145,9 +172,62 @@ export default function ProductOptionAssignmentsField({
   optionGroups,
   showLegacyFields: showLegacyFieldsProp,
   onChange,
+  onValidationChange,
 }: Props) {
   const sessionLegacyFields = useShowLegacyFields();
   const showLegacyFields = showLegacyFieldsProp ?? sessionLegacyFields;
+  const [groupErrors, setGroupErrors] = useState<Record<string, string>>({});
+  const onValidationChangeRef = useRef(onValidationChange);
+  onValidationChangeRef.current = onValidationChange;
+
+  const handleGroupError = useCallback((groupId: string, message: string) => {
+    setGroupErrors((prev) => {
+      if (!message && !(groupId in prev)) return prev;
+      if (prev[groupId] === message) return prev;
+      const next = { ...prev };
+      if (message) next[groupId] = message;
+      else delete next[groupId];
+      return next;
+    });
+  }, []);
+
+  const hasAssignments = product.optionGroupAssignments !== undefined;
+  let assignments: ProductOptionGroupAssignment[] = [];
+  let assignmentError = "";
+  if (hasAssignments) {
+    try {
+      assignments = normalizeProductOptionGroupAssignments(
+        product.optionGroupAssignments!,
+      );
+    } catch {
+      assignments = [];
+      assignmentError =
+        "ข้อมูลการผูกกลุ่มตัวเลือกไม่ถูกต้อง กรุณาตรวจสอบเงื่อนไขแล้วบันทึกใหม่";
+    }
+  }
+
+  const activeError = !hasAssignments
+    ? ""
+    : assignmentError ||
+      assignments
+        .map((entry) => groupErrors[entry.groupId] ?? "")
+        .find(Boolean) ||
+      "";
+
+  useEffect(() => {
+    setGroupErrors({});
+  }, [product.id, hasAssignments]);
+
+  useEffect(() => {
+    onValidationChangeRef.current?.(activeError);
+  }, [activeError]);
+
+  useEffect(() => {
+    return () => {
+      onValidationChangeRef.current?.("");
+    };
+  }, []);
+
   const legacyModeLabel =
     product.optionMode === "toppings"
       ? "ท็อปปิ้ง"
@@ -155,7 +235,7 @@ export default function ProductOptionAssignmentsField({
         ? "รสกราโนล่า"
         : "ไม่มีตัวเลือก";
 
-  if (product.optionGroupAssignments === undefined)
+  if (!hasAssignments)
     return (
       <fieldset className="wide assignment-fieldset">
         <legend>กลุ่มตัวเลือกที่ผูกกับสินค้า</legend>
@@ -174,29 +254,27 @@ export default function ProductOptionAssignmentsField({
       </fieldset>
     );
 
-  let assignments: ProductOptionGroupAssignment[];
-  let assignmentError = "";
-  try {
-    assignments = normalizeProductOptionGroupAssignments(
-      product.optionGroupAssignments,
-    );
-  } catch {
-    assignments = [];
-    assignmentError =
-      "ข้อมูลการผูกกลุ่มตัวเลือกไม่ถูกต้อง กรุณาตรวจสอบเงื่อนไขแล้วบันทึกใหม่";
-  }
-
   const update = (
     groupId: string,
     patch: Partial<ProductOptionGroupAssignment>,
   ) =>
     onChange(
-      assignments.map((assignment) =>
-        assignment.groupId === groupId
-          ? { ...assignment, ...patch }
-          : assignment,
-      ),
+      assignments.map((assignment) => {
+        if (assignment.groupId !== groupId) return assignment;
+        const next: ProductOptionGroupAssignment = { ...assignment, ...patch };
+        if ("choiceIds" in patch && patch.choiceIds === undefined)
+          delete next.choiceIds;
+        if ("required" in patch && patch.required === undefined)
+          delete next.required;
+        if ("minSelections" in patch && patch.minSelections === undefined)
+          delete next.minSelections;
+        if ("maxSelections" in patch && patch.maxSelections === undefined)
+          delete next.maxSelections;
+        return next;
+      }),
     );
+
+  const atGroupLimit = assignments.length >= maxOptionGroupsPerProduct;
 
   const visibleGroups = [...optionGroups]
     .filter((group) => {
@@ -236,9 +314,16 @@ export default function ProductOptionAssignmentsField({
               <label className="inline-check">
                 <input
                   checked={assigned}
-                  disabled={!group.active && !assigned}
+                  disabled={
+                    (!group.active && !assigned) || (!assigned && atGroupLimit)
+                  }
                   type="checkbox"
                   onChange={(event) => {
+                    if (
+                      event.target.checked &&
+                      assignments.length >= maxOptionGroupsPerProduct
+                    )
+                      return;
                     if (
                       !event.target.checked &&
                       !window.confirm(
@@ -266,6 +351,7 @@ export default function ProductOptionAssignmentsField({
                     group={group}
                     assignment={assignment}
                     onUpdate={(patch) => update(group.id, patch)}
+                    onErrorChange={handleGroupError}
                   />
                   <label className="inline-check">
                     <input

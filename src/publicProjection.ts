@@ -1,5 +1,10 @@
 import { normalizeProduct } from "./data";
-import { customerOptionLabels, toCustomerPublicProduct } from "./customerOrder";
+import {
+  customerOptionLabels,
+  customerPublicProductToProduct,
+  filterActiveOptionGroupForPublic,
+  toCustomerPublicProduct,
+} from "./customerOrder";
 import {
   effectiveProductOptionGroupsFromMergedCatalogue,
   fallbackOptionGroups,
@@ -114,9 +119,13 @@ export interface PublicProjectionWritePlan {
 }
 
 function stableStringify(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  if (Array.isArray(value))
+    return `[${value
+      .map((entry) => (entry === undefined ? "null" : stableStringify(entry)))
+      .join(",")}]`;
   if (value && typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, entry]) => entry !== undefined)
       .sort(([left], [right]) => left.localeCompare(right))
       .map(
         ([key, entry]) => `${JSON.stringify(key)}:${stableStringify(entry)}`,
@@ -204,6 +213,7 @@ export function buildPublicProjection(
   if (new Set(productIds).size !== productIds.length)
     throw new Error("Public projection source contains duplicate product IDs");
   const catalogue = mergeOptionGroupsWithFallback(optionGroups);
+  const projectedCatalogue = catalogue.map(filterActiveOptionGroupForPublic);
   const normalizedProducts = products
     .map(normalizeProduct)
     .sort((left, right) => left.id.localeCompare(right.id));
@@ -213,13 +223,8 @@ export function buildPublicProjection(
       toCustomerPublicProduct(product, catalogue),
     ]),
   );
-  const publicGroups = catalogue
-    .map((group) =>
-      toPublicOptionGroup({
-        ...group,
-        choices: group.choices.filter((choice) => choice.active),
-      }),
-    )
+  const publicGroups = projectedCatalogue
+    .map((group) => toPublicOptionGroup(group))
     .sort(
       (left, right) =>
         left.displayOrder - right.displayOrder ||
@@ -235,8 +240,19 @@ export function buildPublicProjection(
   ) as ToppingAvailability;
   const productLimits = Object.fromEntries(
     normalizedProducts.map((product) => {
+      const projectedProduct = customerPublicProductToProduct(menu[product.id]);
+      const limitsSourceProduct: Product =
+        projectedProduct.optionGroupAssignments !== undefined
+          ? projectedProduct
+          : {
+              ...projectedProduct,
+              maxSelectedOptions: product.maxSelectedOptions,
+            };
       const effectiveOptionGroups =
-        effectiveProductOptionGroupsFromMergedCatalogue(product, catalogue);
+        effectiveProductOptionGroupsFromMergedCatalogue(
+          limitsSourceProduct,
+          projectedCatalogue,
+        );
       const limits = selectionLimitsFromEffectiveGroups(effectiveOptionGroups);
       const effectiveGroups = effectiveOptionGroups.filter(
         (group) => group.active,
@@ -252,7 +268,7 @@ export function buildPublicProjection(
           allowDuplicates: group.allowDuplicates,
           allowedIds,
           allowedLabels: selectedLabelsFromEffectiveGroups(
-            product,
+            projectedProduct,
             allowedIds,
             effectiveOptionGroups,
           ),
@@ -260,10 +276,10 @@ export function buildPublicProjection(
       });
       const allowedIds = groups.flatMap((group) => group.allowedIds);
       const allowedLabels =
-        product.optionGroupAssignments === undefined
-          ? customerOptionLabels(product, allowedIds)
+        projectedProduct.optionGroupAssignments === undefined
+          ? customerOptionLabels(projectedProduct, allowedIds)
           : selectedLabelsFromEffectiveGroups(
-              product,
+              projectedProduct,
               allowedIds,
               effectiveOptionGroups,
             );

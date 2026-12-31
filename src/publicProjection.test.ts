@@ -363,4 +363,221 @@ describe("public Customer projection", () => {
         .disabledSource,
     ).toBe("availability");
   });
+
+  it("filters archived choices and clamps min/max selections across menu, groups, and policy", () => {
+    const customGroup: OptionGroup = {
+      id: "sauce",
+      displayName: "ซอส",
+      active: true,
+      displayOrder: 5,
+      required: true,
+      minSelections: 2,
+      maxSelections: 2,
+      allowDuplicates: false,
+      pricingMode: "choice-surcharge",
+      choices: [
+        {
+          id: "c1",
+          name: "น้ำผึ้ง",
+          active: true,
+          displayOrder: 0,
+          classification: "normal",
+          surcharge: 0,
+          everUsed: true,
+        },
+        {
+          id: "c2",
+          name: "คาราเมล",
+          active: false,
+          displayOrder: 1,
+          classification: "normal",
+          surcharge: 0,
+          everUsed: true,
+        },
+      ],
+    };
+    const product = {
+      ...defaultProducts.find((p) => p.id === "size-s")!,
+      availableToppingIds: ["banana", "strawberry"],
+      premiumToppingIds: ["strawberry"],
+      granolaOptions: ["กล้วย", "ช็อกโกแลต"],
+      optionGroupAssignments: [
+        {
+          groupId: "sauce",
+          choiceIds: ["c1", "c2"],
+          required: true,
+          minSelections: 2,
+          maxSelections: 2,
+        },
+      ],
+    };
+    const catalogue: OptionGroup[] = [
+      ...fallbackOptionGroups.map((g) => {
+        if (g.id === "toppings")
+          return {
+            ...g,
+            choices: g.choices.map((c) =>
+              c.id === "strawberry" ? { ...c, active: false } : c,
+            ),
+          };
+        if (g.id === "granola-flavour")
+          return {
+            ...g,
+            choices: g.choices.map((c) =>
+              c.id === "ช็อกโกแลต" ? { ...c, active: false } : c,
+            ),
+          };
+        return g;
+      }),
+      customGroup,
+    ];
+
+    const projection = buildPublicProjection([product], {}, catalogue);
+    const projectedProduct = projection.menu[product.id];
+    expect(projectedProduct.availableToppingIds).toEqual(["banana"]);
+    expect(projectedProduct.premiumToppingIds).toEqual([]);
+    expect(projectedProduct.granolaOptions).toEqual(["กล้วย"]);
+    expect(projectedProduct.optionGroupAssignments).toEqual([
+      {
+        groupId: "sauce",
+        choiceIds: ["c1"],
+        required: true,
+        minSelections: 1,
+        maxSelections: 1,
+      },
+    ]);
+    expect(projectedProduct.maxSelectedOptions).toBe(1);
+    expect(projection.optionGroups.sauce.minSelections).toBe(1);
+    expect(projection.optionGroups.sauce.maxSelections).toBe(1);
+    expect(projection.requestPolicy.productLimits[product.id]).toMatchObject({
+      minimum: 1,
+      maximum: 1,
+      allowedIds: ["c1"],
+    });
+
+    // All choices archived -> required resets to false and limits clamp to 0 without throwing
+    const allArchivedCatalogue = catalogue.map((g) =>
+      g.id === "sauce"
+        ? { ...g, choices: g.choices.map((c) => ({ ...c, active: false })) }
+        : g,
+    );
+    const zeroProjection = buildPublicProjection(
+      [product],
+      {},
+      allArchivedCatalogue,
+    );
+    expect(zeroProjection.menu[product.id].optionGroupAssignments).toEqual([
+      {
+        groupId: "sauce",
+        choiceIds: [],
+        required: false,
+        minSelections: 0,
+        maxSelections: 0,
+      },
+    ]);
+    expect(zeroProjection.optionGroups.sauce).toMatchObject({
+      required: false,
+      minSelections: 0,
+      maxSelections: 0,
+      choices: [],
+    });
+    const reconstructedCatalogue = publicOptionGroupsToCatalogue(
+      Object.values(zeroProjection.optionGroups),
+    );
+    expect(() =>
+      effectiveProductSelectionLimits(
+        customerPublicProductToProduct(zeroProjection.menu[product.id]),
+        reconstructedCatalogue,
+      ),
+    ).not.toThrow();
+  });
+
+  it("emits safe legacy fallback assignments when all granola choices or unique toppings drop below max", () => {
+    const granolaProduct = defaultProducts.find(
+      (p) => p.id === "plain-granola",
+    )!;
+    const toppingsProduct = {
+      ...defaultProducts.find((p) => p.id === "size-s")!,
+      includedToppings: 3,
+      maxSelectedOptions: 5,
+      availableToppingIds: ["banana", "strawberry"],
+    };
+    const catalogue: OptionGroup[] = fallbackOptionGroups.map((g) => {
+      if (g.id === "granola-flavour")
+        return {
+          ...g,
+          choices: g.choices.map((c) => ({ ...c, active: false })),
+        };
+      if (g.id === "toppings")
+        return {
+          ...g,
+          allowDuplicates: false,
+          choices: g.choices.map((c) =>
+            c.id === "strawberry" ? { ...c, active: false } : c,
+          ),
+        };
+      return g;
+    });
+
+    const projection = buildPublicProjection(
+      [granolaProduct, toppingsProduct],
+      {},
+      catalogue,
+    );
+    const reconstructed = publicOptionGroupsToCatalogue(
+      Object.values(projection.optionGroups),
+    );
+    expect(
+      projection.menu[granolaProduct.id].optionGroupAssignments,
+    ).toEqual([
+      {
+        groupId: "granola-flavour",
+        choiceIds: [],
+        required: false,
+        minSelections: 0,
+        maxSelections: 0,
+      },
+    ]);
+    expect(
+      effectiveProductSelectionLimits(
+        customerPublicProductToProduct(projection.menu[granolaProduct.id]),
+        reconstructed,
+      ),
+    ).toEqual({ minimum: 0, maximum: 0 });
+    expect(
+      projection.menu[toppingsProduct.id].optionGroupAssignments,
+    ).toEqual([
+      {
+        groupId: "toppings",
+        choiceIds: ["banana"],
+        required: true,
+        minSelections: 1,
+        maxSelections: 1,
+      },
+    ]);
+    expect(
+      effectiveProductSelectionLimits(
+        customerPublicProductToProduct(projection.menu[toppingsProduct.id]),
+        reconstructed,
+      ),
+    ).toEqual({ minimum: 1, maximum: 1 });
+  });
+
+  it("ignores undefined object keys in stableStringify for fingerprints and diffs", () => {
+    expect(projectionFingerprint({ a: 1, b: undefined })).toBe(
+      projectionFingerprint({ a: 1 }),
+    );
+    const projection = buildPublicProjection(defaultProducts.slice(0, 1), {});
+    const id = defaultProducts[0].id;
+    const existingWithUndefined = {
+      [id]: {
+        ...projection.menu[id],
+        disabledSource: undefined,
+        optionGroupAssignments: undefined,
+      },
+    };
+    const diff = diffPublicProjection(projection, existingWithUndefined);
+    expect(diff.current).toEqual([id]);
+    expect(diff.update).toEqual([]);
+  });
 });

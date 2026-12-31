@@ -104,9 +104,13 @@ describe("bounded Staff Firestore access", () => {
     expect(constraints.at(-1)).toEqual({ kind: "limit", value: 50 });
   });
 
-  it("marks a 5,000-order backup as incomplete instead of presenting a partial file", async () => {
+  it("marks a >5,000-order backup as incomplete via a limit(1) probe after 5,000 rows", async () => {
     let page = 0;
     firestoreMocks.getDocs.mockImplementation(async () => {
+      if (page === 20) {
+        page += 1;
+        return { docs: [document("extra-order-5001")], size: 1 };
+      }
       const docs = Array.from({ length: 250 }, (_, index) =>
         document(`page-${page}-order-${index}`),
       );
@@ -116,6 +120,39 @@ describe("bounded Staff Firestore access", () => {
     const result = await loadAllOrdersForBackup(firestore);
     expect(result.rows).toHaveLength(5_000);
     expect(result.complete).toBe(false);
-    expect(firestoreMocks.getDocs).toHaveBeenCalledTimes(20);
+    expect(firestoreMocks.getDocs).toHaveBeenCalledTimes(21);
+    const probeConstraints = firestoreMocks.query.mock.calls
+      .at(-1)
+      ?.slice(1) as Array<{ kind?: string; value?: number }>;
+    expect(probeConstraints.some((entry) => entry.kind === "startAfter")).toBe(
+      true,
+    );
+    expect(probeConstraints.at(-1)).toEqual({ kind: "limit", value: 1 });
+  });
+
+  it("marks an exact 5,000-order backup as complete when the limit(1) probe is empty", async () => {
+    let page = 0;
+    firestoreMocks.getDocs.mockImplementation(async () => {
+      if (page === 20) {
+        page += 1;
+        return { docs: [], size: 0 };
+      }
+      const docs = Array.from({ length: 250 }, (_, index) =>
+        document(`page-${page}-order-${index}`),
+      );
+      page += 1;
+      return { docs, size: docs.length };
+    });
+    const result = await loadAllOrdersForBackup(firestore);
+    expect(result.rows).toHaveLength(5_000);
+    expect(result.complete).toBe(true);
+    expect(firestoreMocks.getDocs).toHaveBeenCalledTimes(21);
+    const probeConstraints = firestoreMocks.query.mock.calls
+      .at(-1)
+      ?.slice(1) as Array<{ kind?: string; value?: number }>;
+    expect(probeConstraints.some((entry) => entry.kind === "startAfter")).toBe(
+      true,
+    );
+    expect(probeConstraints.at(-1)).toEqual({ kind: "limit", value: 1 });
   });
 });

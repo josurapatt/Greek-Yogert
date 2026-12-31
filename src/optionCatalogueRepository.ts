@@ -38,8 +38,24 @@ import type {
 export const optionGroupReadLimit = maxOptionGroupsPerCatalogue + 1;
 export const publicOptionGroupReadLimit = maxOptionGroupsPerCatalogue;
 
+const canonicalPrivateGroupIds = new WeakMap<Firestore, Set<string>>();
+
+function isLegacyPrivateOptionGroupData(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    "choices" in value
+  );
+}
+
 export interface PrivateCatalogueWriter {
   set(reference: DocumentReference, data: DocumentData): unknown;
+}
+
+export interface WritePrivateOptionGroupOptions {
+  forceWriteAllChoices?: boolean;
+  parentSnapshot?: { exists(): boolean; data(): unknown };
 }
 
 export function writePrivateOptionGroup(
@@ -47,17 +63,32 @@ export function writePrivateOptionGroup(
   firestore: Firestore,
   group: OptionGroup,
   previous?: OptionGroup,
+  options?: WritePrivateOptionGroupOptions,
 ) {
   writer.set(
     doc(firestore, "optionGroups", group.id),
     toFirestoreData(serializePrivateOptionGroup(group)),
   );
+  const parentIsKnownCanonical = options?.parentSnapshot
+    ? options.parentSnapshot.exists() &&
+      !isLegacyPrivateOptionGroupData(options.parentSnapshot.data())
+    : canonicalPrivateGroupIds.get(firestore)?.has(group.id) === true;
+  const forceAllChoices =
+    options?.forceWriteAllChoices === true ||
+    !previous ||
+    !parentIsKnownCanonical;
   const previousChoices = new Map(
     previous?.choices.map((choice) => [choice.id, choice]) ?? [],
   );
   group.choices.forEach((choice) => {
     const prior = previousChoices.get(choice.id);
-    if (prior && JSON.stringify(prior) === JSON.stringify(choice)) return;
+    if (
+      !forceAllChoices &&
+      prior &&
+      JSON.stringify(serializePrivateOptionChoice(prior)) ===
+        JSON.stringify(serializePrivateOptionChoice(choice))
+    )
+      return;
     writer.set(
       doc(firestore, "optionGroups", group.id, "choices", choice.id),
       toFirestoreData(serializePrivateOptionChoice(choice)),
@@ -124,11 +155,20 @@ export async function readPrivateOptionGroups(
       limit(optionGroupReadLimit),
     ),
   );
-  return mergeOptionGroupsWithFallback(
-    await Promise.all(
-      snapshot.docs.map((group) => privateGroupFromDocument(firestore, group)),
-    ),
+  const canonicalIds = new Set<string>();
+  const groups = await Promise.all(
+    snapshot.docs.map((group) => {
+      if (
+        normalizeLegacyPrivateOptionGroupDocument(group.id, group.data()) ===
+        undefined
+      ) {
+        canonicalIds.add(group.id);
+      }
+      return privateGroupFromDocument(firestore, group);
+    }),
   );
+  canonicalPrivateGroupIds.set(firestore, canonicalIds);
+  return mergeOptionGroupsWithFallback(groups);
 }
 
 export async function readPublicOptionGroups(
@@ -242,6 +282,7 @@ export function subscribePrivateOptionGroups(
       const canonicalIds = new Set(
         canonicalDocs.map((group) => group.id),
       );
+      canonicalPrivateGroupIds.set(firestore, canonicalIds);
       for (const [id, entry] of [...children.entries()]) {
         if (canonicalIds.has(id)) continue;
         entry.unsubscribe();
