@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import CartItemOptions from "../components/CartItemOptions";
 import { ReorderBanner, ReorderCardControls } from "../components/PosReorderKit";
@@ -146,10 +146,40 @@ export default function OrderPage() {
   const [discount, setDiscount] = useState<number>(editingOrder?.discount ?? 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const submitLockRef = useRef(false);
 
   const reorder = useReorderDraft();
   const activeChannel: OrderChannel = channel ?? "หน้าร้าน";
   const isPlatform = getChannelGroup(activeChannel) === "platform";
+
+  const latestCartEnvRef = useRef({
+    activeChannel,
+    products,
+    toppingAvailability,
+    optionGroups,
+    promotions,
+    packagingPricing,
+    editingOrder,
+  });
+  useEffect(() => {
+    latestCartEnvRef.current = {
+      activeChannel,
+      products,
+      toppingAvailability,
+      optionGroups,
+      promotions,
+      packagingPricing,
+      editingOrder,
+    };
+  }, [
+    activeChannel,
+    products,
+    toppingAvailability,
+    optionGroups,
+    promotions,
+    packagingPricing,
+    editingOrder,
+  ]);
 
   // Ensure Split-Pane POS always lands on an active channel without a blocker screen.
   useEffect(() => {
@@ -258,7 +288,18 @@ export default function OrderPage() {
       .filter((p): p is Product => Boolean(p));
   }, [reorder.active, reorder.draftIds, filteredProducts]);
 
-  const effectiveDiscount = isPlatform ? 0 : Math.max(0, discount || 0);
+  const subtotal = useMemo(
+    () => items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
+    [items],
+  );
+  const effectiveDiscount = isPlatform
+    ? 0
+    : Math.max(0, Math.min(discount || 0, subtotal));
+  useEffect(() => {
+    if (discount > subtotal) {
+      setDiscount(subtotal);
+    }
+  }, [discount, subtotal]);
   const totals = useMemo(
     () => orderTotals(items, effectiveDiscount),
     [items, effectiveDiscount],
@@ -440,7 +481,7 @@ export default function OrderPage() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!items.length || busy) return;
+    if (!items.length || submitLockRef.current || busy) return;
     if (invalidItems.length > 0) {
       setError("มีรายการในตะกร้าที่ต้องแก้ไขก่อนส่งออเดอร์");
       return;
@@ -454,6 +495,7 @@ export default function OrderPage() {
       setError(paymentError);
       return;
     }
+    submitLockRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -513,6 +555,7 @@ export default function OrderPage() {
         reason instanceof Error ? reason.message : "บันทึกออเดอร์ไม่สำเร็จ",
       );
     } finally {
+      submitLockRef.current = false;
       setBusy(false);
     }
   };
@@ -530,6 +573,7 @@ export default function OrderPage() {
           <button
             type="button"
             className="v4-btn v4-btn-secondary"
+            disabled={busy}
             onClick={handleCancelEditingOrder}
           >
             <X size={16} /> ยกเลิกการแก้ไข
@@ -568,6 +612,7 @@ export default function OrderPage() {
                       : undefined
                   }
                   aria-pressed={isActive}
+                  disabled={busy}
                   onClick={() => handleSelectChannel(value)}
                 >
                   {channelLabels[value]}
@@ -864,6 +909,7 @@ export default function OrderPage() {
                           <button
                             type="button"
                             aria-label={`ลดจำนวน ${item.productName}`}
+                            disabled={busy}
                             onClick={() =>
                               item.quantity <= 1
                                 ? remove(item.id)
@@ -876,6 +922,7 @@ export default function OrderPage() {
                           <button
                             type="button"
                             aria-label={`เพิ่มจำนวน ${item.productName}`}
+                            disabled={busy}
                             onClick={() =>
                               update(item.id, { quantity: item.quantity + 1 })
                             }
@@ -887,7 +934,7 @@ export default function OrderPage() {
                         <button
                           type="button"
                           className={`v4-pkg-toggle ${isSep ? "is-sep" : "is-inc"}`}
-                          disabled={!isSep && !canSep}
+                          disabled={busy || (!isSep && !canSep)}
                           title={
                             !isSep && !canSep
                               ? "สินค้านี้ไม่รองรับหรือแยกท็อปปิ้งหมด"
@@ -906,6 +953,7 @@ export default function OrderPage() {
                           type="button"
                           aria-label={`ทำสำเนา ${item.productName}`}
                           title="ทำสำเนาถ้วยนี้"
+                          disabled={busy}
                           onClick={() => duplicate(item.id)}
                         >
                           <Copy size={15} /> สำเนา
@@ -914,6 +962,7 @@ export default function OrderPage() {
                           type="button"
                           aria-label={`แก้ไข ${item.productName}`}
                           title="แก้ไขรายการ"
+                          disabled={busy}
                           onClick={() => setEditingItem(item)}
                         >
                           <Pencil size={15} /> แก้ไข
@@ -923,6 +972,7 @@ export default function OrderPage() {
                           className="is-danger"
                           aria-label={`ลบ ${item.productName}`}
                           title="ลบรายการ"
+                          disabled={busy}
                           onClick={() => remove(item.id)}
                         >
                           <Trash2 size={15} /> ลบ
@@ -941,6 +991,7 @@ export default function OrderPage() {
                   <input
                     type="text"
                     placeholder="ลูกค้าทั่วไป"
+                    disabled={busy}
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
                   />
@@ -949,6 +1000,7 @@ export default function OrderPage() {
                   type="button"
                   className={`v4-btn v4-inline-discount-btn ${billDiscountOpen || effectiveDiscount > 0 ? "v4-btn-primary" : "v4-btn-secondary"}`}
                   aria-expanded={billDiscountOpen}
+                  disabled={busy}
                   onClick={() => setBillDiscountOpen((open) => !open)}
                 >
                   {effectiveDiscount > 0
@@ -971,10 +1023,12 @@ export default function OrderPage() {
                       max={totals.subtotal}
                       aria-label="ส่วนลดท้ายบิล (บาท)"
                       placeholder="จำนวนเงินลด (บาท)"
+                      disabled={busy}
                       value={discount || ""}
-                      onChange={(e) =>
-                        setDiscount(Math.max(0, Number(e.target.value) || 0))
-                      }
+                      onChange={(e) => {
+                        const next = Math.max(0, Number(e.target.value) || 0);
+                        setDiscount(Math.min(next, totals.subtotal));
+                      }}
                     />
                   )}
                 </div>
@@ -990,6 +1044,7 @@ export default function OrderPage() {
                       className={`v4-pay-pill ${paymentMethod === value ? "is-active" : ""}`}
                       aria-pressed={paymentMethod === value}
                       aria-label={value}
+                      disabled={busy}
                       onClick={() => setPaymentMethod(value)}
                     >
                       {value === "สด"
@@ -1044,9 +1099,18 @@ export default function OrderPage() {
                     className="v4-btn v4-btn-secondary v4-clear-cart-btn"
                     aria-label="ล้างตะกร้า"
                     title="ล้างตะกร้า"
+                    disabled={busy}
                     onClick={() => {
                       const prevItems = [...items];
+                      const prevCustomerName = customerName;
+                      const prevDiscount = discount;
+                      const prevBillDiscountOpen = billDiscountOpen;
                       clear();
+                      setCustomerName("");
+                      setDiscount(0);
+                      setBillDiscountOpen(false);
+                      setError("");
+                      setMobileCartOpen(false);
                       changeChannel(
                         activeChannel,
                         products,
@@ -1057,22 +1121,41 @@ export default function OrderPage() {
                       );
                       showStaffToast({
                         message: "ล้างตะกร้าแล้ว",
-                        onUndo: () =>
-                          repriceCartItems(
+                        onUndo: () => {
+                          const env = latestCartEnvRef.current;
+                          const repriced = repriceCartItems(
                             prevItems,
-                            products,
-                            activeChannel,
+                            env.products,
+                            env.activeChannel,
                             toppings,
-                            toppingAvailability,
-                            optionGroups,
+                            env.toppingAvailability,
+                            env.optionGroups,
                             orderSurchargeChannel(
-                              editingOrder,
-                              activeChannel,
+                              env.editingOrder,
+                              env.activeChannel,
                             ),
-                            promotions,
+                            env.promotions,
                             undefined,
-                            packagingPricing,
-                          ).forEach((item) => add(item)),
+                            env.packagingPricing,
+                          );
+                          repriced.forEach((item) => add(item));
+                          setCustomerName(prevCustomerName);
+                          if (getChannelGroup(env.activeChannel) === "platform") {
+                            setDiscount(0);
+                            setBillDiscountOpen(false);
+                          } else {
+                            const restoredSubtotal = repriced.reduce(
+                              (sum, item) => sum + item.unitPrice * item.quantity,
+                              0,
+                            );
+                            const clamped = Math.min(
+                              prevDiscount,
+                              restoredSubtotal,
+                            );
+                            setDiscount(clamped);
+                            setBillDiscountOpen(prevBillDiscountOpen);
+                          }
+                        },
                       });
                     }}
                   >

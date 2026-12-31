@@ -10,7 +10,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { businessDate } from "../lib";
 import "./expenses.css";
 import {
@@ -92,6 +92,39 @@ export default function ExpensesPage() {
   const [catPrefix, setCatPrefix] = useState("");
   const [catFormError, setCatFormError] = useState("");
 
+  // Per-action synchronous locks (keeps unrelated row actions independent)
+  const entrySubmitLockRef = useRef(false);
+  const [entrySubmitting, setEntrySubmitting] = useState(false);
+  const categorySubmitLockRef = useRef(false);
+  const [categorySubmitting, setCategorySubmitting] = useState(false);
+  const deletingEntryIdsRef = useRef<Set<string>>(new Set());
+  const togglingItemIdsRef = useRef<Set<string>>(new Set());
+  const togglingCategoryIdsRef = useRef<Set<string>>(new Set());
+  const seedingLockRef = useRef(false);
+  const editingEntryIdRef = useRef<string | null>(null);
+  const editingCategoryIdRef = useRef<string | null>(null);
+  const skuBlurTimerRef = useRef<number | null>(null);
+
+  const entryBusy = saving || entrySubmitting;
+  const categoryBusy = saving || categorySubmitting;
+
+  const clearSkuBlurTimer = () => {
+    if (skuBlurTimerRef.current !== null) {
+      window.clearTimeout(skuBlurTimerRef.current);
+      skuBlurTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    editingEntryIdRef.current = editingEntry?.id ?? null;
+  }, [editingEntry]);
+
+  useEffect(() => {
+    editingCategoryIdRef.current = editingCategory?.id ?? null;
+  }, [editingCategory]);
+
+  useEffect(() => () => clearSkuBlurTimer(), []);
+
   const categoryMap = useMemo(
     () => new Map(categories.map((cat) => [cat.id, cat])),
     [categories],
@@ -103,6 +136,12 @@ export default function ExpensesPage() {
   );
 
   const selectedItem = selectedItemId ? itemMap.get(selectedItemId) ?? null : null;
+  const selectedSkuMatchesEditing = Boolean(
+    editingEntry &&
+      selectedItemId !== "" &&
+      selectedItemId === editingEntry.itemId,
+  );
+  const fallbackEditingEntry = selectedSkuMatchesEditing ? editingEntry : null;
 
   const activeItems = useMemo(
     () => items.filter((item) => item.active !== false),
@@ -191,6 +230,7 @@ export default function ExpensesPage() {
   }, [items, showInactiveItems, itemCategoryFilter, itemSearch]);
 
   const selectSku = (item: ExpenseItem) => {
+    clearSkuBlurTimer();
     setSelectedItemId(item.id);
     setSkuQuery(`${item.code} — ${item.name}`);
     setUnit(item.defaultUnit);
@@ -199,6 +239,7 @@ export default function ExpensesPage() {
   };
 
   const resetEntryForm = () => {
+    clearSkuBlurTimer();
     setEditingEntry(null);
     setEntryDate(businessDate());
     setSelectedItemId("");
@@ -213,6 +254,7 @@ export default function ExpensesPage() {
   };
 
   const startEditEntry = (entry: ExpenseEntry) => {
+    clearSkuBlurTimer();
     setActiveTab("log");
     setEditingEntry(entry);
     setEntryDate(entry.date);
@@ -231,16 +273,17 @@ export default function ExpensesPage() {
 
   const handleEntrySubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (entrySubmitLockRef.current || saving) return;
     setEntryFormError("");
 
     const resolvedItem = selectedItem;
-    const itemId = resolvedItem?.id ?? editingEntry?.itemId ?? "";
+    const itemId = resolvedItem?.id ?? fallbackEditingEntry?.itemId ?? "";
     const itemCodeSnapshot =
-      resolvedItem?.code ?? editingEntry?.itemCodeSnapshot ?? "";
+      resolvedItem?.code ?? fallbackEditingEntry?.itemCodeSnapshot ?? "";
     const itemNameSnapshot =
-      resolvedItem?.name ?? editingEntry?.itemNameSnapshot ?? "";
+      resolvedItem?.name ?? fallbackEditingEntry?.itemNameSnapshot ?? "";
     const categoryId =
-      resolvedItem?.categoryId ?? editingEntry?.categoryId ?? "";
+      resolvedItem?.categoryId ?? fallbackEditingEntry?.categoryId ?? "";
 
     if (!itemId || !itemCodeSnapshot || !categoryId) {
       setEntryFormError("กรุณาเลือกรหัสสินค้า หรือกด + สร้างรหัสใหม่");
@@ -256,6 +299,8 @@ export default function ExpensesPage() {
       return;
     }
 
+    entrySubmitLockRef.current = true;
+    setEntrySubmitting(true);
     try {
       await saveEntry(
         {
@@ -278,6 +323,9 @@ export default function ExpensesPage() {
       setEntryFormError(
         cause instanceof Error ? cause.message : "บันทึกรายจ่ายไม่สำเร็จ",
       );
+    } finally {
+      entrySubmitLockRef.current = false;
+      setEntrySubmitting(false);
     }
   };
 
@@ -313,6 +361,7 @@ export default function ExpensesPage() {
 
   const handleCategorySubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (categorySubmitLockRef.current || saving) return;
     setCatFormError("");
     const cleanName = catName.trim();
     const cleanPrefix = normalizeCategoryPrefix(catPrefix);
@@ -325,6 +374,8 @@ export default function ExpensesPage() {
       setCatFormError(prefixError);
       return;
     }
+    categorySubmitLockRef.current = true;
+    setCategorySubmitting(true);
     try {
       await saveCategory(
         {
@@ -339,6 +390,63 @@ export default function ExpensesPage() {
       setCatFormError(
         cause instanceof Error ? cause.message : "บันทึกหมวดหมู่ไม่สำเร็จ",
       );
+    } finally {
+      categorySubmitLockRef.current = false;
+      setCategorySubmitting(false);
+    }
+  };
+
+  const handleDeleteEntry = async (entry: ExpenseEntry) => {
+    if (deletingEntryIdsRef.current.has(entry.id) || saving) return;
+    deletingEntryIdsRef.current.add(entry.id);
+    try {
+      await softDeleteEntry(entry);
+      if (editingEntryIdRef.current === entry.id) {
+        resetEntryForm();
+      }
+    } catch {
+      // Error banner handled by useExpensesData
+    } finally {
+      deletingEntryIdsRef.current.delete(entry.id);
+    }
+  };
+
+  const handleToggleCategory = async (cat: ExpenseCategory) => {
+    if (togglingCategoryIdsRef.current.has(cat.id) || saving) return;
+    togglingCategoryIdsRef.current.add(cat.id);
+    try {
+      await toggleCategoryActive(cat);
+      if (editingCategoryIdRef.current === cat.id) {
+        resetCategoryForm();
+      }
+    } catch {
+      // Error banner handled by useExpensesData
+    } finally {
+      togglingCategoryIdsRef.current.delete(cat.id);
+    }
+  };
+
+  const handleToggleItem = async (item: ExpenseItem) => {
+    if (togglingItemIdsRef.current.has(item.id) || saving) return;
+    togglingItemIdsRef.current.add(item.id);
+    try {
+      await toggleItemActive(item);
+    } catch {
+      // Error banner handled by useExpensesData
+    } finally {
+      togglingItemIdsRef.current.delete(item.id);
+    }
+  };
+
+  const handleSeedStarter = async () => {
+    if (seedingLockRef.current || saving) return;
+    seedingLockRef.current = true;
+    try {
+      await seedStarterCategories();
+    } catch {
+      // Error banner handled by useExpensesData
+    } finally {
+      seedingLockRef.current = false;
     }
   };
 
@@ -387,7 +495,7 @@ export default function ExpensesPage() {
             type="button"
             className="v4-btn v4-btn-primary"
             disabled={saving}
-            onClick={() => void seedStarterCategories().catch(() => {})}
+            onClick={() => void handleSeedStarter()}
           >
             <Plus size={16} /> สร้างหมวดหมู่เริ่มต้น
           </button>
@@ -453,6 +561,7 @@ export default function ExpensesPage() {
                 <button
                   type="button"
                   className="v4-btn v4-btn-secondary"
+                  disabled={entryBusy}
                   onClick={resetEntryForm}
                 >
                   <X size={16} /> ยกเลิกแก้ไข
@@ -476,6 +585,7 @@ export default function ExpensesPage() {
                   <input
                     type="date"
                     className="v4-exp-input v4-exp-num"
+                    disabled={entryBusy}
                     value={entryDate}
                     onChange={(e) => setEntryDate(e.target.value)}
                     required
@@ -496,12 +606,21 @@ export default function ExpensesPage() {
                         className="v4-exp-input v4-exp-picker-input"
                         aria-label="ค้นหารหัสหรือชื่อสินค้า"
                         placeholder="ค้นหาด้วยรหัส (เช่น ING-001) หรือชื่อสินค้า…"
+                        disabled={entryBusy}
                         value={skuQuery}
-                        onFocus={() => setSkuMenuOpen(true)}
+                        onFocus={() => {
+                          clearSkuBlurTimer();
+                          setSkuMenuOpen(true);
+                        }}
                         onBlur={() => {
-                          window.setTimeout(() => setSkuMenuOpen(false), 180);
+                          clearSkuBlurTimer();
+                          skuBlurTimerRef.current = window.setTimeout(() => {
+                            skuBlurTimerRef.current = null;
+                            setSkuMenuOpen(false);
+                          }, 180);
                         }}
                         onChange={(e) => {
+                          clearSkuBlurTimer();
                           setSkuQuery(e.target.value);
                           setSkuMenuOpen(true);
                           if (selectedItemId) setSelectedItemId("");
@@ -551,26 +670,29 @@ export default function ExpensesPage() {
                     <button
                       type="button"
                       className="v4-btn v4-btn-secondary v4-exp-new-sku-btn"
+                      disabled={entryBusy}
                       onClick={() => openCreateSkuModal(true)}
                     >
                       <PackagePlus size={16} /> + สร้างรหัสใหม่
                     </button>
                   </div>
-                  {(selectedItem || editingEntry) && (
+                  {(selectedItem || fallbackEditingEntry) && (
                     <div className="v4-exp-selected-sku">
                       <span>
                         <span className="v4-exp-sku-badge">
-                          {selectedItem?.code ?? editingEntry?.itemCodeSnapshot}
+                          {selectedItem?.code ??
+                            fallbackEditingEntry?.itemCodeSnapshot}
                         </span>{" "}
                         <strong>
-                          {selectedItem?.name ?? editingEntry?.itemNameSnapshot}
+                          {selectedItem?.name ??
+                            fallbackEditingEntry?.itemNameSnapshot}
                         </strong>
                       </span>
                       <span className="v4-exp-helper">
                         หมวดหมู่:{" "}
                         {categoryMap.get(
                           selectedItem?.categoryId ??
-                            editingEntry?.categoryId ??
+                            fallbackEditingEntry?.categoryId ??
                             "",
                         )?.name ?? "ไม่ระบุหมวดหมู่"}
                       </span>
@@ -587,6 +709,7 @@ export default function ExpensesPage() {
                     min="0.0001"
                     className="v4-exp-input v4-exp-input-mono"
                     placeholder="เช่น 2"
+                    disabled={entryBusy}
                     value={quantity}
                     onChange={(e) => setQuantity(e.target.value)}
                     required
@@ -600,6 +723,7 @@ export default function ExpensesPage() {
                     className="v4-exp-input"
                     placeholder="เช่น แกลลอน, กก."
                     maxLength={30}
+                    disabled={entryBusy}
                     value={unit}
                     onChange={(e) => setUnit(e.target.value)}
                     required
@@ -617,6 +741,7 @@ export default function ExpensesPage() {
                       type="button"
                       className={`v4-exp-mode-btn ${inputMode === "total" ? "v4-exp-is-active" : ""}`}
                       aria-pressed={inputMode === "total"}
+                      disabled={entryBusy}
                       onClick={() => {
                         if (inputMode === "total") return;
                         setInputMode("total");
@@ -631,6 +756,7 @@ export default function ExpensesPage() {
                       type="button"
                       className={`v4-exp-mode-btn ${inputMode === "unit" ? "v4-exp-is-active" : ""}`}
                       aria-pressed={inputMode === "unit"}
+                      disabled={entryBusy}
                       onClick={() => {
                         if (inputMode === "unit") return;
                         setInputMode("unit");
@@ -657,6 +783,7 @@ export default function ExpensesPage() {
                     min="0"
                     className="v4-exp-input v4-exp-input-mono"
                     placeholder="0.00"
+                    disabled={entryBusy}
                     value={rawPrice}
                     onChange={(e) => setRawPrice(e.target.value)}
                     required
@@ -694,6 +821,7 @@ export default function ExpensesPage() {
                     className="v4-exp-input"
                     placeholder="เช่น ซื้อจากแม็คโคร / รอบเช้า"
                     maxLength={300}
+                    disabled={entryBusy}
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
                   />
@@ -705,6 +833,7 @@ export default function ExpensesPage() {
                   <button
                     type="button"
                     className="v4-btn v4-btn-secondary"
+                    disabled={entryBusy}
                     onClick={resetEntryForm}
                   >
                     ยกเลิกแก้ไข
@@ -713,9 +842,9 @@ export default function ExpensesPage() {
                 <button
                   type="submit"
                   className="v4-btn v4-btn-primary v4-exp-submit-btn"
-                  disabled={saving}
+                  disabled={entryBusy}
                 >
-                  {saving
+                  {entryBusy
                     ? "กำลังบันทึก…"
                     : editingEntry
                       ? "อัปเดตรายการ"
@@ -853,9 +982,7 @@ export default function ExpensesPage() {
                               className="v4-exp-action-btn v4-exp-action-btn-danger"
                               aria-label={`ลบรายการ ${entry.itemCodeSnapshot} ${entry.date}`}
                               disabled={saving}
-                              onClick={() =>
-                                void softDeleteEntry(entry).catch(() => {})
-                              }
+                              onClick={() => void handleDeleteEntry(entry)}
                             >
                               <Trash2 size={15} /> ลบ
                             </button>
@@ -999,9 +1126,7 @@ export default function ExpensesPage() {
                               type="button"
                               className={`v4-exp-action-btn ${item.active ? "v4-exp-action-btn-danger" : "v4-exp-action-btn-success"}`}
                               disabled={saving}
-                              onClick={() =>
-                                void toggleItemActive(item).catch(() => {})
-                              }
+                              onClick={() => void handleToggleItem(item)}
                             >
                               {item.active ? "ปิดใช้งาน" : "เปิดใช้งาน"}
                             </button>
@@ -1033,6 +1158,7 @@ export default function ExpensesPage() {
                 <button
                   type="button"
                   className="v4-btn v4-btn-secondary"
+                  disabled={categoryBusy}
                   onClick={resetCategoryForm}
                 >
                   <X size={16} /> ยกเลิกแก้ไข
@@ -1058,6 +1184,7 @@ export default function ExpensesPage() {
                     className="v4-exp-input"
                     placeholder="เช่น วัตถุดิบ, บรรจุภัณฑ์"
                     maxLength={80}
+                    disabled={categoryBusy}
                     value={catName}
                     onChange={(e) => setCatName(e.target.value)}
                     required
@@ -1073,6 +1200,7 @@ export default function ExpensesPage() {
                     className="v4-exp-input v4-exp-input-mono"
                     placeholder="ING"
                     maxLength={8}
+                    disabled={categoryBusy}
                     value={catPrefix}
                     onChange={(e) =>
                       setCatPrefix(normalizeCategoryPrefix(e.target.value))
@@ -1093,9 +1221,9 @@ export default function ExpensesPage() {
                 <button
                   type="submit"
                   className="v4-btn v4-btn-primary v4-exp-submit-btn"
-                  disabled={saving}
+                  disabled={categoryBusy}
                 >
-                  {saving
+                  {categoryBusy
                     ? "กำลังบันทึก…"
                     : editingCategory
                       ? "บันทึกการแก้ไขหมวดหมู่"
@@ -1117,7 +1245,7 @@ export default function ExpensesPage() {
                   type="button"
                   className="v4-btn v4-btn-primary"
                   disabled={saving}
-                  onClick={() => void seedStarterCategories().catch(() => {})}
+                  onClick={() => void handleSeedStarter()}
                 >
                   <Plus size={16} /> สร้างหมวดหมู่เริ่มต้น
                 </button>
@@ -1177,9 +1305,7 @@ export default function ExpensesPage() {
                               type="button"
                               className={`v4-exp-action-btn ${cat.active ? "v4-exp-action-btn-danger" : "v4-exp-action-btn-success"}`}
                               disabled={saving}
-                              onClick={() =>
-                                void toggleCategoryActive(cat).catch(() => {})
-                              }
+                              onClick={() => void handleToggleCategory(cat)}
                             >
                               {cat.active ? "ปิดใช้งาน" : "เปิดใช้งาน"}
                             </button>

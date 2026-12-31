@@ -341,7 +341,7 @@
   top: calc(100% + 4px);
   left: 0;
   right: 0;
-  z-index: 25;
+  z-index: calc(var(--z-sticky) - 1);
   max-height: 240px;
   overflow-y: auto;
   background: var(--bg-surface);
