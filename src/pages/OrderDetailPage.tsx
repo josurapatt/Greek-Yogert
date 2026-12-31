@@ -6,7 +6,7 @@ import {
   Pencil,
   RotateCcw,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -50,20 +50,40 @@ export default function OrderDetailPage() {
   } = useData();
   const { editOrder } = useCart();
   const navigate = useNavigate();
+  const mountedRef = useRef(true);
+  const actionLockRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [loadedOrder, setLoadedOrder] = useState<ShopOrder | null>(null);
   const [loadingOrder, setLoadingOrder] = useState(Boolean(db));
-  const [cashModalDue, setCashModalDue] = useState<number | null>(null);
+  const [cashModalOpen, setCashModalOpen] = useState(false);
+  const [, setSettlementVersion] = useState(0);
 
   const cachedOrder = orders.find((entry) => entry.id === id);
   const order = cachedOrder ?? loadedOrder;
+  const liveCashDue = order ? computeOrderCashDue(order) : 0;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     setLoadedOrder(null);
     setError("");
-    setCashModalDue(null);
+    setCashModalOpen(false);
   }, [id]);
+
+  useEffect(() => {
+    if (
+      cashModalOpen &&
+      (!order || order.status !== "pending" || liveCashDue <= 0)
+    ) {
+      setCashModalOpen(false);
+    }
+  }, [cashModalOpen, order, liveCashDue]);
 
   useEffect(() => {
     if (!db || !id || cachedOrder) {
@@ -116,12 +136,29 @@ export default function OrderDetailPage() {
     );
   const totalDiscount = promoDiscountTotal + (order.discount || 0);
 
+  const restoreSettlement = (
+    orderId: string,
+    previousSettlement: ReturnType<typeof getCashSettlement>,
+  ) => {
+    if (previousSettlement) {
+      saveCashSettlement(orderId, previousSettlement);
+    } else {
+      clearCashSettlement(orderId);
+    }
+    if (mountedRef.current) {
+      setSettlementVersion((version) => version + 1);
+    }
+  };
+
   const changeStatus = async (status: typeof order.status) => {
-    if (busy) return;
+    if (actionLockRef.current || busy) return;
+    if (status === "completed" && order.status !== "pending") return;
+    actionLockRef.current = true;
     setBusy(true);
     setError("");
     try {
       const previousStatus = order.status;
+      const previousSettlement = getCashSettlement(order.id);
       await updateOrderStatusAndNavigate(
         order.id,
         status,
@@ -138,22 +175,26 @@ export default function OrderDetailPage() {
               : `ยกเลิก ${order.queueNumber} แล้ว`,
         onUndo: async () => {
           await setOrderStatus(order.id, previousStatus);
-          if (previousStatus === "pending") clearCashSettlement(order.id);
+          restoreSettlement(order.id, previousSettlement);
         },
       });
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : "อัปเดตสถานะไม่สำเร็จ",
-      );
+      if (mountedRef.current) {
+        setError(
+          reason instanceof Error ? reason.message : "อัปเดตสถานะไม่สำเร็จ",
+        );
+      }
     } finally {
-      setBusy(false);
+      actionLockRef.current = false;
+      if (mountedRef.current) setBusy(false);
     }
   };
 
   const handleReadyClick = () => {
+    if (actionLockRef.current || busy || order.status !== "pending") return;
     const cashDue = computeOrderCashDue(order);
     if (cashDue > 0) {
-      setCashModalDue(cashDue);
+      setCashModalOpen(true);
       return;
     }
     void changeStatus("completed");
@@ -161,11 +202,28 @@ export default function OrderDetailPage() {
 
   const handleConfirmCashComplete = async (
     cashReceived: number,
-    cashChange: number,
+    _cashChange: number,
   ) => {
-    if (busy || cashModalDue === null) return;
-    const due = cashModalDue;
+    if (actionLockRef.current || busy || !cashModalOpen) return;
+    if (order.status !== "pending") {
+      setCashModalOpen(false);
+      setError("ออเดอร์นี้ไม่ได้อยู่ในสถานะรอจัดเตรียมแล้ว");
+      return;
+    }
+    const due = computeOrderCashDue(order);
+    if (due <= 0) {
+      setCashModalOpen(false);
+      setError("ยอดเงินสดของออเดอร์นี้เปลี่ยนแปลงแล้ว กรุณาตรวจสอบอีกครั้ง");
+      return;
+    }
+    if (cashReceived < due) {
+      setError("ยอดเงินสดที่รับมาน้อยกว่ายอดล่าสุด กรุณากรอกใหม่");
+      return;
+    }
+    const liveCashChange = cashReceived - due;
     const previousStatus = order.status;
+    const previousSettlement = getCashSettlement(order.id);
+    actionLockRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -178,23 +236,26 @@ export default function OrderDetailPage() {
       saveCashSettlement(order.id, {
         cashDue: due,
         cashReceived,
-        cashChange,
+        cashChange: liveCashChange,
         settledAt: new Date().toISOString(),
       });
-      setCashModalDue(null);
+      if (mountedRef.current) setCashModalOpen(false);
       showStaffToast({
-        message: `ปิดคิว ${order.queueNumber} แล้ว · เงินทอน ${money(cashChange)}`,
+        message: `ปิดคิว ${order.queueNumber} แล้ว · เงินทอน ${money(liveCashChange)}`,
         onUndo: async () => {
           await setOrderStatus(order.id, previousStatus);
-          clearCashSettlement(order.id);
+          restoreSettlement(order.id, previousSettlement);
         },
       });
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : "ปิดคิวเงินสดไม่สำเร็จ",
-      );
+      if (mountedRef.current) {
+        setError(
+          reason instanceof Error ? reason.message : "ปิดคิวเงินสดไม่สำเร็จ",
+        );
+      }
     } finally {
-      setBusy(false);
+      actionLockRef.current = false;
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -383,12 +444,12 @@ export default function OrderDetailPage() {
       </section>
       {error && <p className="validation">{error}</p>}
 
-      {cashModalDue !== null && (
+      {cashModalOpen && order.status === "pending" && liveCashDue > 0 && (
         <CashChangeModal
           order={order}
-          cashDue={cashModalDue}
+          cashDue={liveCashDue}
           busy={busy}
-          onClose={() => setCashModalDue(null)}
+          onClose={() => setCashModalOpen(false)}
           onConfirm={handleConfirmCashComplete}
         />
       )}

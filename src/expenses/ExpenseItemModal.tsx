@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   isDuplicateSkuCode,
   normalizeSkuCode,
@@ -42,6 +42,10 @@ export default function ExpenseItemModal({
     [categories, editingItem],
   );
 
+  const submitLockRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
+  const isBusy = saving || submitting;
+
   const [categoryId, setCategoryId] = useState("");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -50,18 +54,22 @@ export default function ExpenseItemModal({
 
   useEffect(() => {
     if (!open) return;
+    const validDefaultCategoryId =
+      defaultCategoryId &&
+      selectableCategories.some((cat) => cat.id === defaultCategoryId)
+        ? defaultCategoryId
+        : "";
     const initialCat =
       editingItem?.categoryId ||
-      defaultCategoryId ||
+      validDefaultCategoryId ||
       selectableCategories[0]?.id ||
-      categories[0]?.id ||
       "";
     setCategoryId(initialCat);
     setCode(editingItem?.code ?? "");
     setName(editingItem?.name ?? "");
     setDefaultUnit(editingItem?.defaultUnit ?? "ชิ้น");
     setFormError("");
-  }, [open, editingItem, defaultCategoryId, selectableCategories, categories]);
+  }, [open, editingItem, defaultCategoryId, selectableCategories]);
 
   const selectedCategory = useMemo(
     () => categories.find((cat) => cat.id === categoryId) ?? null,
@@ -77,10 +85,15 @@ export default function ExpenseItemModal({
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (submitLockRef.current || saving) return;
     setFormError("");
 
     if (!categoryId) {
       setFormError("กรุณาเลือกหมวดหมู่");
+      return;
+    }
+    if (!selectableCategories.some((cat) => cat.id === categoryId)) {
+      setFormError("กรุณาเลือกหมวดหมู่ที่เปิดใช้งาน");
       return;
     }
 
@@ -110,6 +123,8 @@ export default function ExpenseItemModal({
       return;
     }
 
+    submitLockRef.current = true;
+    setSubmitting(true);
     try {
       await onSave(
         {
@@ -126,6 +141,9 @@ export default function ExpenseItemModal({
       setFormError(
         cause instanceof Error ? cause.message : "บันทึกรหัสสินค้าไม่สำเร็จ",
       );
+    } finally {
+      submitLockRef.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -134,7 +152,7 @@ export default function ExpenseItemModal({
       className="v4-backdrop"
       role="presentation"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
+        if (e.target === e.currentTarget && !isBusy) onClose();
       }}
     >
       <div
@@ -153,7 +171,7 @@ export default function ExpenseItemModal({
             type="button"
             className="v4-btn v4-btn-ghost v4-btn-icon"
             aria-label="ปิดหน้าต่าง"
-            disabled={saving}
+            disabled={isBusy}
             onClick={onClose}
           >
             <X size={20} />
@@ -173,6 +191,7 @@ export default function ExpenseItemModal({
               <select
                 className="v4-exp-select"
                 value={categoryId}
+                disabled={isBusy}
                 onChange={(e) => setCategoryId(e.target.value)}
                 required
               >
@@ -194,6 +213,7 @@ export default function ExpenseItemModal({
                 className="v4-exp-input v4-exp-input-mono"
                 placeholder={suggestedCode}
                 maxLength={32}
+                disabled={isBusy}
                 value={code}
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
               />
@@ -211,6 +231,7 @@ export default function ExpenseItemModal({
                 className="v4-exp-input"
                 placeholder="เช่น นมสดพาสเจอร์ไรส์ 5 ลิตร"
                 maxLength={120}
+                disabled={isBusy}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
@@ -227,6 +248,7 @@ export default function ExpenseItemModal({
                 className="v4-exp-input"
                 placeholder="เช่น กก., แกลลอน, แพ็ค"
                 maxLength={30}
+                disabled={isBusy}
                 value={defaultUnit}
                 onChange={(e) => setDefaultUnit(e.target.value)}
                 required
@@ -236,6 +258,7 @@ export default function ExpenseItemModal({
                   <button
                     key={unit}
                     type="button"
+                    disabled={isBusy}
                     className={`v4-exp-chip ${defaultUnit === unit ? "v4-exp-is-active" : ""}`}
                     onClick={() => setDefaultUnit(unit)}
                   >
@@ -250,7 +273,7 @@ export default function ExpenseItemModal({
             <button
               type="button"
               className="v4-btn v4-btn-secondary"
-              disabled={saving}
+              disabled={isBusy}
               onClick={onClose}
             >
               ยกเลิก
@@ -258,9 +281,9 @@ export default function ExpenseItemModal({
             <button
               type="submit"
               className="v4-btn v4-btn-primary v4-exp-submit-btn"
-              disabled={saving || selectableCategories.length === 0}
+              disabled={isBusy || selectableCategories.length === 0}
             >
-              {saving
+              {isBusy
                 ? "กำลังบันทึก…"
                 : editingItem
                   ? "บันทึกรหัสสินค้า"

@@ -593,8 +593,9 @@ main > .page.v4-pos-page {
 }
 
 @media (max-width: 767px) {
-  .v4-pos-page {
-    padding: 0.65rem 0.75rem 1rem;
+  .v4-pos-page,
+  main > .page.v4-pos-page {
+    padding: 0.65rem 0.75rem calc(5.25rem + env(safe-area-inset-bottom, 0px));
   }
   .v4-pos-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -2266,6 +2267,7 @@ main > .page.v4-pos-page {
 
   .v4-pos-cart-pane {
     position: fixed;
+    top: auto;
     left: 0;
     right: 0;
     bottom: 0;
@@ -2273,12 +2275,21 @@ main > .page.v4-pos-page {
     max-height: 86vh;
     border-radius: 20px 20px 0 0;
     transform: translateY(105%);
-    transition: transform 0.22s ease;
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.22s ease, visibility 0s linear 0.22s;
     box-shadow: 0 -12px 36px rgba(34, 24, 58, 0.26);
   }
 
   .v4-pos-cart-pane.is-mobile-open {
     transform: translateY(0);
+    visibility: visible;
+    pointer-events: auto;
+    transition: transform 0.22s ease, visibility 0s linear 0s;
+  }
+
+  .v4-pos-cart-pane .v4-cart-checkout {
+    padding-bottom: calc(0.85rem + env(safe-area-inset-bottom, 0px));
   }
 
   .v4-mobile-cart-close {
