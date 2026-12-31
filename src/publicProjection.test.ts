@@ -14,6 +14,10 @@ import {
   publicProjectionWritePlan,
   projectionFingerprint,
 } from "./publicProjection";
+import {
+  customerPublicProductToProduct,
+  toCustomerPublicProduct,
+} from "./customerOrder";
 import type { OptionGroup } from "./types";
 
 describe("public Customer projection", () => {
@@ -313,5 +317,50 @@ describe("public Customer projection", () => {
       "cannot be downgraded",
     );
     expect(() => assertPublicProjectionVersionTransition(2, 3)).not.toThrow();
+  });
+
+  it("omits disabledSource for active products and round-trips it for inactive products", () => {
+    const base = defaultProducts.find((product) => product.id === "plain-greek")!;
+    const activeWithStaleSource = {
+      ...base,
+      active: true,
+      disabledSource: "menu" as const,
+    };
+    const menuDiscontinued = {
+      ...base,
+      id: "menu-discontinued",
+      active: false,
+      disabledSource: "menu" as const,
+    };
+    const availabilityDisabled = {
+      ...base,
+      id: "availability-disabled",
+      active: false,
+      disabledSource: "availability" as const,
+    };
+
+    const projectedActive = toCustomerPublicProduct(activeWithStaleSource);
+    expect("disabledSource" in projectedActive).toBe(false);
+    expect(
+      "disabledSource" in customerPublicProductToProduct(projectedActive),
+    ).toBe(false);
+
+    const projection = buildPublicProjection(
+      [activeWithStaleSource, menuDiscontinued, availabilityDisabled],
+      {},
+    );
+    expect("disabledSource" in projection.menu[base.id]).toBe(false);
+    expect(projection.menu["menu-discontinued"].disabledSource).toBe("menu");
+    expect(projection.menu["availability-disabled"].disabledSource).toBe(
+      "availability",
+    );
+    expect(
+      customerPublicProductToProduct(projection.menu["menu-discontinued"])
+        .disabledSource,
+    ).toBe("menu");
+    expect(
+      customerPublicProductToProduct(projection.menu["availability-disabled"])
+        .disabledSource,
+    ).toBe("availability");
   });
 });

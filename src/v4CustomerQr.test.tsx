@@ -1,11 +1,15 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  customerPublicProductToProduct,
+  toCustomerPublicProduct,
+} from "./customerOrder";
 import { defaultProducts } from "./data";
 import { POSTER_IMAGE_URLS } from "./menuImages";
 import CustomerOrderPage from "./pages/CustomerOrderPage";
 import CustomerUnavailablePage from "./pages/CustomerUnavailablePage";
-import type { PromotionsSettings } from "./types";
+import type { Product, PromotionsSettings } from "./types";
 
 const activePromo: PromotionsSettings = {
   storePromotion: {
@@ -19,9 +23,11 @@ const activePromo: PromotionsSettings = {
   choicePromotions: {},
 };
 
+let mockedProducts: Product[] = defaultProducts;
+
 vi.mock("./customerFirebase", () => ({
   useCustomer: () => ({
-    products: defaultProducts,
+    products: mockedProducts,
     optionGroups: undefined,
     availability: {},
     promotions: activePromo,
@@ -34,6 +40,10 @@ vi.mock("./customerFirebase", () => ({
     retryPending: vi.fn(),
   }),
 }));
+
+beforeEach(() => {
+  mockedProducts = defaultProducts;
+});
 
 afterEach(cleanup);
 
@@ -74,6 +84,44 @@ describe("Phase V4-3 isolated Customer QR storefront", () => {
     expect(screen.queryByText("สด")).toBeNull();
     expect(screen.queryByText("โอน")).toBeNull();
     expect(screen.queryByText(/จัดลำดับ/)).toBeNull();
+  });
+
+  it("hides menu-discontinued products after public projection round-trip while showing availability-disabled products as sold out", () => {
+    const base = defaultProducts.find((product) => product.id === "plain-greek")!;
+    const second = defaultProducts.find((product) => product.id === "apple-ohlala")!;
+    const discontinued = customerPublicProductToProduct(
+      toCustomerPublicProduct({
+        ...base,
+        id: "menu-discontinued",
+        name: "Menu Discontinued",
+        active: false,
+        disabledSource: "menu",
+      }),
+    );
+    const soldOut = customerPublicProductToProduct(
+      toCustomerPublicProduct({
+        ...second,
+        id: "temp-soldout",
+        name: "Temp Sold Out",
+        active: false,
+        disabledSource: "availability",
+      }),
+    );
+    mockedProducts = [discontinued, soldOut];
+
+    render(
+      <MemoryRouter initialEntries={["/order"]}>
+        <CustomerOrderPage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByRole("heading", { name: "Menu Discontinued" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Temp Sold Out" })).toBeTruthy();
+    const soldOutCard = screen
+      .getByRole("heading", { name: "Temp Sold Out" })
+      .closest("button");
+    expect(soldOutCard?.disabled).toBe(true);
+    expect(screen.getByText("หมด")).toBeTruthy();
   });
 
   it("renders V4 CustomerUnavailablePage cleanly with zero login controls", () => {
