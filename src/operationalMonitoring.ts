@@ -15,10 +15,12 @@ import {
   publicProjectionSchemaVersion,
 } from "./publicProjection";
 import {
-  customerOrderingControlSchemaVersion,
+  isValidPrivateCustomerOrderingControl,
   parsePublicCustomerOrderingControl,
   type PrivateCustomerOrderingControl,
 } from "./customerOrderingControl";
+import { DEFAULT_PUBLIC_PACKAGING_PRICING } from "./lib";
+import { hasAnyPublicPromotion } from "./utils/discountPricing";
 import { customerRequestTime, loadLatestRequests } from "./staffFirestore";
 import { publicOptionGroupReadLimit } from "./optionCatalogueRepository";
 import type {
@@ -277,9 +279,7 @@ export async function loadOperationalIndicators(
     ? parsePublicCustomerOrderingControl(publicControlSnapshot.data())
     : parsePublicCustomerOrderingControl(null);
   const controlHealthy = Boolean(
-    privateControl &&
-      privateControl.schemaVersion === customerOrderingControlSchemaVersion &&
-      typeof privateControl.enabled === "boolean" &&
+    isValidPrivateCustomerOrderingControl(privateControl) &&
       publicControl.status !== "invalid" &&
       publicControl.enabled === privateControl.enabled,
   );
@@ -308,16 +308,17 @@ export async function loadOperationalIndicators(
     const actualPackagingPricing = publicPackagingPricingSnapshot.exists()
       ? publicPackagingPricingSnapshot.data()
       : undefined;
-    const promotionsHealthy = expected.promotions
-      ? actualPromotions !== undefined &&
-        projectionFingerprint(actualPromotions) ===
+    const promotionsHealthy =
+      actualPromotions !== undefined
+        ? projectionFingerprint(actualPromotions) ===
           projectionFingerprint(expected.promotions)
-      : actualPromotions === undefined;
-    const packagingPricingHealthy = expected.packagingPricing
-      ? actualPackagingPricing !== undefined &&
-        projectionFingerprint(actualPackagingPricing) ===
+        : !hasAnyPublicPromotion(expected.promotions);
+    const packagingPricingHealthy =
+      actualPackagingPricing !== undefined
+        ? projectionFingerprint(actualPackagingPricing) ===
           projectionFingerprint(expected.packagingPricing)
-      : actualPackagingPricing === undefined;
+        : expected.packagingPricing.walkInQr ===
+          DEFAULT_PUBLIC_PACKAGING_PRICING.walkInQr;
     const projectionControl = projectionControlSnapshot.data();
     projectionHealthy = Boolean(
       projectionControlSnapshot.exists() &&

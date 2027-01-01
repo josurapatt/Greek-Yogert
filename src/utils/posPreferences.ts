@@ -253,7 +253,10 @@ export function playNotificationBeep(): boolean {
     ) {
       notificationAudioContext = new AudioCtor();
     }
-    if (notificationAudioContext.state === "suspended")
+    const state = notificationAudioContext.state as
+      | AudioContextState
+      | "interrupted";
+    if (state === "suspended" || state === "interrupted")
       void Promise.resolve(notificationAudioContext.resume()).catch(
         () => undefined,
       );

@@ -81,7 +81,7 @@ import { subscribeProductImages } from "./productImages";
 import {
   CATALOGUE_WRITE_TIMEOUT_MS,
   createSerialQueue,
-  withTimeout,
+  type SerialQueueTaskContext,
 } from "./utils/asyncQueue";
 import {
   DEFAULT_PROMOTIONS_SETTINGS,
@@ -418,7 +418,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
           ),
     );
   const [catalogueError, setCatalogueError] = useState("");
-  const [syncError, setSyncError] = useState("");
+  const [syncErrors, setSyncErrors] = useState<Record<string, string>>({});
+  const syncError = useMemo(
+    () => Object.values(syncErrors)[0] ?? "",
+    [syncErrors],
+  );
   const catalogueWriteQueueRef = useRef(createSerialQueue());
   const productsRef = useRef<Product[]>(products);
   const optionGroupsRef = useRef<OptionGroup[]>(optionGroups);
@@ -459,7 +463,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
   );
 
   const runWithContentionRetry = useCallback(
-    async <T,>(task: () => Promise<T>): Promise<T> => {
+    async <T,>(
+      task: () => Promise<T>,
+      ctx?: SerialQueueTaskContext,
+    ): Promise<T> => {
+      ctx?.throwIfTimedOut();
       try {
         return await task();
       } catch (cause) {
@@ -470,7 +478,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
           typeof cause.code === "string"
             ? cause.code.toLowerCase()
             : "";
-        if (code.includes("aborted")) {
+        if (code.includes("aborted") && !ctx?.timedOut) {
+          ctx?.throwIfTimedOut();
           return task();
         }
         throw cause;
@@ -503,11 +512,23 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setCatalogueError("");
-    setSyncError("");
+    setSyncErrors({});
     if (!db || !user || isAnonymous) {
       setLoading(false);
       return;
     }
+    const setListenerError = (key: string, message: string | null) => {
+      setSyncErrors((current) => {
+        if (message === null) {
+          if (!(key in current)) return current;
+          const next = { ...current };
+          delete next[key];
+          return next;
+        }
+        if (current[key] === message) return current;
+        return { ...current, [key]: message };
+      });
+    };
     const stopProducts = onSnapshot(
       query(collection(db, "products"), limit(100)),
       (snapshot) => {
@@ -521,25 +542,47 @@ export function DataProvider({ children }: { children: ReactNode }) {
           defaultProducts.forEach(
             (product) => void setDoc(doc(db!, "products", product.id), product),
           );
-        setSyncError("");
+        setListenerError("products", null);
         setLoading(false);
       },
       () => {
-        setSyncError("การเชื่อมต่อรายการสินค้าขาดหาย กรุณารีเฟรชหน้าเว็บ");
+        setListenerError(
+          "products",
+          "การเชื่อมต่อรายการสินค้าขาดหาย กรุณารีเฟรชหน้าเว็บ",
+        );
         setLoading(false);
       },
     );
-    const stopOrders = subscribePendingOrders(db, (rows, incomplete) => {
-      setOrders(rows);
-      setQueueIncomplete(incomplete);
-    });
+    const stopOrders = subscribePendingOrders(
+      db,
+      (rows, incomplete) => {
+        setOrders(rows);
+        setQueueIncomplete(incomplete);
+        setListenerError("orders", null);
+      },
+      () =>
+        setListenerError(
+          "orders",
+          "การเชื่อมต่อคิวออเดอร์ขาดหาย กรุณารีเฟรชหน้าเว็บ",
+        ),
+    );
+    let optionGroupsErroredInTick = false;
     const stopOptionGroups = subscribePrivateOptionGroups(
       db,
       (groups) => {
-        setCatalogueError("");
+        if (!optionGroupsErroredInTick) setCatalogueError("");
         setOptionGroups(groups);
       },
-      (cause) => setCatalogueError(cause.message),
+      (cause) => {
+        optionGroupsErroredInTick = true;
+        queueMicrotask(() => {
+          optionGroupsErroredInTick = false;
+        });
+        setCatalogueError(
+          cause.message ||
+            "การเชื่อมต่อกลุ่มตัวเลือกขาดหาย กรุณารีเฟรชหน้าเว็บ",
+        );
+      },
     );
     const stopAvailability = onSnapshot(
       doc(db, "settings", "toppingAvailability"),
@@ -548,10 +591,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
           (snapshot.data()?.availability as ToppingAvailability | undefined) ??
             {},
         );
-        setSyncError("");
+        setListenerError("availability", null);
       },
       () => {
-        setSyncError("การเชื่อมต่อสถานะของหมดขาดหาย กรุณารีเฟรชหน้าเว็บ");
+        setListenerError(
+          "availability",
+          "การเชื่อมต่อสถานะของหมดขาดหาย กรุณารีเฟรชหน้าเว็บ",
+        );
       },
     );
     const stopPromotions = onSnapshot(
@@ -562,10 +608,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
             ? normalizePromotionsSettings(snapshot.data())
             : structuredClone(DEFAULT_PROMOTIONS_SETTINGS),
         );
-        setSyncError("");
+        setListenerError("promotions", null);
       },
       () => {
-        setSyncError("การเชื่อมต่อโปรโมชั่นขาดหาย กรุณารีเฟรชหน้าเว็บ");
+        setListenerError(
+          "promotions",
+          "การเชื่อมต่อโปรโมชั่นขาดหาย กรุณารีเฟรชหน้าเว็บ",
+        );
       },
     );
     const stopPackagingPricing = onSnapshot(
@@ -576,18 +625,42 @@ export function DataProvider({ children }: { children: ReactNode }) {
             ? normalizePackagingPricing(snapshot.data())
             : { ...DEFAULT_PACKAGING_PRICING },
         );
-        setSyncError("");
+        setListenerError("packagingPricing", null);
       },
       () => {
-        setSyncError("การเชื่อมต่อราคาแยกท็อปปิ้งขาดหาย กรุณารีเฟรชหน้าเว็บ");
+        setListenerError(
+          "packagingPricing",
+          "การเชื่อมต่อราคาแยกท็อปปิ้งขาดหาย กรุณารีเฟรชหน้าเว็บ",
+        );
       },
     );
-    const stopProductImages = subscribeProductImages(db);
+    const stopProductImages = subscribeProductImages(db, () =>
+      setListenerError(
+        "productImages",
+        "การเชื่อมต่อรูปสินค้าขาดหาย กรุณารีเฟรชหน้าเว็บ",
+      ),
+    );
+    let customerRequestsErroredInTick = false;
     const stopCustomerRequests = runtimeConfig.customerQrEnabled
-      ? subscribePendingCustomerRequests(db, (rows, incomplete) => {
-          setCustomerRequests(rows);
-          setCustomerRequestsIncomplete(incomplete);
-        })
+      ? subscribePendingCustomerRequests(
+          db,
+          (rows, incomplete) => {
+            setCustomerRequests(rows);
+            setCustomerRequestsIncomplete(incomplete);
+            if (!customerRequestsErroredInTick)
+              setListenerError("customerRequests", null);
+          },
+          () => {
+            customerRequestsErroredInTick = true;
+            queueMicrotask(() => {
+              customerRequestsErroredInTick = false;
+            });
+            setListenerError(
+              "customerRequests",
+              "การเชื่อมต่อคำขอ QR ขาดหาย กรุณารีเฟรชหน้าเว็บ",
+            );
+          },
+        )
       : () => undefined;
     return () => {
       stopProducts();
@@ -857,10 +930,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
     if (db) {
       const firestore = db;
-      return catalogueWriteQueueRef.current.enqueue(() => {
-        let forceRefresh = false;
-        return withTimeout(
-          runWithContentionRetry(async () => {
+      return catalogueWriteQueueRef.current.enqueue(
+        async (ctx) => {
+          let forceRefresh = false;
+          return runWithContentionRetry(async () => {
+            ctx.throwIfTimedOut();
             const { products: currentProducts, catalogue } =
               await loadProductsAndCatalogue(firestore, forceRefresh);
             const controlRef = doc(
@@ -869,6 +943,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
               publicProjectionControlId,
             );
             let committedCatalogue: OptionGroup[] = catalogue;
+            ctx.throwIfTimedOut();
             await runTransaction(firestore, async (transaction) => {
               const availabilityRef = doc(
                 firestore,
@@ -892,6 +967,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 transaction.get(promotionsRef),
                 transaction.get(packagingPricingRef),
               ]);
+              ctx.throwIfTimedOut();
               const canonicalAvailability =
                 (availability.data()?.availability as
                   | ToppingAvailability
@@ -959,6 +1035,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 projection,
               );
             });
+            ctx.throwIfTimedOut();
             // Targeted reconciliation: update ONLY the committed product so
             // saving A never overwrites B's newer state during rapid toggles.
             const nextProducts = [
@@ -974,10 +1051,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
               normalized,
             ]);
             setOptionGroups(committedCatalogue);
-          }),
-          CATALOGUE_WRITE_TIMEOUT_MS,
-        );
-      });
+          }, ctx);
+        },
+        { executionTimeoutMs: CATALOGUE_WRITE_TIMEOUT_MS },
+      );
     } else {
       const prepared = prepareProductCatalogueSave({
         product: normalized,
@@ -1007,9 +1084,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
         "publicProjectionControl",
         publicProjectionControlId,
       );
-      return catalogueWriteQueueRef.current.enqueue(() =>
-        withTimeout(
-          runWithContentionRetry(async () => {
+      return catalogueWriteQueueRef.current.enqueue(
+        async (ctx) => {
+          return runWithContentionRetry(async () => {
+            ctx.throwIfTimedOut();
             const baselineControl = await getDoc(controlRef);
             const baselineControlVersion = catalogueControlVersion(
               baselineControl.exists(),
@@ -1019,6 +1097,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
               getDocs(query(collection(firestore, "products"), limit(100))),
               readPrivateOptionGroups(firestore),
             ]);
+            ctx.throwIfTimedOut();
             const currentProducts = currentProductsSnapshot.docs.map((entry) =>
               normalizeProduct(entry.data() as Product),
             );
@@ -1050,6 +1129,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 transaction.get(packagingPricingRef),
                 transaction.get(groupRef),
               ]);
+              ctx.throwIfTimedOut();
               const canonicalAvailability =
                 (availability.data()?.availability as
                   | ToppingAvailability
@@ -1112,12 +1192,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 projection,
               );
             });
+            ctx.throwIfTimedOut();
             optionGroupsRef.current = committedCatalogue;
             setOptionGroups(committedCatalogue);
             return committedGroup;
-          }),
-          CATALOGUE_WRITE_TIMEOUT_MS,
-        ),
+          }, ctx);
+        },
+        { executionTimeoutMs: CATALOGUE_WRITE_TIMEOUT_MS },
       );
     } else {
       const prepared = prepareOptionGroupSave({
@@ -1146,10 +1227,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
     };
     if (db) {
       const firestore = db;
-      return catalogueWriteQueueRef.current.enqueue(() => {
-        let forceRefresh = false;
-        return withTimeout(
-          runWithContentionRetry(async () => {
+      return catalogueWriteQueueRef.current.enqueue(
+        async (ctx) => {
+          let forceRefresh = false;
+          return runWithContentionRetry(async () => {
+            ctx.throwIfTimedOut();
             const { products: currentProducts, catalogue } =
               await loadProductsAndCatalogue(firestore, forceRefresh);
             const controlRef = doc(
@@ -1168,6 +1250,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
               "settings",
               "packagingPricing",
             );
+            ctx.throwIfTimedOut();
             await runTransaction(firestore, async (transaction) => {
               const [
                 control,
@@ -1180,6 +1263,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 transaction.get(promotionsRef),
                 transaction.get(packagingPricingRef),
               ]);
+              ctx.throwIfTimedOut();
               const canonicalAvailability =
                 (availability.data()?.availability as
                   | ToppingAvailability
@@ -1226,11 +1310,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 projection,
               );
             });
+            ctx.throwIfTimedOut();
             setPromotions(normalized);
-          }),
-          CATALOGUE_WRITE_TIMEOUT_MS,
-        );
-      });
+          }, ctx);
+        },
+        { executionTimeoutMs: CATALOGUE_WRITE_TIMEOUT_MS },
+      );
     } else {
       setPromotions(normalized);
     }
@@ -1250,10 +1335,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
     };
     if (db) {
       const firestore = db;
-      return catalogueWriteQueueRef.current.enqueue(() => {
-        let forceRefresh = false;
-        return withTimeout(
-          runWithContentionRetry(async () => {
+      return catalogueWriteQueueRef.current.enqueue(
+        async (ctx) => {
+          let forceRefresh = false;
+          return runWithContentionRetry(async () => {
+            ctx.throwIfTimedOut();
             const { products: currentProducts, catalogue } =
               await loadProductsAndCatalogue(firestore, forceRefresh);
             const controlRef = doc(
@@ -1272,6 +1358,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
               "settings",
               "packagingPricing",
             );
+            ctx.throwIfTimedOut();
             await runTransaction(firestore, async (transaction) => {
               const [
                 control,
@@ -1284,6 +1371,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 transaction.get(promotionsRef),
                 transaction.get(packagingPricingRef),
               ]);
+              ctx.throwIfTimedOut();
               const canonicalAvailability =
                 (availability.data()?.availability as
                   | ToppingAvailability
@@ -1332,11 +1420,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 projection,
               );
             });
+            ctx.throwIfTimedOut();
             setPackagingPricing(normalized);
-          }),
-          CATALOGUE_WRITE_TIMEOUT_MS,
-        );
-      });
+          }, ctx);
+        },
+        { executionTimeoutMs: CATALOGUE_WRITE_TIMEOUT_MS },
+      );
     } else {
       setPackagingPricing(normalized);
     }
@@ -1352,10 +1441,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
     async (id: string, available: boolean) => {
     if (db) {
       const firestore = db;
-      return catalogueWriteQueueRef.current.enqueue(() => {
-        let forceRefresh = false;
-        return withTimeout(
-          runWithContentionRetry(async () => {
+      return catalogueWriteQueueRef.current.enqueue(
+        async (ctx) => {
+          let forceRefresh = false;
+          return runWithContentionRetry(async () => {
+            ctx.throwIfTimedOut();
             const { products: currentProducts, catalogue } =
               await loadProductsAndCatalogue(firestore, forceRefresh);
             const controlRef = doc(
@@ -1375,6 +1465,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
               "packagingPricing",
             );
             let committedAvailability: ToppingAvailability = {};
+            ctx.throwIfTimedOut();
             await runTransaction(firestore, async (transaction) => {
               const [
                 control,
@@ -1387,6 +1478,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 transaction.get(promotionsRef),
                 transaction.get(packagingPricingRef),
               ]);
+              ctx.throwIfTimedOut();
               const currentAvailability =
                 (current.data()?.availability as
                   | ToppingAvailability
@@ -1445,11 +1537,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 projection,
               );
             });
+            ctx.throwIfTimedOut();
             setAvailability(committedAvailability);
-          }),
-          CATALOGUE_WRITE_TIMEOUT_MS,
-        );
-      });
+          }, ctx);
+        },
+        { executionTimeoutMs: CATALOGUE_WRITE_TIMEOUT_MS },
+      );
     } else setAvailability((current) => ({ ...current, [id]: available }));
     },
     [

@@ -41,6 +41,67 @@ function exactKeys(value: Record<string, unknown>, keys: string[]) {
   );
 }
 
+function isTimestampLike(value: unknown): boolean {
+  return Boolean(
+    value &&
+      typeof value === "object" &&
+      typeof (value as { toMillis?: unknown }).toMillis === "function" &&
+      Number.isFinite(
+        (value as { toMillis: () => number }).toMillis(),
+      ),
+  );
+}
+
+export function isValidPrivateCustomerOrderingControl(
+  value: unknown,
+): value is PrivateCustomerOrderingControl {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const control = value as Record<string, unknown>;
+  if (
+    !exactKeys(control, [
+      "schemaVersion",
+      "enabled",
+      "message",
+      "reason",
+      "updatedAt",
+      "updatedBy",
+      "changeId",
+      "disabledAt",
+    ])
+  )
+    return false;
+  if (control.schemaVersion !== customerOrderingControlSchemaVersion)
+    return false;
+  if (typeof control.enabled !== "boolean") return false;
+  if (
+    typeof control.message !== "string" ||
+    control.message.length > customerOrderingMessageMaxLength
+  )
+    return false;
+  if (
+    typeof control.reason !== "string" ||
+    control.reason.length === 0 ||
+    control.reason.length > customerOrderingReasonMaxLength
+  )
+    return false;
+  if (!isTimestampLike(control.updatedAt)) return false;
+  if (
+    typeof control.updatedBy !== "string" ||
+    control.updatedBy.length === 0 ||
+    control.updatedBy.length > 128
+  )
+    return false;
+  if (
+    typeof control.changeId !== "string" ||
+    control.changeId.length === 0 ||
+    control.changeId.length > 128
+  )
+    return false;
+  return control.enabled
+    ? control.disabledAt === null
+    : isTimestampLike(control.disabledAt);
+}
+
 export function parsePublicCustomerOrderingControl(
   value: unknown,
 ): CustomerOrderingControlState {
@@ -110,8 +171,7 @@ export async function changeCustomerOrderingControl(
       | undefined;
     const previousState = !previousSnapshot.exists()
       ? "missing"
-      : previous?.schemaVersion !== customerOrderingControlSchemaVersion ||
-          typeof previous.enabled !== "boolean"
+      : !isValidPrivateCustomerOrderingControl(previous)
         ? "malformed"
         : previous.enabled
           ? "enabled"

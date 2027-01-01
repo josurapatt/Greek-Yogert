@@ -64,7 +64,10 @@ export default function CustomerOrderPage() {
     retryPending = async () => {
       throw new Error("ไม่พบคำขอที่รอตรวจสอบ");
     },
+    discardPending: discardPendingFn,
   } = useCustomer();
+  // Partial test mocks may omit discardPending even though the real context provides it.
+  const discardPending = discardPendingFn as typeof discardPendingFn | undefined;
   const navigate = useNavigate();
   const [items, setItems] = useState<CartItem[]>([]);
   const [selected, setSelected] = useState<Product | null>(null);
@@ -147,33 +150,43 @@ export default function CustomerOrderPage() {
           ? `ยอดคำขอต้องไม่เกิน ${customerRequestLimits.maxRequestTotal.toLocaleString("th-TH")} บาท`
           : "";
 
-  const updateQuantity = (id: string, quantity: number) =>
+  const updateQuantity = (id: string, quantity: number) => {
+    const current = items.find((item) => item.id === id);
+    if (!current || quantity < 1) return;
+    const currentTotal = items.reduce((sum, item) => sum + item.quantity, 0);
+    const nextTotal = items.reduce(
+      (sum, item) => sum + (item.id === id ? quantity : item.quantity),
+      0,
+    );
+    if (quantity > customerRequestLimits.maxQuantityPerLine) {
+      setQuantityError({
+        id,
+        message: `รายการนี้มี ${current.quantity} ถ้วย สั่งได้สูงสุด ${customerRequestLimits.maxQuantityPerLine} ถ้วยต่อรายการ`,
+      });
+      return;
+    }
+    if (nextTotal > customerRequestLimits.maxTotalUnits) {
+      setQuantityError({
+        id,
+        message: `คำขอนี้มี ${currentTotal} ถ้วย สั่งได้สูงสุด ${customerRequestLimits.maxTotalUnits} ถ้วย หากต้องการมากกว่านี้กรุณาติดต่อร้านเพื่อสั่งแบบจำนวนมาก`,
+      });
+      return;
+    }
+    setQuantityError(null);
     setItems((rows) => {
-      const current = rows.find((item) => item.id === id);
-      const nextTotal = rows.reduce(
+      const stored = rows.find((item) => item.id === id);
+      if (!stored || quantity < 1) return rows;
+      if (quantity > customerRequestLimits.maxQuantityPerLine) return rows;
+      const defensiveTotal = rows.reduce(
         (sum, item) => sum + (item.id === id ? quantity : item.quantity),
         0,
       );
-      if (!current || quantity < 1) return rows;
-      if (quantity > customerRequestLimits.maxQuantityPerLine) {
-        setQuantityError({
-          id,
-          message: `รายการนี้มี ${current.quantity} ถ้วย สั่งได้สูงสุด ${customerRequestLimits.maxQuantityPerLine} ถ้วยต่อรายการ`,
-        });
-        return rows;
-      }
-      if (nextTotal > customerRequestLimits.maxTotalUnits) {
-        setQuantityError({
-          id,
-          message: `คำขอนี้มี ${totalUnits} ถ้วย สั่งได้สูงสุด ${customerRequestLimits.maxTotalUnits} ถ้วย หากต้องการมากกว่านี้กรุณาติดต่อร้านเพื่อสั่งแบบจำนวนมาก`,
-        });
-        return rows;
-      }
-      setQuantityError(null);
+      if (defensiveTotal > customerRequestLimits.maxTotalUnits) return rows;
       return rows.map((item) =>
         item.id === id ? applyCartItemUpdate(item, { quantity }) : item,
       );
     });
+  };
   const remove = (id: string) =>
     setItems((rows) => rows.filter((item) => item.id !== id));
   const edit = (item: CartItem) => {
@@ -212,6 +225,24 @@ export default function CustomerOrderPage() {
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "ตรวจสอบคำขอเดิมไม่สำเร็จ",
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+  const discard = async () => {
+    if (!discardPending) return;
+    try {
+      setSending(true);
+      setError("");
+      const recovered = await discardPending();
+      if (recovered) {
+        setItems([]);
+        navigate(`/order/status/${recovered.id}`, { replace: true });
+      }
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "ล้างคำขอเดิมไม่สำเร็จ",
       );
     } finally {
       setSending(false);
@@ -296,6 +327,16 @@ export default function CustomerOrderPage() {
           >
             ตรวจสอบและส่งคำขอเดิมอีกครั้ง
           </button>
+          {discardPending && (
+            <button
+              type="button"
+              className="customer-btn-secondary"
+              disabled={sending}
+              onClick={() => void discard()}
+            >
+              ล้างคำขอที่ค้างและเริ่มใหม่
+            </button>
+          )}
         </section>
       )}
       {activeRequestId && (
@@ -358,6 +399,7 @@ export default function CustomerOrderPage() {
                 <ProductImage
                   product={product}
                   emojiClassName="customer-product-emoji"
+                  useUploadedImage={false}
                 />
                 {product.active && badge && (
                   <span className="customer-promo-badge customer-thumb-badge">

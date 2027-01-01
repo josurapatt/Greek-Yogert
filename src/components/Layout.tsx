@@ -127,6 +127,25 @@ const navSections: NavSection[] = [
   },
 ];
 
+function parseTimestampMillis(value: unknown): number | null {
+  if (typeof value === "number")
+    return Number.isFinite(value) ? value : null;
+  if (typeof value === "string") {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  if (value && typeof value === "object" && "toMillis" in value) {
+    const toMillis = (value as { toMillis?: unknown }).toMillis;
+    if (typeof toMillis === "function") {
+      const millis = (value as { toMillis: () => unknown }).toMillis();
+      return typeof millis === "number" && Number.isFinite(millis)
+        ? millis
+        : null;
+    }
+  }
+  return null;
+}
+
 export default function Layout({ children }: { children: ReactNode }) {
   const { logout, isDemo } = useAuth();
   const { orders, customerRequests, syncError, isSaving, loading } = useData();
@@ -182,10 +201,9 @@ export default function Layout({ children }: { children: ReactNode }) {
 
     if (initializedRef.current && soundEnabled) {
       const freshCutoff = mountedAtRef.current - 5_000;
-      const isFresh = (createdAt?: string) => {
-        if (!createdAt) return true;
-        const parsed = Date.parse(createdAt);
-        return !Number.isFinite(parsed) || parsed >= freshCutoff;
+      const isFresh = (value: unknown) => {
+        const millis = parseTimestampMillis(value);
+        return millis === null || millis >= freshCutoff;
       };
       const hasNewOrder = pendingOrders.some(
         (order) =>
@@ -194,7 +212,10 @@ export default function Layout({ children }: { children: ReactNode }) {
       const hasNewRequest = pendingRequests.some(
         (request) =>
           !knownRequestsRef.current.has(request.id) &&
-          isFresh(request.createdAt),
+          isFresh(
+            parseTimestampMillis(request.submittedAt) ??
+              parseTimestampMillis(request.createdAt),
+          ),
       );
       if (hasNewOrder || hasNewRequest) {
         if (!playNotificationBeep()) {

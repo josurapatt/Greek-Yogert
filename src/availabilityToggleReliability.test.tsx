@@ -17,6 +17,7 @@ import {
   createSerialQueue,
   withTimeout,
 } from "./utils/asyncQueue";
+import type { SerialQueueTaskContext } from "./utils/asyncQueue";
 
 const mocks = vi.hoisted(() => ({
   catalogueError: "",
@@ -471,5 +472,247 @@ describe("availability toggle reliability", () => {
         "ไม่สามารถเปลี่ยนสถานะแยกท็อปปิ้งได้",
       );
     });
+  });
+
+  it("clears optimisticProductState after markCommitted when storedProducts already matches and via Edit Product Modal save/discontinue", async () => {
+    const firstWrite = createDeferred<undefined>();
+    const secondWrite = createDeferred<undefined>();
+    mocks.saveProduct
+      .mockImplementationOnce(() => firstWrite.promise)
+      .mockImplementationOnce(() => secondWrite.promise);
+
+    const view = render(<ProductsPage />);
+    const label = `เปิดขาย ${mocks.products[0].name}`;
+    const getToggle = () => screen.getByLabelText(label) as HTMLInputElement;
+
+    expect(getToggle().checked).toBe(true);
+
+    // Rapid OFF -> ON while the first write is pending.
+    fireEvent.click(getToggle());
+    expect(getToggle().checked).toBe(false);
+    fireEvent.click(getToggle());
+    expect(getToggle().checked).toBe(true);
+    expect(getToggle().getAttribute("aria-busy")).toBe("true");
+
+    await act(async () => {
+      firstWrite.resolve(undefined);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(mocks.saveProduct).toHaveBeenCalledTimes(2);
+    });
+
+    // storedProducts already has active: true when the final write commits.
+    await act(async () => {
+      secondWrite.resolve(undefined);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(getToggle().getAttribute("aria-busy")).toBeNull();
+    });
+    expect(getToggle().checked).toBe(true);
+
+    // No stale optimistic override: an external active: false update reflects immediately.
+    mocks.products = [
+      { ...mocks.products[0], active: false, disabledSource: "availability" },
+      mocks.products[1],
+    ];
+    view.rerender(<ProductsPage />);
+    expect(getToggle().checked).toBe(false);
+
+    // Edit Product Modal saveProduct clears lingering optimistic state.
+    cleanup();
+    mocks.products = structuredClone(defaultProducts).slice(0, 2);
+    mocks.saveProduct.mockResolvedValue(undefined);
+    const lingeringWrite = createDeferred<undefined>();
+    mocks.saveProduct.mockImplementationOnce(() => lingeringWrite.promise);
+
+    render(<ProductsPage />);
+    const modalToggle = screen.getByLabelText(
+      `เปิดขาย ${mocks.products[0].name}`,
+    ) as HTMLInputElement;
+    fireEvent.click(modalToggle);
+    expect(modalToggle.checked).toBe(false);
+    await act(async () => {
+      lingeringWrite.resolve(undefined);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(modalToggle.getAttribute("aria-busy")).toBeNull();
+    });
+    expect(modalToggle.checked).toBe(false);
+
+    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
+    const firstCard = screen
+      .getByText(mocks.products[0].name)
+      .closest("article")!;
+    fireEvent.click(
+      Array.from(firstCard.querySelectorAll("button")).find((button) =>
+        button.textContent?.includes("แก้ไข"),
+      )!,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /บันทึกสินค้า/ }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "เช็คของหมด" }));
+    expect(
+      (screen.getByLabelText(`เปิดขาย ${mocks.products[0].name}`) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+
+    // Edit Product Modal discontinue also clears lingering optimistic state.
+    const discontinueWrite = createDeferred<undefined>();
+    mocks.saveProduct.mockImplementationOnce(() => discontinueWrite.promise);
+    const discontinueToggle = screen.getByLabelText(
+      `เปิดขาย ${mocks.products[0].name}`,
+    ) as HTMLInputElement;
+    fireEvent.click(discontinueToggle);
+    expect(discontinueToggle.checked).toBe(false);
+    await act(async () => {
+      discontinueWrite.resolve(undefined);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(discontinueToggle.getAttribute("aria-busy")).toBeNull();
+    });
+    expect(discontinueToggle.checked).toBe(false);
+
+    fireEvent.click(screen.getByRole("tab", { name: "เมนูหลัก" }));
+    const discontinueCard = screen
+      .getByText(mocks.products[0].name)
+      .closest("article")!;
+    fireEvent.click(
+      Array.from(discontinueCard.querySelectorAll("button")).find((button) =>
+        button.textContent?.includes("แก้ไข"),
+      )!,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "ยกเลิก" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "เช็คของหมด" }));
+    expect(
+      (screen.getByLabelText(`เปิดขาย ${mocks.products[0].name}`) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
+  });
+
+  it("coalesces 3 rapid choice taps (OFF -> ON -> OFF) without dropping taps or bouncing on stale toppingAvailability", async () => {
+    const firstWrite = createDeferred<undefined>();
+    const finalWrite = createDeferred<undefined>();
+    mocks.setToppingAvailability
+      .mockImplementationOnce(() => firstWrite.promise)
+      .mockImplementationOnce(() => finalWrite.promise);
+
+    const view = render(<ProductsPage />);
+    const availabilityId = "banana";
+    const label = "เปิดขาย กล้วย";
+    const getToggle = () => screen.getByLabelText(label) as HTMLInputElement;
+
+    expect(getToggle().checked).toBe(true);
+
+    // 3 rapid taps: OFF -> ON -> OFF while the first write is still in flight.
+    fireEvent.click(getToggle());
+    expect(getToggle().checked).toBe(false);
+    fireEvent.click(getToggle());
+    expect(getToggle().checked).toBe(true);
+    fireEvent.click(getToggle());
+    expect(getToggle().checked).toBe(false);
+    expect(getToggle().getAttribute("aria-busy")).toBe("true");
+
+    expect(mocks.setToppingAvailability.mock.calls[0]).toEqual([
+      availabilityId,
+      false,
+    ]);
+    expect(mocks.setToppingAvailability.mock.calls[0]).toHaveLength(2);
+
+    await act(async () => {
+      firstWrite.resolve(undefined);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(mocks.setToppingAvailability).toHaveBeenCalledTimes(2);
+    });
+    // Coalesced rev 3 writes false again instead of the intermediate ON (true).
+    expect(mocks.setToppingAvailability.mock.calls[1]).toEqual([
+      availabilityId,
+      false,
+    ]);
+    expect(mocks.setToppingAvailability.mock.calls[1]).toHaveLength(2);
+
+    // Stale snapshot arriving with available: true must not bounce the toggle ON.
+    mocks.toppingAvailability = { [availabilityId]: true };
+    view.rerender(<ProductsPage />);
+    expect(getToggle().checked).toBe(false);
+    expect(getToggle().getAttribute("aria-busy")).toBe("true");
+
+    await act(async () => {
+      finalWrite.resolve(undefined);
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(getToggle().getAttribute("aria-busy")).toBeNull();
+    });
+    expect(getToggle().checked).toBe(false);
+    expect(mocks.setToppingAvailability).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("separates queue wait from executionTimeoutMs and guards stale post-timeout continuation", async () => {
+    vi.useFakeTimers();
+    const queue = createSerialQueue();
+    let taskBContext: SerialQueueTaskContext | undefined;
+
+    const taskA = queue.enqueue(
+      () =>
+        new Promise<void>((resolve) => {
+          setTimeout(resolve, 12_000);
+        }),
+    );
+    const taskB = queue.enqueue(
+      (ctx) => {
+        taskBContext = ctx;
+        return new Promise<void>((resolve) => {
+          setTimeout(() => {
+            ctx.throwIfTimedOut();
+            resolve();
+          }, 5_000);
+        });
+      },
+      { executionTimeoutMs: 15_000 },
+    );
+
+    await vi.advanceTimersByTimeAsync(12_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(taskA).resolves.toBeUndefined();
+    await expect(taskB).resolves.toBeUndefined();
+    expect(taskBContext?.timedOut).toBe(false);
+
+    const timedQueue = createSerialQueue();
+    let staleContext: SerialQueueTaskContext | undefined;
+    let releaseLate: (() => void) | undefined;
+    const timedTask = timedQueue.enqueue(
+      (ctx) => {
+        staleContext = ctx;
+        return new Promise<void>((resolve) => {
+          releaseLate = resolve;
+        });
+      },
+      { executionTimeoutMs: 5_000 },
+    );
+    const rejection = expect(timedTask).rejects.toMatchObject({
+      code: "deadline-exceeded",
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+    await rejection;
+    expect(staleContext?.timedOut).toBe(true);
+    expect(() => staleContext?.throwIfTimedOut()).toThrow();
+    try {
+      staleContext?.throwIfTimedOut();
+    } catch (error) {
+      expect(error).toMatchObject({ code: "deadline-exceeded" });
+    }
+    releaseLate?.();
   });
 });

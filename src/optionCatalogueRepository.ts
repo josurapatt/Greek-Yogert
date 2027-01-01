@@ -199,8 +199,9 @@ export function subscribePrivateOptionGroups(
   const groups = new Map<string, OptionGroup>();
   const children = new Map<string, ChildEntry>();
   const pending = new Set<string>();
+  const activeErrors = new Map<string, Error>();
   const emit = () => {
-    if (stopped || pending.size) return;
+    if (stopped || pending.size || activeErrors.size > 0) return;
     try {
       update(mergeOptionGroupsWithFallback([...groups.values()]));
     } catch (cause) {
@@ -234,18 +235,21 @@ export function subscribePrivateOptionGroups(
               normalizedChoices,
             ),
           );
+          activeErrors.delete(`child:${id}`);
           pending.delete(id);
           if (!subscribing) emit();
         } catch (cause) {
-          onError?.(
-            cause instanceof Error
-              ? cause
-              : new Error("Invalid option group"),
-          );
+          const error =
+            cause instanceof Error ? cause : new Error("Invalid option group");
+          activeErrors.set(`child:${id}`, error);
+          onError?.(error);
         }
       },
       (cause) => {
-        if (!stopped && children.get(id) === entry) onError?.(cause);
+        if (!stopped && children.get(id) === entry) {
+          activeErrors.set(`child:${id}`, cause);
+          onError?.(cause);
+        }
       },
     );
   };
@@ -257,6 +261,7 @@ export function subscribePrivateOptionGroups(
     ),
     (snapshot) => {
       if (stopped) return;
+      activeErrors.delete("root");
       const currentIds = new Set<string>();
       const canonicalDocs: Array<{ id: string; data(): unknown }> = [];
       snapshot.docs.forEach((group) => {
@@ -267,18 +272,29 @@ export function subscribePrivateOptionGroups(
           );
           if (legacy) {
             groups.set(group.id, legacy);
+            activeErrors.delete(`group:${group.id}`);
             currentIds.add(group.id);
             return;
           }
         } catch (cause) {
-          onError?.(
-            cause instanceof Error ? cause : new Error("Invalid option group"),
-          );
+          const error =
+            cause instanceof Error ? cause : new Error("Invalid option group");
+          activeErrors.set(`group:${group.id}`, error);
+          currentIds.add(group.id);
+          onError?.(error);
           return;
         }
         canonicalDocs.push(group);
         currentIds.add(group.id);
       });
+      for (const key of [...activeErrors.keys()]) {
+        const id = key.startsWith("group:")
+          ? key.slice("group:".length)
+          : key.startsWith("child:")
+            ? key.slice("child:".length)
+            : null;
+        if (id !== null && !currentIds.has(id)) activeErrors.delete(key);
+      }
       const canonicalIds = new Set(
         canonicalDocs.map((group) => group.id),
       );
@@ -288,6 +304,7 @@ export function subscribePrivateOptionGroups(
         entry.unsubscribe();
         children.delete(id);
         pending.delete(id);
+        activeErrors.delete(`child:${id}`);
       }
       for (const id of [...groups.keys()]) {
         if (!currentIds.has(id)) groups.delete(id);
@@ -307,12 +324,14 @@ export function subscribePrivateOptionGroups(
                   existing.choices,
                 ),
               );
+              activeErrors.delete(`group:${group.id}`);
             } catch (cause) {
-              onError?.(
+              const error =
                 cause instanceof Error
                   ? cause
-                  : new Error("Invalid option group"),
-              );
+                  : new Error("Invalid option group");
+              activeErrors.set(`group:${group.id}`, error);
+              onError?.(error);
             }
           }
           return;
@@ -334,7 +353,10 @@ export function subscribePrivateOptionGroups(
       }
       emit();
     },
-    (cause) => onError?.(cause),
+    (cause) => {
+      activeErrors.set("root", cause);
+      onError?.(cause);
+    },
   );
   return () => {
     stopped = true;
@@ -343,6 +365,7 @@ export function subscribePrivateOptionGroups(
     children.clear();
     pending.clear();
     groups.clear();
+    activeErrors.clear();
   };
 }
 

@@ -4,8 +4,8 @@ import { db } from "../firebase";
 import { useAuth, useData } from "../store";
 import {
   changeCustomerOrderingControl,
-  customerOrderingControlSchemaVersion,
   disabledForReview,
+  isValidPrivateCustomerOrderingControl,
   type PrivateCustomerOrderingControl,
 } from "../customerOrderingControl";
 import {
@@ -54,11 +54,16 @@ export default function CustomerOrderingOperationsPanel({
     promotions,
     packagingPricing,
   } = useData();
+  const showControls = mode !== "indicators-only";
+  const showIndicators = mode !== "controls-only";
   const [control, setControl] = useState<PrivateCustomerOrderingControl | null>(
     null,
   );
   const [controlMalformed, setControlMalformed] = useState(false);
   const [controlMissing, setControlMissing] = useState(false);
+  const [controlLoading, setControlLoading] = useState<boolean>(() =>
+    Boolean(db && showControls),
+  );
   const [indicators, setIndicators] = useState<OperationalIndicator[]>([]);
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState(
@@ -69,20 +74,39 @@ export default function CustomerOrderingOperationsPanel({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
 
-  const showControls = mode !== "indicators-only";
-  const showIndicators = mode !== "controls-only";
   const mountedRef = useRef(true);
+  const refreshSeqRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      refreshSeqRef.current += 1;
     };
+  }, []);
+
+  const applyControlValue = useCallback((raw: unknown) => {
+    if (raw === null || raw === undefined) {
+      setControl(null);
+      setControlMissing(true);
+      setControlMalformed(false);
+      return;
+    }
+    if (isValidPrivateCustomerOrderingControl(raw)) {
+      setControl(raw);
+      setControlMissing(false);
+      setControlMalformed(false);
+      return;
+    }
+    setControl(null);
+    setControlMissing(false);
+    setControlMalformed(true);
   }, []);
 
   const refresh = useCallback(
     async (isActive: () => boolean = () => mountedRef.current) => {
       if (!db || !showIndicators) return;
+      const seq = ++refreshSeqRef.current;
       try {
         const result = await loadOperationalIndicators(db, {
           pending: customerRequests,
@@ -92,13 +116,11 @@ export default function CustomerOrderingOperationsPanel({
           promotions,
           packagingPricing,
         });
-        if (!isActive()) return;
+        if (!isActive() || seq !== refreshSeqRef.current) return;
         setIndicators(result.indicators);
-        setControl(result.control);
-        setControlMissing(!result.control);
-        setControlMalformed(false);
+        applyControlValue(result.control);
       } catch {
-        if (!isActive()) return;
+        if (!isActive() || seq !== refreshSeqRef.current) return;
         setIndicators((current) => [
           ...current.filter((item) => item.id !== "monitoring-load"),
           {
@@ -111,6 +133,7 @@ export default function CustomerOrderingOperationsPanel({
       }
     },
     [
+      applyControlValue,
       customerRequests,
       optionGroups,
       packagingPricing,
@@ -122,28 +145,26 @@ export default function CustomerOrderingOperationsPanel({
   );
 
   useEffect(() => {
-    if (!db || !showControls) return;
+    if (!db || !showControls) {
+      setControlLoading(false);
+      return;
+    }
     let active = true;
+    setControlLoading(true);
     const stop = onSnapshot(
       doc(db, "settings", "customerOrdering"),
       (snapshot) => {
         if (!active) return;
+        setControlLoading(false);
         if (!snapshot.exists()) {
-          setControl(null);
-          setControlMissing(true);
-          setControlMalformed(false);
+          applyControlValue(null);
           return;
         }
-        setControlMissing(false);
-        const value = snapshot.data() as PrivateCustomerOrderingControl;
-        const valid =
-          value.schemaVersion === customerOrderingControlSchemaVersion &&
-          typeof value.enabled === "boolean";
-        setControl(valid ? value : null);
-        setControlMalformed(!valid);
+        applyControlValue(snapshot.data());
       },
       () => {
         if (!active) return;
+        setControlLoading(false);
         setControl(null);
         setControlMissing(false);
         setControlMalformed(true);
@@ -153,7 +174,7 @@ export default function CustomerOrderingOperationsPanel({
       active = false;
       stop();
     };
-  }, [showControls]);
+  }, [applyControlValue, showControls]);
 
   useEffect(() => {
     if (!showIndicators) return;
@@ -165,7 +186,7 @@ export default function CustomerOrderingOperationsPanel({
   }, [refresh, showIndicators]);
 
   const change = async (enabled: boolean) => {
-    if (!db || !user || busy) return;
+    if (!db || !user || busy || controlLoading) return;
     if (enabled && !confirmedEnable) {
       setNotice("ต้องยืนยันอย่างชัดเจนก่อนเปิดรับคำสั่งซื้อ");
       return;
@@ -209,7 +230,11 @@ export default function CustomerOrderingOperationsPanel({
           <header className="operations-header">
             <p className="eyebrow">การควบคุม Customer QR</p>
             <h2>
-              {enabled ? "กำลังเปิดรับคำสั่งซื้อ" : "ปิดรับคำสั่งซื้อใหม่"}
+              {controlLoading
+                ? "กำลังตรวจสอบสถานะการรับคำสั่งซื้อ…"
+                : enabled
+                  ? "กำลังเปิดรับคำสั่งซื้อ"
+                  : "ปิดรับคำสั่งซื้อใหม่"}
             </h2>
             <p>
               ตรวจสอบสถานะ เหตุผล ข้อความถึงลูกค้า และสิทธิ์ของบัญชีนี้ก่อนดำเนินการ
@@ -220,7 +245,11 @@ export default function CustomerOrderingOperationsPanel({
           >
             <strong>1. สถานะการรับคำสั่งซื้อของลูกค้า</strong>
             <span>
-              {enabled ? "เปิดรับคำสั่งซื้อใหม่" : "ปิดรับคำสั่งซื้อใหม่"}
+              {controlLoading
+                ? "กำลังโหลดสถานะ…"
+                : enabled
+                  ? "เปิดรับคำสั่งซื้อใหม่"
+                  : "ปิดรับคำสั่งซื้อใหม่"}
             </span>
             <p>
               <b>เหตุผลล่าสุด:</b>{" "}
@@ -232,12 +261,12 @@ export default function CustomerOrderingOperationsPanel({
               </p>
             )}
           </div>
-          {controlMalformed && (
+          {!controlLoading && controlMalformed && (
             <p className="validation">
               เอกสารควบคุมไม่ถูกต้อง ระบบลูกค้าต้องปิดรับคำขอใหม่
             </p>
           )}
-          {controlMissing && (
+          {!controlLoading && controlMissing && (
             <p className="validation">
               ไม่พบเอกสารควบคุม ระบบลูกค้าปิดรับคำขอใหม่อยู่
               กดปิดรับฉุกเฉินเพื่อสร้างสถานะปิดที่ตรวจสอบได้
@@ -253,7 +282,7 @@ export default function CustomerOrderingOperationsPanel({
           </div>
           <div className="operations-action-form">
             <h3>3. เหตุผล ข้อความ และการดำเนินการ</h3>
-            {(enabled || controlMissing) && (
+            {!controlLoading && (enabled || controlMissing) && (
               <div className="preset-section">
                 <span className="hint">เลือกเหตุผลด่วน (แก้ไขข้อความได้)</span>
                 <div className="preset-chips">
@@ -281,7 +310,7 @@ export default function CustomerOrderingOperationsPanel({
                 onChange={(event) => setReason(event.target.value)}
               />
             </label>
-            {(enabled || controlMissing) && (
+            {!controlLoading && (enabled || controlMissing) && (
               <label>
                 ข้อความแจ้งลูกค้า
                 <input
@@ -291,7 +320,10 @@ export default function CustomerOrderingOperationsPanel({
                 />
               </label>
             )}
-            {!enabled && !controlMissing && !controlMalformed && (
+            {!controlLoading &&
+              !enabled &&
+              !controlMissing &&
+              !controlMalformed && (
               <>
                 <label className="inline-check">
                   <input
@@ -318,7 +350,7 @@ export default function CustomerOrderingOperationsPanel({
               </>
             )}
             <div className="button-row">
-              {enabled || controlMissing ? (
+              {!controlLoading && (enabled || controlMissing) ? (
                 <button
                   className="danger"
                   disabled={busy || !reason.trim()}
@@ -326,7 +358,7 @@ export default function CustomerOrderingOperationsPanel({
                 >
                   ปิดรับคำสั่งซื้อฉุกเฉิน
                 </button>
-              ) : !controlMalformed ? (
+              ) : !controlLoading && !controlMalformed ? (
                 <button
                   className="primary"
                   disabled={
