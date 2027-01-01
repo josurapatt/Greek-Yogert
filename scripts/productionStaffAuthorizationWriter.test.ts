@@ -241,14 +241,19 @@ async function planWith(
   selectedInventory = inventory(),
   expectedPrincipal = principalEmail,
 ) {
-  return runAuthorizationWriter({
+  const result = await runAuthorizationWriter({
     projectId: productionProjectId,
     inventory: selectedInventory,
     mode: "plan",
+    confirmation: undefined,
+    approvedFingerprint: undefined,
     expectedPrincipal,
     auth: clients.auth,
     firestore: clients.firestore,
   });
+  if (!("approvalFingerprint" in result))
+    throw new Error("Missing approvalFingerprint in plan result");
+  return result;
 }
 
 async function applyWith(
@@ -257,7 +262,7 @@ async function applyWith(
   selectedInventory = inventory(),
   expectedPrincipal = principalEmail,
 ) {
-  return runAuthorizationWriter({
+  const result = await runAuthorizationWriter({
     projectId: productionProjectId,
     inventory: selectedInventory,
     mode: "apply",
@@ -267,6 +272,9 @@ async function applyWith(
     auth: clients.auth,
     firestore: clients.firestore,
   });
+  if (!("postApplyApprovalFingerprint" in result))
+    throw new Error("Missing postApplyApprovalFingerprint in apply result");
+  return result;
 }
 
 describe("Production Staff authorization inventory and fingerprints", () => {
@@ -541,6 +549,11 @@ describe("Production Staff authorization controlled online boundary", () => {
       runAuthorizationWriter({
         projectId: productionProjectId,
         inventory: inventory(),
+        confirmation: undefined,
+        approvedFingerprint: undefined,
+        expectedPrincipal: undefined,
+        auth: undefined,
+        firestore: undefined,
       }),
     ).resolves.toMatchObject({
       status: "validation-only",
@@ -594,6 +607,8 @@ describe("Production Staff authorization controlled online boundary", () => {
         projectId: productionProjectId,
         inventory: inventory(),
         mode: "plan",
+        confirmation: undefined,
+        approvedFingerprint: undefined,
         environment,
         loadServiceAccount: loadService,
         loadExpectedPrincipal: loadPrincipal,
@@ -629,6 +644,8 @@ describe("Production Staff authorization controlled online boundary", () => {
         projectId: productionProjectId,
         inventory: inventory(),
         mode: "plan",
+        confirmation: undefined,
+        approvedFingerprint: undefined,
         environment,
         loadServiceAccount: () => serviceAccount(),
         loadExpectedPrincipal: () => principalEmail,
@@ -644,21 +661,29 @@ describe("Production Staff authorization controlled online boundary", () => {
       projectId: productionProjectId,
       inventory: inventory(),
       mode: "plan",
+      confirmation: undefined,
+      approvedFingerprint: undefined,
       environment: {},
       loadServiceAccount: () => serviceAccount(),
       loadExpectedPrincipal: () => principalEmail,
       initializeClients: () => firstClients,
     });
+    if (!("approvalFingerprint" in first))
+      throw new Error("Missing approvalFingerprint in first plan result");
     const repeatedClients = fakeClients();
     const repeated = await executeControlledAuthorizationWriter({
       projectId: productionProjectId,
       inventory: inventory(),
       mode: "plan",
+      confirmation: undefined,
+      approvedFingerprint: undefined,
       environment: {},
       loadServiceAccount: () => serviceAccount(),
       loadExpectedPrincipal: () => ` ${principalEmail.toUpperCase()} `,
       initializeClients: () => repeatedClients,
     });
+    if (!("approvalFingerprint" in repeated))
+      throw new Error("Missing approvalFingerprint in repeated plan result");
     expect(repeated.approvalFingerprint).toBe(first.approvalFingerprint);
     expect(JSON.stringify([first, repeated])).not.toContain(principalEmail);
   });
@@ -668,21 +693,29 @@ describe("Production Staff authorization controlled online boundary", () => {
       projectId: productionProjectId,
       inventory: inventory(),
       mode: "plan",
+      confirmation: undefined,
+      approvedFingerprint: undefined,
       environment: {},
       loadServiceAccount: () => serviceAccount(),
       loadExpectedPrincipal: () => principalEmail,
       initializeClients: () => fakeClients(),
     });
+    if (!("approvalFingerprint" in first))
+      throw new Error("Missing approvalFingerprint in first plan result");
     const alternate = await executeControlledAuthorizationWriter({
       projectId: productionProjectId,
       inventory: inventory(),
       mode: "plan",
+      confirmation: undefined,
+      approvedFingerprint: undefined,
       environment: {},
       loadServiceAccount: () =>
         serviceAccount({ client_email: alternatePrincipalEmail }),
       loadExpectedPrincipal: () => alternatePrincipalEmail,
       initializeClients: () => fakeClients(),
     });
+    if (!("approvalFingerprint" in alternate))
+      throw new Error("Missing approvalFingerprint in alternate plan result");
     expect(alternate.approvalFingerprint).not.toBe(first.approvalFingerprint);
     const output = JSON.stringify([first, alternate]);
     expect(output).not.toContain(principalEmail);
@@ -694,11 +727,15 @@ describe("Production Staff authorization controlled online boundary", () => {
       projectId: productionProjectId,
       inventory: inventory(),
       mode: "plan",
+      confirmation: undefined,
+      approvedFingerprint: undefined,
       environment: {},
       loadServiceAccount: () => serviceAccount(),
       loadExpectedPrincipal: () => principalEmail,
       initializeClients: () => fakeClients(),
     });
+    if (!("approvalFingerprint" in approved))
+      throw new Error("Missing approvalFingerprint in approved plan result");
     const applyClients = fakeClients();
     await expect(
       executeControlledAuthorizationWriter({
@@ -729,6 +766,8 @@ describe("Production Staff authorization controlled online boundary", () => {
           projectId: productionProjectId,
           inventory: inventory(),
           mode: "plan",
+          confirmation: undefined,
+          approvedFingerprint: undefined,
           environment: {},
           loadServiceAccount: () => serviceAccount(),
           loadExpectedPrincipal: () => value,

@@ -230,18 +230,8 @@
   min-width: 0;
 }
 
-.v4-exp-col-8 {
-  grid-column: span 8;
-  min-width: 0;
-}
-
 .v4-exp-col-9 {
   grid-column: span 9;
-  min-width: 0;
-}
-
-.v4-exp-col-12 {
-  grid-column: span 12;
   min-width: 0;
 }
 
@@ -260,8 +250,7 @@
 }
 
 .v4-exp-input,
-.v4-exp-select,
-.v4-exp-textarea {
+.v4-exp-select {
   width: 100%;
   min-width: 0;
   min-height: 44px;
@@ -277,15 +266,13 @@
 }
 
 .v4-exp-input:focus,
-.v4-exp-select:focus,
-.v4-exp-textarea:focus {
+.v4-exp-select:focus {
   outline: none;
   border-color: var(--purple);
   box-shadow: 0 0 0 3px rgba(113, 97, 173, 0.16);
 }
 
-.v4-exp-input::placeholder,
-.v4-exp-textarea::placeholder {
+.v4-exp-input::placeholder {
   color: #9e96ad;
 }
 
@@ -864,16 +851,6 @@
   background: var(--purple);
 }
 
-.v4-exp-tab-switcher {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.25rem;
-  background: var(--bg-surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
 .v4-exp-mixed-pill {
   display: inline-flex;
   align-items: center;
@@ -923,7 +900,6 @@
   .v4-exp-col-4,
   .v4-exp-col-5,
   .v4-exp-col-6,
-  .v4-exp-col-8,
   .v4-exp-col-9 {
     grid-column: span 12;
   }

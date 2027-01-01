@@ -265,10 +265,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const path = location.pathname;
   const pageTitle = path.startsWith("/orders/")
     ? "รายละเอียดออเดอร์"
-    : path === "/" ||
-        path === "/order" ||
-        path === "/order/" ||
-        path.startsWith("/cart")
+    : path === "/" || path === "/order" || path === "/order/"
       ? "รับออเดอร์ (POS)"
       : path.startsWith("/customer-requests")
         ? "คำขอ QR"

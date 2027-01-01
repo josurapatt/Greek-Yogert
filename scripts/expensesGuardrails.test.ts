@@ -25,6 +25,29 @@ describe("expenses module guardrails", () => {
     }
   });
 
+  it("keeps retired dead .v4-exp-* selectors removed from src/expenses/expenses.css", () => {
+    const css = readFileSync(
+      resolve(process.cwd(), "src/expenses/expenses.css"),
+      "utf8",
+    );
+    expect(css).not.toContain("\r\n");
+    const retiredSelectors = [
+      "v4-exp-col-8",
+      "v4-exp-col-12",
+      "v4-exp-textarea",
+      "v4-exp-tab-switcher",
+    ];
+    for (const cls of retiredSelectors) {
+      expect(
+        new RegExp(`\\.${cls}(?![a-zA-Z0-9_-])`).test(css),
+        `Retired selector .${cls} reappeared in src/expenses/expenses.css`,
+      ).toBe(false);
+    }
+    expect(css).toMatch(/\.v4-exp-picker-menu\s*\{[^}]*z-index\s*:/);
+    expect(css).toMatch(/\.v4-exp-input\s*,/);
+    expect(css).toMatch(/\.v4-exp-select\s*\{/);
+  });
+
   it("never imports or uses deleteDoc anywhere in src/expenses/expenseRepository.ts", () => {
     const src = readFileSync(
       resolve(process.cwd(), "src/expenses/expenseRepository.ts"),

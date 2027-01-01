@@ -53,9 +53,8 @@ must be visually inspected.
 - Local Vite dev: `pnpm dev` (default port `5173`).
 - Built preview: `pnpm preview` (default port `4173`).
 - Isolated UAT preview: `greek-yogert-customer-uat-2026`.
-- Existing UAT scripts (`scripts/wp3BrowserUat.mjs`,
-  `scripts/wp4OrdinaryStaffBrowserUat.mjs`, `scripts/wp5HostingProbe.mjs`)
-  target UAT only.
+- Existing UAT scripts (`scripts/wp4OrdinaryStaffBrowserUat.mjs`,
+  `scripts/wp5HostingProbe.mjs`) target UAT only.
 - There is no `playwright.config.*`; drive Playwright directly with a temporary
   script and explicit viewport sizes.
 - Never mutate Production data.

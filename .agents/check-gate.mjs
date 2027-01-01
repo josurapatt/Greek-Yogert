@@ -42,7 +42,19 @@ const BINARY_EXTENSIONS = new Set([
 const TEST_FILE_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
 const TEST_WEAKENING_LINE_RE =
   /^\+\s*(?:(?:it|test|describe)\.(?:skip|only)\s*\(|(?:xit|xtest|xdescribe)\s*\()/;
-const BUNDLE_LEAK_RE = /expense_entries|ExpensesPage|xlsx|DevToolsPage/;
+export const BUNDLE_LEAK_RE =
+  /expense_entries|expense_items|expense_categories|ExpensesPage|ExpensesReportTab|useExpenses|xlsx|DevToolsPage|ProductsPage|ReportsPage|HistoryPage|SettingsPage|CustomerOrderingOperationsPanel|subscribeProductImages|ProductImageUploadField|playNotificationBeep|confirmCustomerRequestTransaction|rejectCustomerRequestTransaction|dailyCounters/g;
+export const CUSTOMER_ONLY_LEAK_RE = /StaffApp|posPreferences|staffToastBus/g;
+export const FORBIDDEN_CUSTOMER_CHUNK_RE =
+  /^(?:StaffApp|ExpensesPage|ExpensesReportTab|useExpenses|ProductsPage|ReportsPage|HistoryPage|SettingsPage|DevToolsPage|CustomerOrderingOperationsPanel|posPreferences|staffToastBus|reporting|xlsx|OrderDetailModal|devMode)-.*\.js$/;
+
+const STATIC_FROM_RE =
+  /(?:[}*]|(?:\b[A-Za-z_$][\w$]*)\s+)from\s*["']\.\/([^"']+\.js)["']/g;
+const STATIC_SIDE_EFFECT_RE =
+  /(?:^|[;,\s}])import\s*["']\.\/([^"']+\.js)["']/g;
+const DYNAMIC_IMPORT_RE =
+  /\bimport\s*\(\s*["'`]\.\/([^"'`]+\.js)["'`]\s*\)/g;
+const PRELOAD_ASSET_RE = /["'`]assets\/([^"'`]+\.js)["'`]/g;
 
 function normalizePath(p) {
   return String(p || '')
@@ -196,6 +208,9 @@ export function findCrlfFiles(files, rootDir = process.cwd()) {
   return offending;
 }
 
+/**
+ * @param {{ diffText?: string, deletedFiles?: string[], allowTestDeletion?: boolean }} [options]
+ */
 export function detectTestWeakening({
   diffText = '',
   deletedFiles = [],
@@ -227,6 +242,24 @@ export function detectTestWeakening({
   };
 }
 
+function collectUniqueMatches(regex, content) {
+  const matches = new Set();
+  const freshRegex = new RegExp(regex.source, regex.flags);
+  for (const match of String(content || '').matchAll(freshRegex)) {
+    if (match[0]) matches.add(match[0]);
+  }
+  return matches;
+}
+
+function collectImportedChunks(regex, content) {
+  const chunks = new Set();
+  const freshRegex = new RegExp(regex.source, regex.flags);
+  for (const match of String(content || '').matchAll(freshRegex)) {
+    if (match[1]) chunks.add(match[1]);
+  }
+  return chunks;
+}
+
 export function checkBundleIsolation(distDir) {
   const assetsDir = path.join(distDir, 'assets');
   if (!fs.existsSync(assetsDir)) {
@@ -239,25 +272,74 @@ export function checkBundleIsolation(distDir) {
   }
 
   const allAssets = fs.readdirSync(assetsDir);
+  const assetSet = new Set(allAssets);
   const customerChunks = allAssets.filter((f) => /^CustomerOrderingApp-.*\.js$/.test(f));
   const indexChunks = allAssets.filter((f) => /^index-.*\.js$/.test(f));
 
   if (customerChunks.length === 0 || indexChunks.length === 0) {
     return {
       ok: false,
-      checkedFiles: [...customerChunks, ...indexChunks],
+      checkedFiles: [...customerChunks, ...indexChunks].sort(),
       violations: [],
       error: `Expected CustomerOrderingApp-*.js and index-*.js in ${assetsDir}`,
     };
   }
 
-  const checkedFiles = [...customerChunks, ...indexChunks];
+  const visited = new Set();
+  const queue = [];
+  const enqueue = (file) => {
+    if (!assetSet.has(file) || visited.has(file)) return;
+    visited.add(file);
+    queue.push(file);
+  };
+
+  for (const file of [...customerChunks, ...indexChunks]) {
+    enqueue(file);
+  }
+
+  for (let i = 0; i < queue.length; i += 1) {
+    const file = queue[i];
+    const content = fs.readFileSync(path.join(assetsDir, file), 'utf8');
+    const isIndexChunk = /^index-.*\.js$/.test(file);
+
+    for (const dep of collectImportedChunks(STATIC_FROM_RE, content)) {
+      enqueue(dep);
+    }
+    for (const dep of collectImportedChunks(STATIC_SIDE_EFFECT_RE, content)) {
+      enqueue(dep);
+    }
+    if (!isIndexChunk) {
+      for (const dep of collectImportedChunks(DYNAMIC_IMPORT_RE, content)) {
+        enqueue(dep);
+      }
+      for (const dep of collectImportedChunks(PRELOAD_ASSET_RE, content)) {
+        enqueue(dep);
+      }
+    }
+  }
+
+  const checkedFiles = Array.from(visited).sort();
   const violations = [];
+
   for (const file of checkedFiles) {
     const content = fs.readFileSync(path.join(assetsDir, file), 'utf8');
-    const match = content.match(BUNDLE_LEAK_RE);
-    if (match) {
-      violations.push({ file, markers: [match[0]] });
+    const markers = new Set();
+
+    for (const marker of collectUniqueMatches(BUNDLE_LEAK_RE, content)) {
+      markers.add(marker);
+    }
+
+    if (!/^index-.*\.js$/.test(file)) {
+      for (const marker of collectUniqueMatches(CUSTOMER_ONLY_LEAK_RE, content)) {
+        markers.add(marker);
+      }
+      if (FORBIDDEN_CUSTOMER_CHUNK_RE.test(file)) {
+        markers.add(`chunk:${file}`);
+      }
+    }
+
+    if (markers.size > 0) {
+      violations.push({ file, markers: Array.from(markers) });
     }
   }
 
