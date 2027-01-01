@@ -84,6 +84,22 @@ import type {
 
 type ProductsTab = "availability" | "products" | "groups" | "promotions";
 
+const MAX_PRODUCT_PRICE = 100_000;
+const MAX_SURCHARGE_PRICE = 10_000;
+
+function channelPriceInputValue(
+  product: Product,
+  channel: OrderChannel,
+): number | string {
+  const channelPrices = product.channelPrices;
+  if (channelPrices && channel in channelPrices) {
+    const value = channelPrices[channel];
+    return typeof value === "number" && Number.isFinite(value) ? value : "";
+  }
+  const fallback = getProductPrice(product, channel);
+  return Number.isFinite(fallback) ? fallback : "";
+}
+
 const blankProduct = (catalogueToppings: OptionChoice[]) =>
   normalizeProduct({
     id: `product-${Date.now()}`,
@@ -170,6 +186,9 @@ export default function ProductsPage() {
   const [saved, setSaved] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const productModalLockRef = useRef(false);
+  const promoSaveLockRef = useRef(false);
+  const storePromoLockRef = useRef(false);
   const [assignmentValidationError, setAssignmentValidationError] =
     useState("");
   useEffect(() => {
@@ -381,13 +400,24 @@ export default function ProductsPage() {
   };
 
   const save = async () => {
-    if (!editing) return;
-    if (!editing.name.trim()) {
+    if (!editing || saving || productModalLockRef.current) return;
+    const trimmedName = editing.name.trim();
+    if (!trimmedName) {
       setSaveError("กรุณากรอกชื่อสินค้า");
       return;
     }
-    if (!Number.isFinite(editing.price) || editing.price < 0) {
-      setSaveError("กรุณากรอกราคาสินค้าเป็นตัวเลข 0 บาทขึ้นไป");
+    if (trimmedName.length > 120) {
+      setSaveError("ชื่อสินค้าต้องไม่เกิน 120 ตัวอักษร");
+      return;
+    }
+    if (
+      !Number.isFinite(editing.price) ||
+      editing.price < 0 ||
+      editing.price > MAX_PRODUCT_PRICE
+    ) {
+      setSaveError(
+        `ราคาสินค้าต้องเป็นตัวเลขระหว่าง 0 ถึง ${MAX_PRODUCT_PRICE.toLocaleString("en-US")} บาท`,
+      );
       return;
     }
     const channelPriceLabels: Array<
@@ -400,25 +430,77 @@ export default function ProductsPage() {
     ];
     for (const [channel, label] of channelPriceLabels) {
       const value = editing.channelPrices?.[channel];
-      if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
-        setSaveError(`ราคาช่องทาง ${label} ต้องเป็นตัวเลข 0 บาทขึ้นไป`);
+      if (
+        value === undefined ||
+        !Number.isFinite(value) ||
+        value < 0 ||
+        value > MAX_PRODUCT_PRICE
+      ) {
+        setSaveError(
+          `ราคาช่องทาง ${label} ต้องเป็นตัวเลขระหว่าง 0 ถึง ${MAX_PRODUCT_PRICE.toLocaleString("en-US")} บาท`,
+        );
         return;
+      }
+    }
+    const granolaOptions = granolaOptionsText
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (editing.optionGroupAssignments === undefined) {
+      if (editing.optionMode === "granola" && granolaOptions.length === 0) {
+        setSaveError("กรุณาระบุรสกราโนล่าอย่างน้อย 1 รส");
+        return;
+      }
+      if (editing.optionMode === "toppings") {
+        if (
+          !Number.isInteger(editing.includedToppings) ||
+          editing.includedToppings < 0 ||
+          editing.includedToppings > 10
+        ) {
+          setSaveError("จำนวนท็อปปิ้งที่รวมต้องเป็นจำนวนเต็มระหว่าง 0 ถึง 10");
+          return;
+        }
+        const maxSelected = editing.maxSelectedOptions ?? 10;
+        if (!Number.isInteger(maxSelected) || maxSelected < 0 || maxSelected > 10) {
+          setSaveError("จำนวนท็อปปิ้งสูงสุดต้องเป็นจำนวนเต็มระหว่าง 0 ถึง 10");
+          return;
+        }
+        if (maxSelected < editing.includedToppings) {
+          setSaveError("จำนวนท็อปปิ้งสูงสุดต้องไม่น้อยกว่าจำนวนท็อปปิ้งที่รวม");
+          return;
+        }
+        for (const channel of ["หน้าร้าน", "Lineman"] as const) {
+          const ruleSet = getChannelRules(editing, channel);
+          const surchargeValues = [
+            ruleSet.premiumIncludedSurcharge,
+            ruleSet.extraNormalPrice,
+            ruleSet.extraPremiumPrice,
+          ];
+          if (
+            surchargeValues.some(
+              (value) =>
+                !Number.isFinite(value) ||
+                value < 0 ||
+                value > MAX_SURCHARGE_PRICE,
+            )
+          ) {
+            setSaveError(
+              `ค่าธรรมเนียมท็อปปิ้งต้องเป็นตัวเลขระหว่าง 0 ถึง ${MAX_SURCHARGE_PRICE.toLocaleString("en-US")} บาท`,
+            );
+            return;
+          }
+        }
       }
     }
     const nextProduct: Product = {
       ...editing,
+      name: trimmedName,
+      emoji: editing.emoji.trim() || "🥣",
       description: descriptionText
         .split("\n")
         .map((line) => line.trim())
         .filter(Boolean),
-      ...(editing.optionMode === "granola"
-        ? {
-            granolaOptions: granolaOptionsText
-              .split(",")
-              .map((item) => item.trim())
-              .filter(Boolean),
-          }
-        : {}),
+      ...(editing.optionMode === "granola" ? { granolaOptions } : {}),
     };
     const promoErrors = validateProductPromotion(
       nextProduct.promotion,
@@ -432,6 +514,7 @@ export default function ProductsPage() {
       setSaveError(assignmentValidationError);
       return;
     }
+    productModalLockRef.current = true;
     try {
       setSaving(true);
       setSaveError("");
@@ -470,14 +553,16 @@ export default function ProductsPage() {
         ),
       );
     } finally {
+      productModalLockRef.current = false;
       setSaving(false);
     }
   };
 
   // Discontinue / Restore actions strictly inside Edit Product Modal
   const handleDiscontinueFromModal = async () => {
-    if (!editing || saving) return;
+    if (!editing || saving || productModalLockRef.current) return;
     const snapshot = structuredClone(editing);
+    productModalLockRef.current = true;
     try {
       setSaving(true);
       setSaveError("");
@@ -503,13 +588,15 @@ export default function ProductsPage() {
         ),
       );
     } finally {
+      productModalLockRef.current = false;
       setSaving(false);
     }
   };
 
   const handleRestoreFromModal = async () => {
-    if (!editing || saving) return;
+    if (!editing || saving || productModalLockRef.current) return;
     const snapshot = structuredClone(editing);
+    productModalLockRef.current = true;
     try {
       setSaving(true);
       setSaveError("");
@@ -535,6 +622,7 @@ export default function ProductsPage() {
         ),
       );
     } finally {
+      productModalLockRef.current = false;
       setSaving(false);
     }
   };
@@ -851,11 +939,13 @@ export default function ProductsPage() {
     product: Product,
     nextConfig: ProductPromotionConfig,
   ) => {
+    if (promoSaving || promoSaveLockRef.current) return;
     const errors = validateProductPromotion(nextConfig, product);
     if (errors.length > 0) {
       setPromoError(errors.join(" • "));
       return;
     }
+    promoSaveLockRef.current = true;
     setPromoError("");
     setPromoSaving(true);
     try {
@@ -874,6 +964,7 @@ export default function ProductsPage() {
         ),
       );
     } finally {
+      promoSaveLockRef.current = false;
       setPromoSaving(false);
     }
   };
@@ -882,6 +973,7 @@ export default function ProductsPage() {
     choice: OptionChoice,
     nextConfig: ChoicePromotionConfig,
   ) => {
+    if (promoSaving || promoSaveLockRef.current) return;
     const errors = validateChoicePromotion(
       nextConfig,
       choice,
@@ -892,6 +984,7 @@ export default function ProductsPage() {
       setPromoError(errors.join(" • "));
       return;
     }
+    promoSaveLockRef.current = true;
     setPromoError("");
     setPromoSaving(true);
     try {
@@ -931,6 +1024,7 @@ export default function ProductsPage() {
         ),
       );
     } finally {
+      promoSaveLockRef.current = false;
       setPromoSaving(false);
     }
   };
@@ -1666,6 +1760,7 @@ export default function ProductsPage() {
                     ชื่อสินค้า
                     <input
                       value={editing.name}
+                      disabled={saving}
                       onChange={(event) => change("name", event.target.value)}
                     />
                   </label>
@@ -1673,6 +1768,7 @@ export default function ProductsPage() {
                     หมวดหมู่เมนู
                     <select
                       aria-label="หมวดหมู่เมนู"
+                      disabled={saving}
                       value={editingCategory}
                       onChange={(event) =>
                         setEditingCategory(event.target.value)
@@ -1689,6 +1785,7 @@ export default function ProductsPage() {
                     อีโมจิ
                     <input
                       value={editing.emoji}
+                      disabled={saving}
                       onChange={(event) => change("emoji", event.target.value)}
                     />
                     <small className="hint">ใช้แสดงแทนเมื่อยังไม่มีรูปภาพ</small>
@@ -1698,10 +1795,15 @@ export default function ProductsPage() {
                     <input
                       type="number"
                       min="0"
-                      value={getProductPrice(editing, "หน้าร้าน")}
-                      onChange={(event) =>
-                        setPrice("หน้าร้าน", Number(event.target.value))
-                      }
+                      disabled={saving}
+                      value={channelPriceInputValue(editing, "หน้าร้าน")}
+                      onChange={(event) => {
+                        const raw = event.target.value.trim();
+                        setPrice(
+                          "หน้าร้าน",
+                          raw === "" ? Number.NaN : Number(raw),
+                        );
+                      }}
                     />
                   </label>
                   <label>
@@ -1709,10 +1811,15 @@ export default function ProductsPage() {
                     <input
                       type="number"
                       min="0"
-                      value={getProductPrice(editing, "Openchat")}
-                      onChange={(event) =>
-                        setPrice("Openchat", Number(event.target.value))
-                      }
+                      disabled={saving}
+                      value={channelPriceInputValue(editing, "Openchat")}
+                      onChange={(event) => {
+                        const raw = event.target.value.trim();
+                        setPrice(
+                          "Openchat",
+                          raw === "" ? Number.NaN : Number(raw),
+                        );
+                      }}
                     />
                   </label>
                   <label>
@@ -1720,10 +1827,15 @@ export default function ProductsPage() {
                     <input
                       type="number"
                       min="0"
-                      value={getProductPrice(editing, "Lineman")}
-                      onChange={(event) =>
-                        setPrice("Lineman", Number(event.target.value))
-                      }
+                      disabled={saving}
+                      value={channelPriceInputValue(editing, "Lineman")}
+                      onChange={(event) => {
+                        const raw = event.target.value.trim();
+                        setPrice(
+                          "Lineman",
+                          raw === "" ? Number.NaN : Number(raw),
+                        );
+                      }}
                     />
                   </label>
                   <label>
@@ -1731,17 +1843,28 @@ export default function ProductsPage() {
                     <input
                       type="number"
                       min="0"
-                      value={getProductPrice(editing, "Grab")}
-                      onChange={(event) =>
-                        setPrice("Grab", Number(event.target.value))
-                      }
+                      disabled={saving}
+                      value={channelPriceInputValue(editing, "Grab")}
+                      onChange={(event) => {
+                        const raw = event.target.value.trim();
+                        setPrice(
+                          "Grab",
+                          raw === "" ? Number.NaN : Number(raw),
+                        );
+                      }}
                     />
                     <button
                       type="button"
                       className="inline-helper-btn"
-                      onClick={() =>
-                        setPrice("Grab", getProductPrice(editing, "Lineman"))
-                      }
+                      disabled={saving}
+                      onClick={() => {
+                        const linemanPrice = getProductPrice(
+                          editing,
+                          "Lineman",
+                        );
+                        if (!Number.isFinite(linemanPrice)) return;
+                        setPrice("Grab", linemanPrice);
+                      }}
                     >
                       <Copy /> คัดลอก LINE MAN → Grab
                     </button>
@@ -1764,6 +1887,7 @@ export default function ProductsPage() {
                             รูปแบบตัวเลือกเดิม
                             <select
                               value={editing.optionMode}
+                              disabled={saving}
                               onChange={(event) =>
                                 setEditing((product) => {
                                   if (!product) return product;
@@ -1797,13 +1921,19 @@ export default function ProductsPage() {
                                 type="number"
                                 min="0"
                                 max="10"
-                                value={editing.includedToppings}
-                                onChange={(event) =>
+                                disabled={saving}
+                                value={
+                                  Number.isFinite(editing.includedToppings)
+                                    ? editing.includedToppings
+                                    : ""
+                                }
+                                onChange={(event) => {
+                                  const raw = event.target.value.trim();
                                   change(
                                     "includedToppings",
-                                    Number(event.target.value),
-                                  )
-                                }
+                                    raw === "" ? Number.NaN : Number(raw),
+                                  );
+                                }}
                               />
                             </label>
                           )}
@@ -1814,13 +1944,21 @@ export default function ProductsPage() {
                                 type="number"
                                 min={editing.includedToppings}
                                 max="10"
-                                value={editing.maxSelectedOptions ?? 10}
-                                onChange={(event) =>
+                                disabled={saving}
+                                value={
+                                  Number.isFinite(
+                                    editing.maxSelectedOptions ?? 10,
+                                  )
+                                    ? (editing.maxSelectedOptions ?? 10)
+                                    : ""
+                                }
+                                onChange={(event) => {
+                                  const raw = event.target.value.trim();
                                   change(
                                     "maxSelectedOptions",
-                                    Number(event.target.value),
-                                  )
-                                }
+                                    raw === "" ? Number.NaN : Number(raw),
+                                  );
+                                }}
                               />
                             </label>
                           )}
@@ -1829,6 +1967,7 @@ export default function ProductsPage() {
                               รสกราโนล่า (คั่นด้วยจุลภาค)
                               <input
                                 value={granolaOptionsText}
+                                disabled={saving}
                                 onChange={(event) =>
                                   setGranolaOptionsText(event.target.value)
                                 }
@@ -1843,6 +1982,7 @@ export default function ProductsPage() {
                     <textarea
                       rows={3}
                       value={descriptionText}
+                      disabled={saving}
                       onChange={(event) =>
                         setDescriptionText(event.target.value)
                       }
@@ -1851,6 +1991,7 @@ export default function ProductsPage() {
                   <label className="inline-check wide v4-sep-packaging-row">
                     <input
                       type="checkbox"
+                      disabled={saving}
                       checked={
                         editing.supportsSeparatedToppingPackaging !== false
                       }
@@ -1917,14 +2058,22 @@ export default function ProductsPage() {
                             <input
                               type="number"
                               min="0"
-                              value={storefrontRules.premiumIncludedSurcharge}
-                              onChange={(event) =>
+                              disabled={saving}
+                              value={
+                                Number.isFinite(
+                                  storefrontRules.premiumIncludedSurcharge,
+                                )
+                                  ? storefrontRules.premiumIncludedSurcharge
+                                  : ""
+                              }
+                              onChange={(event) => {
+                                const raw = event.target.value.trim();
                                 setRule(
                                   "storefront",
                                   "premiumIncludedSurcharge",
-                                  Number(event.target.value),
-                                )
-                              }
+                                  raw === "" ? Number.NaN : Number(raw),
+                                );
+                              }}
                             />
                           </label>
                           <label>
@@ -1932,14 +2081,20 @@ export default function ProductsPage() {
                             <input
                               type="number"
                               min="0"
-                              value={storefrontRules.extraNormalPrice}
-                              onChange={(event) =>
+                              disabled={saving}
+                              value={
+                                Number.isFinite(storefrontRules.extraNormalPrice)
+                                  ? storefrontRules.extraNormalPrice
+                                  : ""
+                              }
+                              onChange={(event) => {
+                                const raw = event.target.value.trim();
                                 setRule(
                                   "storefront",
                                   "extraNormalPrice",
-                                  Number(event.target.value),
-                                )
-                              }
+                                  raw === "" ? Number.NaN : Number(raw),
+                                );
+                              }}
                             />
                           </label>
                           <label>
@@ -1947,19 +2102,26 @@ export default function ProductsPage() {
                             <input
                               type="number"
                               min="0"
-                              value={storefrontRules.extraPremiumPrice}
-                              onChange={(event) =>
+                              disabled={saving}
+                              value={
+                                Number.isFinite(storefrontRules.extraPremiumPrice)
+                                  ? storefrontRules.extraPremiumPrice
+                                  : ""
+                              }
+                              onChange={(event) => {
+                                const raw = event.target.value.trim();
                                 setRule(
                                   "storefront",
                                   "extraPremiumPrice",
-                                  Number(event.target.value),
-                                )
-                              }
+                                  raw === "" ? Number.NaN : Number(raw),
+                                );
+                              }}
                             />
                           </label>
                           <label className="inline-check">
                             <input
                               type="checkbox"
+                              disabled={saving}
                               checked={storefrontRules.allowDuplicateToppings}
                               onChange={(event) =>
                                 setRule(
@@ -1981,14 +2143,22 @@ export default function ProductsPage() {
                             <input
                               type="number"
                               min="0"
-                              value={platformRules.premiumIncludedSurcharge}
-                              onChange={(event) =>
+                              disabled={saving}
+                              value={
+                                Number.isFinite(
+                                  platformRules.premiumIncludedSurcharge,
+                                )
+                                  ? platformRules.premiumIncludedSurcharge
+                                  : ""
+                              }
+                              onChange={(event) => {
+                                const raw = event.target.value.trim();
                                 setRule(
                                   "platform",
                                   "premiumIncludedSurcharge",
-                                  Number(event.target.value),
-                                )
-                              }
+                                  raw === "" ? Number.NaN : Number(raw),
+                                );
+                              }}
                             />
                           </label>
                           <label>
@@ -1996,9 +2166,16 @@ export default function ProductsPage() {
                             <input
                               type="number"
                               min="0"
-                              value={platformRules.extraNormalPrice}
+                              disabled={saving}
+                              value={
+                                Number.isFinite(platformRules.extraNormalPrice)
+                                  ? platformRules.extraNormalPrice
+                                  : ""
+                              }
                               onChange={(event) => {
-                                const value = Number(event.target.value);
+                                const raw = event.target.value.trim();
+                                const value =
+                                  raw === "" ? Number.NaN : Number(raw);
                                 setRule("platform", "extraNormalPrice", value);
                                 setRule("platform", "extraPremiumPrice", value);
                               }}
@@ -2007,6 +2184,7 @@ export default function ProductsPage() {
                           <label className="inline-check">
                             <input
                               type="checkbox"
+                              disabled={saving}
                               checked={platformRules.allowDuplicateToppings}
                               onChange={(event) =>
                                 setRule(
@@ -2077,10 +2255,21 @@ export default function ProductsPage() {
             }, 60);
           }}
           onSave={async (nextStorePromotion) => {
-            await savePromotions({
-              ...promotions,
-              storePromotion: nextStorePromotion,
-            });
+            if (storePromoLockRef.current) return;
+            if (!savePromotions) {
+              throw new Error(
+                "ไม่สามารถบันทึกโปรโมชั่นทั้งร้านได้ กรุณาลองใหม่",
+              );
+            }
+            storePromoLockRef.current = true;
+            try {
+              await savePromotions({
+                ...promotions,
+                storePromotion: nextStorePromotion,
+              });
+            } finally {
+              storePromoLockRef.current = false;
+            }
           }}
         />
       )}

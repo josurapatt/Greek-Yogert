@@ -498,6 +498,8 @@ export function validateChannelDiscount(
         return `ส่วนลดต้องน้อยกว่าราคาสินค้า (${basePrice} บาท)`;
       if (options.allowZero && config.value > basePrice)
         return `ส่วนลดต้องไม่เกินราคาตัวเลือก (${basePrice} บาท)`;
+    } else if (config.value > 5000) {
+      return "ส่วนลดต้องไม่เกิน 5,000 บาท";
     }
     return null;
   }
@@ -549,15 +551,20 @@ export function validateProductPromotion(
   const errors: string[] = [];
   const scheduleError = validatePromotionSchedule(config.schedule);
   if (scheduleError) errors.push(scheduleError);
+  let anyChannelEnabled = false;
   for (const channel of PROMOTION_CHANNELS) {
     const rule = config.channels?.[channel];
     if (!rule?.enabled) continue;
+    anyChannelEnabled = true;
     const basePrice = getEffectiveBasePrice(
       product,
       representativeOrderChannel(channel),
     );
     const error = validateChannelDiscount(rule, basePrice);
     if (error) errors.push(`${PROMOTION_CHANNEL_LABELS[channel]}: ${error}`);
+  }
+  if (!anyChannelEnabled) {
+    errors.push("กรุณาเปิดใช้งานส่วนลดอย่างน้อย 1 ช่องทาง");
   }
   return errors;
 }
@@ -573,9 +580,11 @@ export function validateChoicePromotion(
   const errors: string[] = [];
   const scheduleError = validatePromotionSchedule(config.schedule);
   if (scheduleError) errors.push(scheduleError);
+  let anyChannelEnabled = false;
   for (const channel of PROMOTION_CHANNELS) {
     const rule = config.channels?.[channel];
     if (!rule?.enabled) continue;
+    anyChannelEnabled = true;
     const basePrice = getSurcharge(
       choice,
       representativeOrderChannel(channel),
@@ -585,6 +594,9 @@ export function validateChoicePromotion(
       ignoreZeroBasePrice: options.isLegacyTopping,
     });
     if (error) errors.push(`${PROMOTION_CHANNEL_LABELS[channel]}: ${error}`);
+  }
+  if (!anyChannelEnabled) {
+    errors.push("กรุณาเปิดใช้งานส่วนลดอย่างน้อย 1 ช่องทาง");
   }
   return errors;
 }

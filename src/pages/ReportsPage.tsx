@@ -1,5 +1,5 @@
 import { Download, Filter, RotateCcw, Search } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { db } from "../firebase";
 import { businessDate, channelLabels, money, paymentMethodLabel } from "../lib";
 import {
@@ -12,6 +12,7 @@ import {
   filterOrdersByExclusions,
   getReportDateBounds,
   reportChannels,
+  roundCurrency,
   salesChannelColors,
   type ReportTimeRange,
 } from "../reporting";
@@ -44,14 +45,11 @@ const moneyDecimalFormatter = new Intl.NumberFormat("th-TH", {
   maximumFractionDigits: 2,
 });
 
-const moneyDecimal = (value: number) => moneyDecimalFormatter.format(value);
+const moneyDecimal = (value: number) =>
+  moneyDecimalFormatter.format(Number.isFinite(value) ? value : 0);
 
-const ranked = (values: string[]): [string, number][] => {
-  const counts = new Map<string, number>();
-  for (const value of values)
-    counts.set(value, (counts.get(value) ?? 0) + 1);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1]);
-};
+const safeMoney = (value: number) =>
+  money(Number.isFinite(value) ? value : 0);
 
 function Chart({
   title,
@@ -63,20 +61,25 @@ function Chart({
   return (
     <article className="report-card">
       <h2>{title}</h2>
-      {rows.slice(0, 6).map(([name, value], index) => (
-        <div className="bar-row" key={name}>
-          <span>{name}</span>
-          <div>
-            <i
-              style={{
-                width: `${Math.max(8, (value / (rows[0]?.[1] || 1)) * 100)}%`,
-              }}
-            />
+      {rows.slice(0, 6).map(([name, value], index) => {
+        const maxVal =
+          Number.isFinite(rows[0]?.[1]) && (rows[0]?.[1] ?? 0) > 0
+            ? (rows[0]?.[1] ?? 0)
+            : 0;
+        const safeValue = Number.isFinite(value) && value > 0 ? value : 0;
+        const pct = maxVal > 0 ? Math.min(100, (safeValue / maxVal) * 100) : 0;
+        const widthPct = safeValue > 0 ? Math.max(8, pct) : 0;
+        return (
+          <div className="bar-row" key={name}>
+            <span>{name}</span>
+            <div>
+              <i style={{ width: `${widthPct}%` }} />
+            </div>
+            <b>{safeValue}</b>
+            {index === 0 && <small>อันดับ 1</small>}
           </div>
-          <b>{value}</b>
-          {index === 0 && <small>อันดับ 1</small>}
-        </div>
-      ))}
+        );
+      })}
       {!rows.length && <p className="muted">ยังไม่มีข้อมูลในช่วงนี้</p>}
     </article>
   );
@@ -175,6 +178,7 @@ export default function ReportsPage() {
         excludedCategories,
         excludedProducts,
         productCategoryMap,
+        { completedOnlyCount: true },
       ),
     [dateScoped, excludedCategories, excludedProducts, productCategoryMap],
   );
@@ -202,6 +206,39 @@ export default function ReportsPage() {
   const lmPayout = computeDeliveryPayout(lmSales, gpRates.lineman);
   const grabPayout = computeDeliveryPayout(grabSales, gpRates.grab);
 
+  const unfilteredSummary = useMemo(
+    () => completedSalesSummary(dateScoped),
+    [dateScoped],
+  );
+  const unfilteredChannelReport = useMemo(
+    () => aggregateSalesChannels(unfilteredSummary.completed),
+    [unfilteredSummary.completed],
+  );
+  const unfilteredLmSales =
+    unfilteredChannelReport.channels.find((c) => c.channel === "Lineman")
+      ?.sales ?? 0;
+  const unfilteredGrabSales =
+    unfilteredChannelReport.channels.find((c) => c.channel === "Grab")?.sales ??
+    0;
+  const unfilteredLmPayout = computeDeliveryPayout(
+    unfilteredLmSales,
+    gpRates.lineman,
+  );
+  const unfilteredGrabPayout = computeDeliveryPayout(
+    unfilteredGrabSales,
+    gpRates.grab,
+  );
+  const unfilteredNetSalesAfterGpVat = roundCurrency(
+    Math.max(
+      0,
+      unfilteredSummary.sales -
+        roundCurrency(
+          unfilteredLmPayout.totalDeduction +
+            unfilteredGrabPayout.totalDeduction,
+        ),
+    ),
+  );
+
   const cashTotal =
     paymentReport.methods.find((m) => m.paymentMethod === "สด")?.sales ?? 0;
   const transferTotal =
@@ -209,43 +246,57 @@ export default function ReportsPage() {
   const projectTotal =
     paymentReport.methods.find((m) => m.paymentMethod === "โครงการ")?.sales ??
     0;
-
-  const totalGpVatDeduction =
-    lmPayout.totalDeduction + grabPayout.totalDeduction;
-  const grossBeforeGpVat = sales;
-  const estimatedGrandNet = Number(
-    Math.max(0, grossBeforeGpVat - totalGpVatDeduction).toFixed(2),
+  const directPaymentTotal = roundCurrency(
+    cashTotal + transferTotal + projectTotal,
   );
+
+  const totalGpVatDeduction = roundCurrency(
+    lmPayout.totalDeduction + grabPayout.totalDeduction,
+  );
+  const grossBeforeGpVat = sales;
+  const estimatedGrandNet = roundCurrency(
+    Math.max(0, grossBeforeGpVat - totalGpVatDeduction),
+  );
+  const averageOrderValue =
+    valid.length > 0 ? roundCurrency(sales / valid.length) : 0;
 
   const maxHourlySales = Math.max(
     0,
     ...channelReport.hourly.map((entry) => entry.total),
   );
 
-  const topProducts = useMemo(
-    () =>
-      ranked(
-        valid.flatMap((order) =>
-          order.items.flatMap((item) =>
-            Array(item.quantity).fill(item.productName),
-          ),
-        ),
-      ),
-    [valid],
-  );
-  const topToppings = useMemo(
-    () =>
-      ranked(
-        valid.flatMap((order) =>
-          order.items.flatMap((item) =>
-            (item.selectedOptions ?? []).flatMap((name) =>
-              Array(item.quantity).fill(name),
-            ),
-          ),
-        ),
-      ),
-    [valid],
-  );
+  const topProducts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const order of valid) {
+      for (const item of order.items) {
+        const qty =
+          Number.isFinite(item.quantity) && item.quantity > 0
+            ? Math.floor(item.quantity)
+            : 0;
+        const name = item.productName;
+        if (qty <= 0 || !name) continue;
+        counts.set(name, (counts.get(name) ?? 0) + qty);
+      }
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [valid]);
+  const topToppings = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const order of valid) {
+      for (const item of order.items) {
+        const qty =
+          Number.isFinite(item.quantity) && item.quantity > 0
+            ? Math.floor(item.quantity)
+            : 0;
+        if (qty <= 0) continue;
+        for (const name of item.selectedOptions ?? []) {
+          if (!name) continue;
+          counts.set(name, (counts.get(name) ?? 0) + qty);
+        }
+      }
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  }, [valid]);
 
   const activeExclusionCount =
     excludedCategories.length + excludedProducts.length;
@@ -275,11 +326,20 @@ export default function ReportsPage() {
   };
 
   const updateGpRate = (key: keyof ReportGpRates, raw: string) => {
-    const num = Math.max(0, Math.min(100, Number(raw) || 0));
+    const parsed = Number(raw);
+    const num = Number.isFinite(parsed)
+      ? Math.max(0, Math.min(100, parsed))
+      : 0;
     setGpRates((prev) => ({ ...prev, [key]: num }));
   };
 
+  const exportLockRef = useRef(false);
+  const [exporting, setExporting] = useState(false);
+
   const exportExcel = async () => {
+    if (exportLockRef.current) return;
+    exportLockRef.current = true;
+    setExporting(true);
     try {
       setLoadError("");
       if (!complete) throw new Error("ไม่สามารถส่งออกข้อมูลที่โหลดไม่ครบ");
@@ -293,6 +353,9 @@ export default function ReportsPage() {
       setLoadError(
         cause instanceof Error ? cause.message : "ส่งออกข้อมูล Excel ไม่สำเร็จ",
       );
+    } finally {
+      exportLockRef.current = false;
+      setExporting(false);
     }
   };
 
@@ -308,7 +371,7 @@ export default function ReportsPage() {
             type="button"
             className="secondary v4-btn v4-btn-secondary"
             onClick={() => void exportExcel()}
-            disabled={!exportable.length || !complete || loading}
+            disabled={!exportable.length || !complete || loading || exporting}
           >
             <Download size={17} /> ส่งออก Excel
           </button>
@@ -344,7 +407,11 @@ export default function ReportsPage() {
       {activeTab === "sales" && loading && (
         <p className="notice">กำลังโหลดรายงานแบบแบ่งหน้า…</p>
       )}
-      {loadError && <p className="validation">{loadError}</p>}
+      {loadError && (
+        <p className="validation" role="alert">
+          {loadError}
+        </p>
+      )}
       {activeTab === "sales" && !complete && (
         <p className="validation">
           ข้อมูลเกินขีดจำกัด 5,000 ออเดอร์ ระบบปิดการส่งออก Excel
@@ -408,8 +475,8 @@ export default function ReportsPage() {
             rangeLabel={
               REPORT_RANGES.find((entry) => entry.key === range)?.label ?? range
             }
-            grossSales={grossBeforeGpVat}
-            netSalesAfterGpVat={estimatedGrandNet}
+            grossSales={unfilteredSummary.sales}
+            netSalesAfterGpVat={unfilteredNetSalesAfterGpVat}
             salesLoading={loading}
             salesComplete={complete}
           />
@@ -499,7 +566,7 @@ export default function ReportsPage() {
       <section className="v4-kpi-grid" aria-label="สรุปยอดขายหลัก">
         <article className="v4-kpi">
           <span>ยอดขายสุทธิหลังโปรฯ (ก่อนหัก GP)</span>
-          <strong>{money(sales)}</strong>
+          <strong>{safeMoney(sales)}</strong>
           <small>{valid.length} ออเดอร์เสร็จสิ้น</small>
         </article>
         <article className="v4-kpi">
@@ -513,13 +580,15 @@ export default function ReportsPage() {
         </article>
         <article className="v4-kpi">
           <span>ยอดเฉลี่ย / ออเดอร์</span>
-          <strong>{money(valid.length ? sales / valid.length : 0)}</strong>
+          <strong>{safeMoney(averageOrderValue)}</strong>
           <small>เฉพาะบิลเสร็จสิ้น</small>
         </article>
         <article className="v4-kpi">
           <span>ส่วนลดโปรโมชั่นรวม</span>
-          <strong className="v4-kpi-promo">{money(promoDiscountTotal)}</strong>
-          <small>ส่วนลดรวมทั้งหมด {money(totalDiscount)}</small>
+          <strong className="v4-kpi-promo">
+            {safeMoney(promoDiscountTotal)}
+          </strong>
+          <small>ส่วนลดรวมทั้งหมด {safeMoney(totalDiscount)}</small>
         </article>
       </section>
 
@@ -566,7 +635,7 @@ export default function ReportsPage() {
         <div className="v4-payout-grid">
           <div className="v4-payout-item">
             <small className="v4-payout-item-label">เงินสด + โอน + โครงการ</small>
-            <strong>{moneyDecimal(cashTotal + transferTotal + projectTotal)}</strong>
+            <strong>{moneyDecimal(directPaymentTotal)}</strong>
             <small className="v4-payout-direct-sub">
               สด {moneyDecimal(cashTotal)} · โอน {moneyDecimal(transferTotal)} ·
               โครงการ {moneyDecimal(projectTotal)}
@@ -646,14 +715,14 @@ export default function ReportsPage() {
                       />
                       {channelLabels[entry.channel]}
                     </td>
-                    <td>{money(entry.sales)}</td>
+                    <td>{safeMoney(entry.sales)}</td>
                     <td>{entry.orderCount}</td>
                   </tr>
                 ))}
                 {channelReport.unknown.orderCount > 0 && (
                   <tr className="unknown-channel-row">
                     <td>ไม่ระบุ / ไม่รู้จัก</td>
-                    <td>{money(channelReport.unknown.sales)}</td>
+                    <td>{safeMoney(channelReport.unknown.sales)}</td>
                     <td>{channelReport.unknown.orderCount}</td>
                   </tr>
                 )}
@@ -675,13 +744,13 @@ export default function ReportsPage() {
                 {paymentReport.methods.map((entry) => (
                   <tr key={entry.paymentMethod}>
                     <td>{paymentMethodLabel(entry.paymentMethod)}</td>
-                    <td>{money(entry.sales)}</td>
+                    <td>{safeMoney(entry.sales)}</td>
                   </tr>
                 ))}
                 {paymentReport.unknown !== 0 && (
                   <tr className="unknown-channel-row">
                     <td>ไม่ระบุ / ไม่รู้จัก</td>
-                    <td>{money(paymentReport.unknown)}</td>
+                    <td>{safeMoney(paymentReport.unknown)}</td>
                   </tr>
                 )}
               </tbody>
@@ -721,13 +790,13 @@ export default function ReportsPage() {
                             height: "100%",
                             display: "block",
                           }}
-                          title={`${entry.label} • ${channelLabels[channel]}: ${money(value)}`}
+                          title={`${entry.label} • ${channelLabels[channel]}: ${safeMoney(value)}`}
                         />
                       );
                     })}
                   </div>
                   <strong style={{ textAlign: "right" }}>
-                    {money(entry.total)}
+                    {safeMoney(entry.total)}
                   </strong>
                 </div>
               ))}
