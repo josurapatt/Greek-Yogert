@@ -167,14 +167,19 @@ export default function PromotionOverrideModal({
     const nextErrors: string[] = [];
     const scheduleError = validatePromotionSchedule(draft.schedule);
     if (scheduleError) nextErrors.push(scheduleError);
+    let anyChannelEnabled = false;
     for (const channel of PROMOTION_CHANNELS) {
       const rule = draft.channels?.[channel];
       if (!rule?.enabled) continue;
+      anyChannelEnabled = true;
       const err = validateChannelDiscount(rule, basePrices[channel], {
         allowZero,
         ignoreZeroBasePrice,
       });
       if (err) nextErrors.push(`${PROMOTION_CHANNEL_LABELS[channel]}: ${err}`);
+    }
+    if (!anyChannelEnabled) {
+      nextErrors.push("กรุณาเปิดใช้งานส่วนลดอย่างน้อย 1 ช่องทาง");
     }
     if (nextErrors.length > 0) {
       setErrors(nextErrors);
@@ -409,12 +414,13 @@ export default function PromotionOverrideModal({
                                     : Math.max(1, basePrice)
                               }
                               step={1}
-                              value={rule.value}
-                              onChange={(event) =>
+                              value={Number.isFinite(rule.value) ? rule.value : ""}
+                              onChange={(event) => {
+                                const raw = event.target.value.trim();
                                 updateChannel(channel, {
-                                  value: Number(event.target.value),
-                                })
-                              }
+                                  value: raw === "" ? Number.NaN : Number(raw),
+                                });
+                              }}
                             />
                           </label>
                           <div className="promo-preview-strip wide">

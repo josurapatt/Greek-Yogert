@@ -9,6 +9,26 @@ import type { OrderChannel, PaymentMethod, ShopOrder } from "./types";
 
 export type ReportTimeRange = "today" | "week" | "month" | "year" | "all";
 
+export function roundCurrency(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+export function safeNonNegative(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.max(0, value)
+    : 0;
+}
+
+export function safeLineAmount(
+  item: ShopOrder["items"][number],
+): number {
+  if (typeof item.lineTotal === "number" && Number.isFinite(item.lineTotal)) {
+    return Math.max(0, item.lineTotal);
+  }
+  return safeNonNegative(item.unitPrice) * safeNonNegative(item.quantity);
+}
+
 function parseIsoDateUtc(dateStr: string): Date {
   const [y, m, d] = dateStr.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d));
@@ -48,9 +68,15 @@ export function filterOrdersByDateRange(
 ): ShopOrder[] {
   const { start, end } = getReportDateBounds(range, todayStr);
   if (!start || !end) return orders;
-  return orders.filter(
-    (order) => order.businessDate >= start && order.businessDate <= end,
-  );
+  return orders.filter((order) => {
+    if (typeof order.businessDate !== "string") return false;
+    const orderDate = order.businessDate.slice(0, 10);
+    return (
+      /^\d{4}-\d{2}-\d{2}$/.test(orderDate) &&
+      orderDate >= start &&
+      orderDate <= end
+    );
+  });
 }
 
 export interface DeliveryPayoutBreakdown {
@@ -74,17 +100,15 @@ export function computeDeliveryPayout(
   postPromoSales: number,
   gpRatePercent: number,
 ): DeliveryPayoutBreakdown {
-  const safeSales = Number.isFinite(postPromoSales)
-    ? Math.max(0, postPromoSales)
-    : 0;
+  const safeSales = roundCurrency(safeNonNegative(postPromoSales));
   const safeRate = Number.isFinite(gpRatePercent)
     ? Math.max(0, Math.min(100, gpRatePercent))
     : 0;
-  const gpFee = safeSales * (safeRate / 100);
-  const vatOnGp = gpFee * 0.07;
-  const totalDeduction = gpFee + vatOnGp;
-  const effectiveRatePercent = Number((safeRate * 1.07).toFixed(2));
-  const netPayout = safeSales - totalDeduction;
+  const gpFee = roundCurrency(safeSales * (safeRate / 100));
+  const vatOnGp = roundCurrency(gpFee * 0.07);
+  const totalDeduction = roundCurrency(gpFee + vatOnGp);
+  const effectiveRatePercent = roundCurrency(safeRate * 1.07);
+  const netPayout = roundCurrency(Math.max(0, safeSales - totalDeduction));
   return {
     postPromoSales: safeSales,
     gpRatePercent: safeRate,
@@ -103,19 +127,16 @@ export function computeDeliveryPayout(
 export function computeOrderCashDue(order: ShopOrder): number {
   const hasLinePayments = order.items.some((item) => item.paymentMethod);
   if (!hasLinePayments) {
-    return order.paymentMethod === "สด" ? Math.max(0, order.total) : 0;
+    return order.paymentMethod === "สด" ? safeNonNegative(order.total) : 0;
   }
-  const grossAmounts = order.items.map((item) =>
-    Number.isFinite(item.lineTotal)
-      ? (item.lineTotal as number)
-      : item.unitPrice * item.quantity,
-  );
+  const grossAmounts = order.items.map((item) => safeLineAmount(item));
   const grossTotal = grossAmounts.reduce((sum, amt) => sum + amt, 0);
   if (grossTotal <= 0) return 0;
+  const total = safeNonNegative(order.total);
   let cashSum = 0;
   order.items.forEach((item, idx) => {
     if (item.paymentMethod === "สด") {
-      cashSum += (grossAmounts[idx] / grossTotal) * order.total;
+      cashSum += (grossAmounts[idx] / grossTotal) * total;
     }
   });
   return Math.round(Math.max(0, cashSum));
@@ -135,6 +156,7 @@ export function filterOrdersByExclusions(
   excludedCategoryIds: string[],
   excludedProductIds: string[],
   productCategoryMap: Record<string, string>,
+  options: { completedOnlyCount?: boolean } = {},
 ): FilteredReportOrdersResult {
   if (!excludedCategoryIds.length && !excludedProductIds.length) {
     return { orders, excludedCount: 0 };
@@ -149,7 +171,12 @@ export function filterOrdersByExclusions(
       const catId = productCategoryMap[item.productId];
       const drop =
         prodSet.has(item.productId) || (catId ? catSet.has(catId) : false);
-      if (drop) excludedCount += item.quantity;
+      if (drop) {
+        const safeQty = safeNonNegative(item.quantity);
+        if (!options.completedOnlyCount || order.status === "completed") {
+          excludedCount += safeQty;
+        }
+      }
       return !drop;
     });
     if (keptItems.length === 0) continue;
@@ -157,25 +184,28 @@ export function filterOrdersByExclusions(
       filtered.push(order);
       continue;
     }
-    const lineAmount = (item: ShopOrder["items"][number]) =>
-      Number.isFinite(item.lineTotal)
-        ? (item.lineTotal as number)
-        : item.unitPrice * item.quantity;
     const fullGross = order.items.reduce(
-      (sum, item) => sum + lineAmount(item),
+      (sum, item) => sum + safeLineAmount(item),
       0,
     );
-    const keptGross = keptItems.reduce(
-      (sum, item) => sum + lineAmount(item),
-      0,
+    const keptGross = roundCurrency(
+      keptItems.reduce((sum, item) => sum + safeLineAmount(item), 0),
     );
-    const keptPromoDiscount = keptItems.reduce(
-      (sum, item) => sum + (item.discountAmount ?? 0) * item.quantity,
-      0,
+    const keptPromoDiscount = roundCurrency(
+      keptItems.reduce(
+        (sum, item) =>
+          sum +
+          safeNonNegative(item.discountAmount) * safeNonNegative(item.quantity),
+        0,
+      ),
     );
     const manualRatio = fullGross > 0 ? keptGross / fullGross : 0;
-    const keptManualDiscount = Math.round((order.discount || 0) * manualRatio);
-    const keptTotal = Math.max(0, keptGross - keptManualDiscount);
+    const safeOrderDiscount = safeNonNegative(order.discount);
+    const keptManualDiscount = Math.min(
+      keptGross,
+      Math.round(safeOrderDiscount * manualRatio),
+    );
+    const keptTotal = roundCurrency(Math.max(0, keptGross - keptManualDiscount));
 
     filtered.push({
       ...order,
@@ -223,7 +253,7 @@ export function aggregatePaymentMethodSales(orders: ShopOrder[]) {
   orders
     .filter((order) => order.status === "completed")
     .forEach((order) => {
-      const total = Number.isFinite(order.total) ? order.total : 0;
+      const total = safeNonNegative(order.total);
       const hasLinePayments = order.items.some((item) => item.paymentMethod);
       if (!hasLinePayments) {
         const method = normalizeReportPaymentMethod(order.paymentMethod);
@@ -232,13 +262,9 @@ export function aggregatePaymentMethodSales(orders: ShopOrder[]) {
         return;
       }
 
-      const grossAmounts = order.items.map((item) =>
-        Number.isFinite(item.lineTotal)
-          ? (item.lineTotal as number)
-          : item.unitPrice * item.quantity,
-      );
+      const grossAmounts = order.items.map((item) => safeLineAmount(item));
       const grossTotal = grossAmounts.reduce((sum, amount) => sum + amount, 0);
-      if (grossTotal === 0) {
+      if (grossTotal <= 0) {
         unknown += total;
         return;
       }
@@ -251,8 +277,11 @@ export function aggregatePaymentMethodSales(orders: ShopOrder[]) {
     });
 
   return {
-    methods: reportPaymentMethods.map((method) => summary[method]),
-    unknown,
+    methods: reportPaymentMethods.map((method) => ({
+      ...summary[method],
+      sales: roundCurrency(summary[method].sales),
+    })),
+    unknown: roundCurrency(unknown),
   };
 }
 
@@ -329,7 +358,7 @@ export function aggregateSalesChannels(orders: ShopOrder[]) {
   const unknown = { sales: 0, orderCount: 0 };
 
   completed.forEach((order) => {
-    const total = Number.isFinite(order.total) ? order.total : 0;
+    const total = safeNonNegative(order.total);
     const channel = normalizeSalesChannel(order.channel);
     if (!channel) {
       unknown.sales += total;
@@ -347,49 +376,82 @@ export function aggregateSalesChannels(orders: ShopOrder[]) {
 
   const hourly: HourlyChannelSales[] = [...byHour.entries()]
     .sort(([left], [right]) => left - right)
-    .map(([hour, channels]) => ({
-      hour,
-      label: `${String(hour).padStart(2, "0")}:00–${String(hour).padStart(2, "0")}:59`,
-      channels,
-      total: reportChannels.reduce(
-        (sum, channel) => sum + channels[channel],
-        0,
-      ),
-    }));
+    .map(([hour, channels]) => {
+      const roundedChannels = Object.fromEntries(
+        reportChannels.map((channel) => [
+          channel,
+          roundCurrency(channels[channel]),
+        ]),
+      ) as Record<OrderChannel, number>;
+      return {
+        hour,
+        label: `${String(hour).padStart(2, "0")}:00–${String(hour).padStart(2, "0")}:59`,
+        channels: roundedChannels,
+        total: roundCurrency(
+          reportChannels.reduce(
+            (sum, channel) => sum + roundedChannels[channel],
+            0,
+          ),
+        ),
+      };
+    });
 
   return {
-    channels: reportChannels.map((channel) => summary[channel]),
+    channels: reportChannels.map((channel) => ({
+      ...summary[channel],
+      sales: roundCurrency(summary[channel].sales),
+    })),
     hourly,
-    unknown,
+    unknown: {
+      ...unknown,
+      sales: roundCurrency(unknown.sales),
+    },
   };
 }
 
 export function completedSalesSummary(orders: ShopOrder[]) {
   const completed = orders.filter((order) => order.status === "completed");
-  const promoDiscountTotal = completed.reduce((sum, order) => {
-    if (Number.isFinite(order.promoDiscountTotal))
-      return sum + (order.promoDiscountTotal as number);
-    return (
-      sum +
-      order.items.reduce(
-        (itemSum, item) => itemSum + (item.discountAmount ?? 0) * item.quantity,
-        0,
+  const promoDiscountTotal = roundCurrency(
+    completed.reduce((sum, order) => {
+      if (
+        typeof order.promoDiscountTotal === "number" &&
+        Number.isFinite(order.promoDiscountTotal)
       )
-    );
-  }, 0);
-  const manualDiscountTotal = completed.reduce(
-    (sum, order) => sum + (Number.isFinite(order.discount) ? order.discount : 0),
-    0,
+        return sum + safeNonNegative(order.promoDiscountTotal);
+      return (
+        sum +
+        order.items.reduce(
+          (itemSum, item) =>
+            itemSum +
+            safeNonNegative(item.discountAmount) *
+              safeNonNegative(item.quantity),
+          0,
+        )
+      );
+    }, 0),
   );
+  const manualDiscountTotal = roundCurrency(
+    completed.reduce(
+      (sum, order) => sum + safeNonNegative(order.discount),
+      0,
+    ),
+  );
+  const sales = roundCurrency(
+    completed.reduce(
+      (sum, order) => sum + safeNonNegative(order.total),
+      0,
+    ),
+  );
+  const cups = completed
+    .flatMap((order) => order.items)
+    .reduce((sum, item) => sum + safeNonNegative(item.quantity), 0);
   return {
     completed,
-    sales: completed.reduce((sum, order) => sum + order.total, 0),
-    cups: completed
-      .flatMap((order) => order.items)
-      .reduce((sum, item) => sum + item.quantity, 0),
+    sales,
+    cups,
     promoDiscountTotal,
     manualDiscountTotal,
-    totalDiscount: promoDiscountTotal + manualDiscountTotal,
+    totalDiscount: roundCurrency(promoDiscountTotal + manualDiscountTotal),
   };
 }
 
@@ -398,14 +460,33 @@ export function buildOrderExportRows(orders: ShopOrder[]) {
     .filter((order) => order.status !== "pending")
     .flatMap((order) =>
       order.items.map((item) => {
-        const promoDiscountPerUnit = item.discountAmount ?? 0;
-        const originalUnitPrice = item.originalUnitPrice ?? item.unitPrice;
+        const quantity = safeNonNegative(item.quantity);
+        const unitPrice = safeNonNegative(item.unitPrice);
+        const promoDiscountPerUnit = safeNonNegative(item.discountAmount);
+        const originalUnitPrice =
+          typeof item.originalUnitPrice === "number" &&
+          Number.isFinite(item.originalUnitPrice)
+            ? item.originalUnitPrice
+            : unitPrice;
         const orderPromoDiscount =
-          order.promoDiscountTotal ??
-          order.items.reduce(
-            (sum, entry) => sum + (entry.discountAmount ?? 0) * entry.quantity,
-            0,
-          );
+          typeof order.promoDiscountTotal === "number" &&
+          Number.isFinite(order.promoDiscountTotal)
+            ? safeNonNegative(order.promoDiscountTotal)
+            : order.items.reduce(
+                (sum, entry) =>
+                  sum +
+                  safeNonNegative(entry.discountAmount) *
+                    safeNonNegative(entry.quantity),
+                0,
+              );
+        const packagingPerUnit = safeNonNegative(
+          item.packagingSurchargePerUnit,
+        );
+        const packagingTotal =
+          typeof item.packagingSurchargeTotal === "number" &&
+          Number.isFinite(item.packagingSurchargeTotal)
+            ? safeNonNegative(item.packagingSurchargeTotal)
+            : roundCurrency(packagingPerUnit * quantity);
         const promoSource =
           item.appliedPromotion?.source === "store_default"
             ? "โปรทั้งร้าน"
@@ -419,23 +500,27 @@ export function buildOrderExportRows(orders: ShopOrder[]) {
           ชื่อลูกค้า: order.customerName,
           สินค้า: item.productName,
           "ท็อปปิ้ง/ตัวเลือก": (item.selectedOptions ?? []).join(", "),
-          จำนวน: item.quantity,
-          ราคาหลัก: item.priceBreakdown?.basePrice ?? item.basePrice,
-          ค่าพรีเมียม: item.priceBreakdown?.premiumIncludedSurcharge ?? 0,
-          ค่าเพิ่มพิเศษ: item.priceBreakdown?.extraToppingCharges ?? 0,
+          จำนวน: quantity,
+          ราคาหลัก: safeNonNegative(
+            item.priceBreakdown?.basePrice ?? item.basePrice,
+          ),
+          ค่าพรีเมียม: safeNonNegative(
+            item.priceBreakdown?.premiumIncludedSurcharge,
+          ),
+          ค่าเพิ่มพิเศษ: safeNonNegative(
+            item.priceBreakdown?.extraToppingCharges,
+          ),
           รูปแบบท็อปปิ้ง: toppingPackagingLabel(item),
-          ค่าบรรจุภัณฑ์ต่อถ้วย: item.packagingSurchargePerUnit ?? 0,
-          ค่าบรรจุภัณฑ์รวม:
-            item.packagingSurchargeTotal ??
-            (item.packagingSurchargePerUnit ?? 0) * item.quantity,
+          ค่าบรรจุภัณฑ์ต่อถ้วย: packagingPerUnit,
+          ค่าบรรจุภัณฑ์รวม: packagingTotal,
           ราคาปกติต่อชิ้น: originalUnitPrice,
           ส่วนลดโปรโมชั่นต่อชิ้น: promoDiscountPerUnit,
           แหล่งโปรโมชั่น: promoSource,
-          ราคาต่อชิ้น: item.unitPrice,
-          ยอดรวมรายการ: item.lineTotal ?? item.unitPrice * item.quantity,
+          ราคาต่อชิ้น: unitPrice,
+          ยอดรวมรายการ: safeLineAmount(item),
           ส่วนลดโปรโมชั่นทั้งออเดอร์: orderPromoDiscount,
-          ส่วนลดทั้งออเดอร์: order.discount,
-          ยอดสุทธิทั้งออเดอร์: order.total,
+          ส่วนลดทั้งออเดอร์: safeNonNegative(order.discount),
+          ยอดสุทธิทั้งออเดอร์: safeNonNegative(order.total),
           วิธีชำระเงิน: item.paymentMethod
             ? paymentMethodLabel(item.paymentMethod)
             : orderPaymentLabel(order),

@@ -1,5 +1,5 @@
 import { Minus, Plus, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ProductImage from "./ProductImage";
 import { customerOptionLabels } from "../customerOrder";
 import {
@@ -60,6 +60,49 @@ interface Props {
 const LEGACY_GROUP_KEY = "__legacy__";
 const extraKeyOf = (groupKey: string) => `${groupKey}::extra`;
 const LEGACY_EXTRA_KEY = extraKeyOf(LEGACY_GROUP_KEY);
+
+function buildInitialSelectionsByGroup(
+  product: Product,
+  optionGroups: OptionGroup[] | undefined,
+  effectiveGroups: OptionGroup[],
+  usesCatalogue: boolean,
+  initial?: CartItem,
+): Record<string, string[]> {
+  const initialIds = initial?.selectedOptionIds ?? [];
+  if (!usesCatalogue || !optionGroups) {
+    if (product.optionMode === "toppings" && product.includedToppings > 0) {
+      return {
+        [LEGACY_GROUP_KEY]: initialIds.slice(0, product.includedToppings),
+        [LEGACY_EXTRA_KEY]: initialIds.slice(product.includedToppings),
+      };
+    }
+    return { [LEGACY_GROUP_KEY]: initialIds };
+  }
+  const remaining = new Map<string, number>();
+  for (const id of initialIds) {
+    remaining.set(id, (remaining.get(id) ?? 0) + 1);
+  }
+  const grouped: Record<string, string[]> = {};
+  for (const group of effectiveGroups.filter((entry) => entry.active)) {
+    const choiceIds = new Set(group.choices.map((choice) => choice.id));
+    const matched: string[] = [];
+    for (const id of initialIds) {
+      if (matched.length >= group.maxSelections) break;
+      if (!choiceIds.has(id)) continue;
+      const left = remaining.get(id) ?? 0;
+      if (left <= 0) continue;
+      matched.push(id);
+      remaining.set(id, left - 1);
+    }
+    if (group.pricingMode === "legacy-topping" && group.minSelections > 0) {
+      grouped[group.id] = matched.slice(0, group.minSelections);
+      grouped[extraKeyOf(group.id)] = matched.slice(group.minSelections);
+    } else {
+      grouped[group.id] = matched;
+    }
+  }
+  return grouped;
+}
 
 export default function ProductModal({
   product,
@@ -125,30 +168,15 @@ export default function ProductModal({
   // Many-to-Many bound groups never mix and extras are visually distinct.
   const [selectionsByGroup, setSelectionsByGroup] = useState<
     Record<string, string[]>
-  >(() => {
-    const initialIds = initial?.selectedOptionIds ?? [];
-    if (!usesCatalogue || !optionGroups) {
-      if (product.optionMode === "toppings" && product.includedToppings > 0) {
-        return {
-          [LEGACY_GROUP_KEY]: initialIds.slice(0, product.includedToppings),
-          [LEGACY_EXTRA_KEY]: initialIds.slice(product.includedToppings),
-        };
-      }
-      return { [LEGACY_GROUP_KEY]: initialIds };
-    }
-    const grouped: Record<string, string[]> = {};
-    for (const group of effectiveGroups.filter((entry) => entry.active)) {
-      const choiceIds = new Set(group.choices.map((choice) => choice.id));
-      const matched = initialIds.filter((id) => choiceIds.has(id));
-      if (group.pricingMode === "legacy-topping" && group.minSelections > 0) {
-        grouped[group.id] = matched.slice(0, group.minSelections);
-        grouped[extraKeyOf(group.id)] = matched.slice(group.minSelections);
-      } else {
-        grouped[group.id] = matched;
-      }
-    }
-    return grouped;
-  });
+  >(() =>
+    buildInitialSelectionsByGroup(
+      product,
+      optionGroups,
+      effectiveGroups,
+      usesCatalogue,
+      initial,
+    ),
+  );
 
   const [quantity, setQuantity] = useState(initial?.quantity ?? 1);
   const [selectionLimitError, setSelectionLimitError] = useState("");
@@ -156,6 +184,44 @@ export default function ProductModal({
   const [packaging, setPackaging] = useState<ToppingPackaging>(
     normalizeToppingPackaging(initial?.toppingPackaging),
   );
+
+  const prevIdentityRef = useRef({
+    productId: product.id,
+    initialId: initial?.id,
+  });
+  useEffect(() => {
+    const previous = prevIdentityRef.current;
+    if (
+      previous.productId === product.id &&
+      previous.initialId === initial?.id
+    )
+      return;
+    prevIdentityRef.current = {
+      productId: product.id,
+      initialId: initial?.id,
+    };
+    setSelectionsByGroup(
+      buildInitialSelectionsByGroup(
+        product,
+        optionGroups,
+        effectiveGroups,
+        usesCatalogue,
+        initial,
+      ),
+    );
+    setQuantity(initial?.quantity ?? 1);
+    setPackaging(normalizeToppingPackaging(initial?.toppingPackaging));
+    setSelectionLimitError("");
+    setQuantityLimitError("");
+  }, [product, optionGroups, effectiveGroups, usesCatalogue, initial]);
+
+  const prevChannelRef = useRef(channel);
+  useEffect(() => {
+    if (prevChannelRef.current === channel) return;
+    prevChannelRef.current = channel;
+    setSelectionLimitError("");
+    setQuantityLimitError("");
+  }, [channel]);
 
   const selected = useMemo(() => {
     if (!usesCatalogue || !optionGroups) {
@@ -272,10 +338,44 @@ export default function ProductModal({
         ? "ท็อปปิ้งที่เปิดขายไม่พอสำหรับเมนูนี้"
         : null;
 
+  const productActiveError =
+    product.active === false ? "สินค้านี้หมดชั่วคราว" : null;
+  const catalogueAvailabilityError = (() => {
+    if (!usesCatalogue || !optionGroups) return null;
+    for (const group of effectiveGroups) {
+      if (!group.active || group.minSelections <= 0) continue;
+      const allowDup =
+        group.id === toppingsOptionGroupId
+          ? rules.allowDuplicateToppings
+          : group.allowDuplicates;
+      const availableCount = group.choices.filter(
+        (choice) =>
+          choice.active &&
+          isSelectionAvailable(product, choice.id, availability, optionGroups),
+      ).length;
+      if (
+        allowDup ? availableCount === 0 : availableCount < group.minSelections
+      ) {
+        return `ตัวเลือกในกลุ่ม ${group.displayName} ที่เปิดขายไม่พอสำหรับเมนูนี้`;
+      }
+    }
+    return null;
+  })();
+  const quantityError =
+    !Number.isInteger(quantity) || quantity < 1
+      ? "กรุณาระบุจำนวนอย่างน้อย 1 ถ้วย"
+      : customerLimits &&
+          quantity > customerRequestLimits.maxQuantityPerLine
+        ? `สั่งได้สูงสุด ${customerRequestLimits.maxQuantityPerLine} ถ้วยต่อรายการ`
+        : null;
+
   const error =
+    productActiveError ||
     catalogueState.error ||
     priceState.error ||
     availabilityError ||
+    catalogueAvailabilityError ||
+    quantityError ||
     validateSelection(product, selected, channel, availability, optionGroups) ||
     packagingError;
 
@@ -324,14 +424,14 @@ export default function ProductModal({
     choiceId: string,
     minSelections: number,
   ) => {
-    if (!isSelectionAvailable(product, choiceId, availability, optionGroups))
-      return;
     const current = selectionsByGroup[groupKey] ?? [];
     if (current[0] === choiceId && minSelections === 0) {
       setSelectionLimitError("");
       setSelectionsByGroup((prev) => ({ ...prev, [groupKey]: [] }));
       return;
     }
+    if (!isSelectionAvailable(product, choiceId, availability, optionGroups))
+      return;
     if (current[0] === choiceId) return;
     const otherCount = countActiveSelections(selectionsByGroup, groupKey);
     if (otherCount + 1 > optionMaximum) {
@@ -350,6 +450,7 @@ export default function ProductModal({
     maxSelections: number,
     allowDuplicates: boolean,
     combinedCheckKey?: string,
+    limitMessage?: string,
   ) => {
     if (!isSelectionAvailable(product, choiceId, availability, optionGroups))
       return;
@@ -361,7 +462,12 @@ export default function ProductModal({
       );
       return;
     }
-    if (current.length >= maxSelections) return;
+    if (current.length >= maxSelections) {
+      setSelectionLimitError(
+        limitMessage ?? `เลือกได้สูงสุด ${maxSelections} อย่างในกลุ่มนี้`,
+      );
+      return;
+    }
     const dupPool = combinedCheckKey
       ? [...current, ...(selectionsByGroup[combinedCheckKey] ?? [])]
       : current;
@@ -824,7 +930,10 @@ export default function ProductModal({
                                 type="button"
                                 className={`v4-choice-btn ${count ? "selected" : ""}`}
                                 aria-pressed={count}
-                                disabled={soldOut}
+                                disabled={
+                                  soldOut &&
+                                  !(count && group.minSelections === 0)
+                                }
                                 onClick={() =>
                                   selectSingleInGroup(
                                     group.id,
@@ -1279,7 +1388,11 @@ export default function ProductModal({
               {quantityLimitError}
             </p>
           )}
-          {error && <p className="validation">{error}</p>}
+          {error && (
+            <p className="validation" role="alert">
+              {error}
+            </p>
+          )}
         </div>
 
         <div className="v4-modal-foot">

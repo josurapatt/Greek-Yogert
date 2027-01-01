@@ -1,5 +1,5 @@
 import { Save, Tag, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { money } from "../lib";
 import {
   cloneStorePromotion,
@@ -40,6 +40,7 @@ export default function StorePromotionModal({
     cloneStorePromotion(initial),
   );
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [submitError, setSubmitError] = useState("");
 
@@ -90,24 +91,28 @@ export default function StorePromotionModal({
   };
 
   const handleSave = async () => {
+    if (saving || savingRef.current) return;
     const validationErrors = validateStorePromotion(draft);
     if (validationErrors.length > 0) {
       setErrors(validationErrors);
+      setSubmitError("");
       return;
     }
+    savingRef.current = true;
+    setSaving(true);
+    setErrors([]);
+    setSubmitError("");
     try {
-      setSaving(true);
-      setErrors([]);
-      setSubmitError("");
       await onSave(draft);
       onClose();
     } catch (cause) {
       setSubmitError(
-        cause instanceof Error
+        cause instanceof Error && cause.message
           ? cause.message
           : "ไม่สามารถบันทึกโปรโมชั่นทั้งร้านได้ กรุณาลองใหม่",
       );
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -156,9 +161,11 @@ export default function StorePromotionModal({
             <input
               aria-label="เปิดใช้งานโปรโมชั่นทั้งร้าน"
               type="checkbox"
+              disabled={saving}
               checked={draft.enabled}
               onChange={(event) => {
                 setErrors([]);
+                setSubmitError("");
                 setDraft((current) => ({
                   ...current,
                   enabled: event.target.checked,
@@ -193,13 +200,16 @@ export default function StorePromotionModal({
               <input
                 aria-label="ใช้ส่วนลดทั้งร้านกับท็อปปิ้ง/ตัวเลือกด้วย"
                 type="checkbox"
+                disabled={saving}
                 checked={draft.applyToToppings}
-                onChange={(event) =>
+                onChange={(event) => {
+                  setErrors([]);
+                  setSubmitError("");
                   setDraft((current) => ({
                     ...current,
                     applyToToppings: event.target.checked,
-                  }))
-                }
+                  }));
+                }}
               />
               <span />
             </label>
@@ -212,6 +222,7 @@ export default function StorePromotionModal({
               <button
                 type="button"
                 className="secondary"
+                disabled={saving}
                 onClick={onManageToppingPromos}
               >
                 ตั้งค่าส่วนลดรายท็อปปิ้ง →
@@ -227,6 +238,7 @@ export default function StorePromotionModal({
               <input
                 type="radio"
                 name="store-promo-schedule"
+                disabled={saving}
                 checked={draft.schedule.mode === "manual"}
                 onChange={() => setScheduleMode("manual")}
               />
@@ -236,6 +248,7 @@ export default function StorePromotionModal({
               <input
                 type="radio"
                 name="store-promo-schedule"
+                disabled={saving}
                 checked={draft.schedule.mode === "date_range"}
                 onChange={() => setScheduleMode("date_range")}
               />
@@ -249,9 +262,11 @@ export default function StorePromotionModal({
                 <input
                   type="date"
                   aria-label="วันที่เริ่มต้นโปรโมชั่นทั้งร้าน"
+                  disabled={saving}
                   value={draft.schedule.startDate ?? ""}
                   onChange={(event) => {
                     setErrors([]);
+                    setSubmitError("");
                     setDraft((current) => ({
                       ...current,
                       schedule: {
@@ -268,9 +283,11 @@ export default function StorePromotionModal({
                 <input
                   type="date"
                   aria-label="วันที่สิ้นสุดโปรโมชั่นทั้งร้าน"
+                  disabled={saving}
                   value={draft.schedule.endDate ?? ""}
                   onChange={(event) => {
                     setErrors([]);
+                    setSubmitError("");
                     setDraft((current) => ({
                       ...current,
                       schedule: {
@@ -301,6 +318,7 @@ export default function StorePromotionModal({
                   <label className="inline-check">
                     <input
                       type="checkbox"
+                      disabled={saving}
                       aria-label={`เปิดลดราคา ${PROMOTION_CHANNEL_LABELS[channel]}`}
                       checked={rule.enabled}
                       onChange={(event) =>
@@ -321,6 +339,7 @@ export default function StorePromotionModal({
                       ประเภทส่วนลด
                       <select
                         aria-label={`ประเภทส่วนลด ${PROMOTION_CHANNEL_LABELS[channel]}`}
+                        disabled={saving}
                         value={rule.type}
                         onChange={(event) =>
                           updateChannel(channel, {
@@ -336,16 +355,18 @@ export default function StorePromotionModal({
                       มูลค่า ({rule.type === "percent" ? "1–99%" : "บาท"})
                       <input
                         type="number"
+                        disabled={saving}
                         aria-label={`มูลค่าส่วนลด ${PROMOTION_CHANNEL_LABELS[channel]}`}
                         min={rule.type === "percent" ? 1 : 1}
                         max={rule.type === "percent" ? 99 : 5000}
                         step={rule.type === "percent" ? 1 : 1}
-                        value={rule.value}
-                        onChange={(event) =>
+                        value={Number.isFinite(rule.value) ? rule.value : ""}
+                        onChange={(event) => {
+                          const raw = event.target.value.trim();
                           updateChannel(channel, {
-                            value: Number(event.target.value),
-                          })
-                        }
+                            value: raw === "" ? Number.NaN : Number(raw),
+                          });
+                        }}
                       />
                     </label>
                     {sampleProducts.length > 0 && (

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Download } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import "./expenses.css";
 import {
   aggregateExpensesByCategory,
@@ -37,6 +37,18 @@ export default function ExpensesReportTab({
   const [expandedItemId, setExpandedItemId] = useState<string | null>(null);
   const [exportError, setExportError] = useState("");
   const [exporting, setExporting] = useState(false);
+  const exportLockRef = useRef(false);
+
+  const safeGrossSales = Number.isFinite(grossSales)
+    ? Math.max(0, grossSales)
+    : 0;
+  const safeNetSalesAfterGpVat = Number.isFinite(netSalesAfterGpVat)
+    ? Math.max(0, netSalesAfterGpVat)
+    : 0;
+
+  useEffect(() => {
+    setExpandedItemId(null);
+  }, [startDate, endDate]);
 
   const activeEntries = useMemo(
     () => entries.filter((entry) => entry.active !== false),
@@ -58,7 +70,10 @@ export default function ExpensesReportTab({
       roundCurrency(
         activeEntries.reduce(
           (sum, entry) =>
-            sum + (Number.isFinite(entry.totalPrice) ? entry.totalPrice : 0),
+            sum +
+            (Number.isFinite(entry.totalPrice) && entry.totalPrice > 0
+              ? entry.totalPrice
+              : 0),
           0,
         ),
       ),
@@ -66,16 +81,18 @@ export default function ExpensesReportTab({
   );
 
   const netDifference = useMemo(
-    () => computeNetDifference(netSalesAfterGpVat, totalExpenses),
-    [netSalesAfterGpVat, totalExpenses],
+    () => computeNetDifference(safeNetSalesAfterGpVat, totalExpenses),
+    [safeNetSalesAfterGpVat, totalExpenses],
   );
 
   const handleExportExcel = async () => {
+    if (exporting || exportLockRef.current) return;
     setExportError("");
     if (truncated) {
       setExportError("ไม่สามารถส่งออกข้อมูลรายจ่ายที่โหลดไม่ครบ 1,000 รายการได้");
       return;
     }
+    exportLockRef.current = true;
     setExporting(true);
     try {
       const XLSX = await import("xlsx");
@@ -109,6 +126,7 @@ export default function ExpensesReportTab({
           : "ส่งออกไฟล์รายจ่าย (.xlsx) ไม่สำเร็จ",
       );
     } finally {
+      exportLockRef.current = false;
       setExporting(false);
     }
   };
@@ -186,10 +204,11 @@ export default function ExpensesReportTab({
             ยอดขายเทียบ (ยอดรับจริงสุทธิหลังหัก GP + VAT 7%)
           </span>
           <strong className="v4-exp-kpi-value">
-            {salesLoading ? "…" : formatMoneyPrecise(netSalesAfterGpVat)}
+            {salesLoading ? "…" : formatMoneyPrecise(safeNetSalesAfterGpVat)}
           </strong>
           <span className="v4-exp-kpi-caption">
-            ยอดขายก่อนหัก GP: {formatMoneyPrecise(grossSales)}
+            ยอดขายก่อนหัก GP:{" "}
+            {salesLoading ? "…" : formatMoneyPrecise(safeGrossSales)}
           </span>
         </article>
 
@@ -342,36 +361,41 @@ export default function ExpensesReportTab({
                 </tr>
               </thead>
               <tbody>
-                {categorySummary.map((row) => (
-                  <tr key={row.categoryId}>
-                    <td data-label="หมวดหมู่">
-                      <strong>{row.categoryName}</strong>{" "}
-                      <span className="v4-exp-sku-badge">
-                        {row.codePrefix}
-                      </span>
-                    </td>
-                    <td data-label="จำนวนรายการ" className="v4-exp-td-num">
-                      {row.entryCount}
-                    </td>
-                    <td data-label="ยอดจ่ายรวม" className="v4-exp-td-num">
-                      <strong>{formatMoneyPrecise(row.totalSpend)}</strong>
-                    </td>
-                    <td data-label="สัดส่วน (%)" className="v4-exp-td-num">
-                      <span className="v4-exp-share-bar-wrap">
-                        <span className="v4-exp-share-bar" aria-hidden="true">
-                          <span
-                            className="v4-exp-share-fill"
-                            style={{
-                              width: `${Math.max(4, Math.min(100, row.sharePercent))}%`,
-                              display: "block",
-                            }}
-                          />
+                {categorySummary.map((row) => {
+                  const safeShare = Number.isFinite(row.sharePercent)
+                    ? Math.max(0, Math.min(100, row.sharePercent))
+                    : 0;
+                  return (
+                    <tr key={row.categoryId}>
+                      <td data-label="หมวดหมู่">
+                        <strong>{row.categoryName}</strong>{" "}
+                        <span className="v4-exp-sku-badge">
+                          {row.codePrefix}
                         </span>
-                        <span>{row.sharePercent.toFixed(1)}%</span>
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td data-label="จำนวนรายการ" className="v4-exp-td-num">
+                        {row.entryCount}
+                      </td>
+                      <td data-label="ยอดจ่ายรวม" className="v4-exp-td-num">
+                        <strong>{formatMoneyPrecise(row.totalSpend)}</strong>
+                      </td>
+                      <td data-label="สัดส่วน (%)" className="v4-exp-td-num">
+                        <span className="v4-exp-share-bar-wrap">
+                          <span className="v4-exp-share-bar" aria-hidden="true">
+                            <span
+                              className="v4-exp-share-fill"
+                              style={{
+                                width: `${safeShare > 0 ? Math.max(4, safeShare) : 0}%`,
+                                display: "block",
+                              }}
+                            />
+                          </span>
+                          <span>{safeShare.toFixed(1)}%</span>
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
