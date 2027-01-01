@@ -71,4 +71,16 @@ describe("playNotificationBeep AudioContext reuse", () => {
     expect(instances[0].resume).toHaveBeenCalledTimes(1);
     expect(instances[1].createOscillator).toHaveBeenCalledTimes(1);
   });
+
+  it("resumes an interrupted AudioContext without recreating it", async () => {
+    const { playNotificationBeep } = await import("./posPreferences");
+
+    expect(playNotificationBeep()).toBe(true);
+    expect(instances).toHaveLength(1);
+
+    instances[0].state = "interrupted" as AudioContextState;
+    expect(playNotificationBeep()).toBe(true);
+    expect(instances).toHaveLength(1);
+    expect(instances[0].resume).toHaveBeenCalledTimes(1);
+  });
 });

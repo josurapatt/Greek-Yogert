@@ -1,12 +1,24 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
+import { onSnapshot } from "firebase/firestore";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CustomerOrderingOperationsPanel from "./components/CustomerOrderingOperationsPanel";
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 const mocks = vi.hoisted(() => ({
   useAuth: vi.fn(),
@@ -33,11 +45,16 @@ vi.mock("firebase/firestore", () => ({
     return vi.fn();
   }),
 }));
-vi.mock("./customerOrderingControl", () => ({
-  customerOrderingControlSchemaVersion: 1,
-  disabledForReview: () => false,
-  changeCustomerOrderingControl: mocks.change,
-}));
+vi.mock("./customerOrderingControl", async () => {
+  const actual = await vi.importActual<
+    typeof import("./customerOrderingControl")
+  >("./customerOrderingControl");
+  return {
+    ...actual,
+    disabledForReview: () => false,
+    changeCustomerOrderingControl: mocks.change,
+  };
+});
 vi.mock("./operationalMonitoring", () => ({
   loadOperationalIndicators: mocks.loadIndicators,
 }));
@@ -50,8 +67,12 @@ describe("Customer Ordering Operations authorization", () => {
     mocks.control = {
       schemaVersion: 1,
       enabled: true,
-      reason: "",
+      reason: "initial",
       message: "",
+      updatedAt: { toMillis: () => 1 },
+      updatedBy: "staff-1",
+      changeId: "change-1",
+      disabledAt: null,
     };
     mocks.useData.mockReturnValue({
       products: [],
@@ -120,6 +141,10 @@ describe("Customer Ordering Operations authorization", () => {
       enabled: false,
       reason: "maintenance",
       message: "closed",
+      updatedAt: { toMillis: () => 1 },
+      updatedBy: "staff-1",
+      changeId: "change-1",
+      disabledAt: { toMillis: () => 1 },
     };
     mocks.useAuth.mockReturnValue({ user: { uid: "ordinary" } });
     const view = render(<CustomerOrderingOperationsPanel />);
@@ -143,6 +168,10 @@ describe("Customer Ordering Operations authorization", () => {
       enabled: false,
       reason: "maintenance",
       message: "closed",
+      updatedAt: { toMillis: () => 1 },
+      updatedBy: "staff-1",
+      changeId: "change-1",
+      disabledAt: { toMillis: () => 1 },
     };
     mocks.useAuth.mockReturnValue({
       user: { uid: "capable", canManageCustomerOrdering: true },
@@ -221,5 +250,204 @@ describe("Customer Ordering Operations authorization", () => {
     expect(
       screen.getByRole("button", { name: "อัปเดตตัวชี้วัด" }),
     ).toBeTruthy();
+  });
+
+  it("shows the loading state before onSnapshot emits and hides all action buttons", () => {
+    vi.mocked(onSnapshot).mockImplementationOnce(() => vi.fn());
+    mocks.useAuth.mockReturnValue({ user: { uid: "ordinary" } });
+
+    render(<CustomerOrderingOperationsPanel />);
+
+    expect(screen.getByText("กำลังตรวจสอบสถานะการรับคำสั่งซื้อ…")).toBeTruthy();
+    expect(screen.getByText("กำลังโหลดสถานะ…")).toBeTruthy();
+    expect(screen.queryByText("ปิดรับคำสั่งซื้อใหม่")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "ปิดรับคำสั่งซื้อฉุกเฉิน" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "เปิดรับคำสั่งซื้ออีกครั้ง" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "คิวหน้าร้านแน่นมาก" }),
+    ).toBeNull();
+  });
+
+  it("treats every 8-field malformed control variant as invalid even after refresh", async () => {
+    const validEnabled = {
+      schemaVersion: 1,
+      enabled: true,
+      reason: "initial",
+      message: "",
+      updatedAt: { toMillis: () => 1 },
+      updatedBy: "staff-1",
+      changeId: "change-1",
+      disabledAt: null,
+    };
+    const missingChangeId = Object.fromEntries(
+      Object.entries(validEnabled).filter(([key]) => key !== "changeId"),
+    );
+    const malformedVariants: Record<string, unknown>[] = [
+      missingChangeId,
+      {
+        ...validEnabled,
+        enabled: false,
+        reason: "maintenance",
+        disabledAt: null,
+      },
+      { ...validEnabled, extraKey: "unexpected" },
+      { ...validEnabled, reason: "" },
+    ];
+    mocks.useAuth.mockReturnValue({
+      user: { uid: "capable", canManageCustomerOrdering: true },
+    });
+
+    for (const malformed of malformedVariants) {
+      cleanup();
+      vi.clearAllMocks();
+      mocks.control = malformed;
+      mocks.loadIndicators.mockResolvedValue({
+        control: malformed,
+        indicators: [],
+      });
+
+      render(<CustomerOrderingOperationsPanel />);
+
+      expect(screen.getByText(/เอกสารควบคุมไม่ถูกต้อง/)).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "ปิดรับคำสั่งซื้อฉุกเฉิน" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "เปิดรับคำสั่งซื้ออีกครั้ง" }),
+      ).toBeNull();
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "อัปเดตตัวชี้วัด" }),
+      );
+      await waitFor(() =>
+        expect(mocks.loadIndicators).toHaveBeenCalledTimes(2),
+      );
+      expect(screen.getByText(/เอกสารควบคุมไม่ถูกต้อง/)).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "ปิดรับคำสั่งซื้อฉุกเฉิน" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "เปิดรับคำสั่งซื้ออีกครั้ง" }),
+      ).toBeNull();
+    }
+  });
+
+  it("ignores a slower older refresh that resolves after a newer refresh", async () => {
+    const older = createDeferred<{
+      control: Record<string, unknown>;
+      indicators: Array<{
+        id: string;
+        label: string;
+        severity: "ok";
+        detail: string;
+      }>;
+    }>();
+    const newer = createDeferred<{
+      control: Record<string, unknown>;
+      indicators: Array<{
+        id: string;
+        label: string;
+        severity: "ok";
+        detail: string;
+      }>;
+    }>();
+    mocks.loadIndicators
+      .mockImplementationOnce(() => older.promise)
+      .mockImplementationOnce(() => newer.promise);
+    mocks.useAuth.mockReturnValue({ user: { uid: "ordinary" } });
+
+    render(<CustomerOrderingOperationsPanel />);
+    await waitFor(() => expect(mocks.loadIndicators).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "อัปเดตตัวชี้วัด" }));
+    await waitFor(() => expect(mocks.loadIndicators).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      newer.resolve({
+        control: mocks.control,
+        indicators: [
+          {
+            id: "newer",
+            label: "Newer indicator",
+            severity: "ok",
+            detail: "fresh",
+          },
+        ],
+      });
+      await Promise.resolve();
+    });
+    await screen.findByText("Newer indicator");
+
+    await act(async () => {
+      older.resolve({
+        control: mocks.control,
+        indicators: [
+          {
+            id: "older",
+            label: "Older indicator",
+            severity: "ok",
+            detail: "stale",
+          },
+        ],
+      });
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText("Older indicator")).toBeNull();
+    expect(screen.getByText("Newer indicator")).toBeTruthy();
+  });
+
+  it("ignores a slower older refresh that rejects after a newer refresh", async () => {
+    const older = createDeferred<{
+      control: Record<string, unknown>;
+      indicators: [];
+    }>();
+    const newer = createDeferred<{
+      control: Record<string, unknown>;
+      indicators: Array<{
+        id: string;
+        label: string;
+        severity: "ok";
+        detail: string;
+      }>;
+    }>();
+    mocks.loadIndicators
+      .mockImplementationOnce(() => older.promise)
+      .mockImplementationOnce(() => newer.promise);
+    mocks.useAuth.mockReturnValue({ user: { uid: "ordinary" } });
+
+    render(<CustomerOrderingOperationsPanel />);
+    await waitFor(() => expect(mocks.loadIndicators).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole("button", { name: "อัปเดตตัวชี้วัด" }));
+    await waitFor(() => expect(mocks.loadIndicators).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      newer.resolve({
+        control: mocks.control,
+        indicators: [
+          {
+            id: "newer",
+            label: "Newer indicator",
+            severity: "ok",
+            detail: "fresh",
+          },
+        ],
+      });
+      await Promise.resolve();
+    });
+    await screen.findByText("Newer indicator");
+
+    await act(async () => {
+      older.reject(new Error("stale refresh failed"));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Newer indicator")).toBeTruthy();
+    expect(screen.queryByText("โหลดข้อมูลแบบจำกัดไม่สำเร็จ")).toBeNull();
   });
 });

@@ -7,7 +7,7 @@ import {
   Search,
   Tag,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import CategoryManagerModal from "../components/CategoryManagerModal";
 import GlobalPackagingAvailabilityToggle from "../components/GlobalPackagingAvailabilityToggle";
 import OptionGroupManager from "../components/OptionGroupManager";
@@ -35,7 +35,7 @@ import {
 import { useData } from "../store";
 import {
   AVAILABILITY_WRITE_TIMEOUT_MS,
-  withTimeout,
+  createSerialQueue,
 } from "../utils/asyncQueue";
 import {
   DEFAULT_PROMOTIONS_SETTINGS,
@@ -79,6 +79,7 @@ import type {
   Product,
   ProductDisabledSource,
   ProductPromotionConfig,
+  ToppingAvailability,
 } from "../types";
 
 type ProductsTab = "availability" | "products" | "groups" | "promotions";
@@ -187,6 +188,46 @@ export default function ProductsPage() {
       product: Product;
     }>(),
   );
+  const storedProductsRef = useRef(storedProducts);
+  const availabilityQueueRef = useRef(createSerialQueue());
+  const reconcileOptimisticProducts = useCallback(
+    (productsList: Product[]) => {
+      setOptimisticProductState((current) => {
+        const entries = Object.entries(current);
+        if (entries.length === 0) return current;
+        let changed = false;
+        const next = { ...current };
+        for (const [id, expected] of entries) {
+          if (!coalescerRef.current.canReconcile(id, expected.rev ?? 0))
+            continue;
+          const stored = productsList.find((entry) => entry.id === id);
+          if (!stored) continue;
+          const storedSource =
+            stored.active === false ? (stored.disabledSource ?? null) : null;
+          const expectedSource =
+            expected.active === false ? (expected.disabledSource ?? null) : null;
+          if (
+            stored.active === expected.active &&
+            storedSource === expectedSource
+          ) {
+            delete next[id];
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
+    },
+    [],
+  );
+  const clearOptimisticProduct = useCallback((productId: string) => {
+    if (coalescerRef.current.isInFlight(productId)) return;
+    setOptimisticProductState((current) => {
+      // Return a fresh shallow copy so memoized product lists re-read after saves.
+      const next = { ...current };
+      delete next[productId];
+      return next;
+    });
+  }, []);
 
   // Managed categories & shared card ordering (localStorage-backed)
   const [managedCategories, setManagedCategories] = useState<ManagedCategory[]>(
@@ -227,9 +268,32 @@ export default function ProductsPage() {
     () => new Set(),
   );
   const [optimisticChoiceAvailable, setOptimisticChoiceAvailable] = useState<
-    Record<string, boolean>
+    Record<string, { available: boolean; rev: number }>
   >({});
   const [choiceError, setChoiceError] = useState("");
+  const choiceCoalescerRef = useRef(createToggleCoalescer<boolean>());
+  const toppingAvailabilityRef = useRef(toppingAvailability);
+  const reconcileOptimisticChoices = useCallback(
+    (availabilityMap: ToppingAvailability) => {
+      setOptimisticChoiceAvailable((current) => {
+        const entries = Object.entries(current);
+        if (entries.length === 0) return current;
+        let changed = false;
+        const next = { ...current };
+        for (const [id, expected] of entries) {
+          if (!choiceCoalescerRef.current.canReconcile(id, expected.rev))
+            continue;
+          const stored = availabilityMap[id] !== false;
+          if (stored === expected.available) {
+            delete next[id];
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
+    },
+    [],
+  );
 
   // Promotions Tab state
   const [storePromoOpen, setStorePromoOpen] = useState(false);
@@ -253,47 +317,14 @@ export default function ProductsPage() {
   }, [activeTab]);
 
   useEffect(() => {
-    setOptimisticProductState((current) => {
-      const entries = Object.entries(current);
-      if (entries.length === 0) return current;
-      let changed = false;
-      const next = { ...current };
-      for (const [id, expected] of entries) {
-        if (!coalescerRef.current.canReconcile(id, expected.rev ?? 0)) continue;
-        const stored = storedProducts.find((entry) => entry.id === id);
-        if (!stored) continue;
-        const storedSource =
-          stored.active === false ? (stored.disabledSource ?? null) : null;
-        const expectedSource =
-          expected.active === false ? (expected.disabledSource ?? null) : null;
-        if (
-          stored.active === expected.active &&
-          storedSource === expectedSource
-        ) {
-          delete next[id];
-          changed = true;
-        }
-      }
-      return changed ? next : current;
-    });
-  }, [storedProducts]);
+    storedProductsRef.current = storedProducts;
+    reconcileOptimisticProducts(storedProducts);
+  }, [storedProducts, reconcileOptimisticProducts]);
 
   useEffect(() => {
-    setOptimisticChoiceAvailable((current) => {
-      const entries = Object.entries(current);
-      if (entries.length === 0) return current;
-      let changed = false;
-      const next = { ...current };
-      for (const [id, expected] of entries) {
-        const stored = toppingAvailability[id] !== false;
-        if (stored === expected) {
-          delete next[id];
-          changed = true;
-        }
-      }
-      return changed ? next : current;
-    });
-  }, [toppingAvailability]);
+    toppingAvailabilityRef.current = toppingAvailability;
+    reconcileOptimisticChoices(toppingAvailability);
+  }, [toppingAvailability, reconcileOptimisticChoices]);
 
   const change = <K extends keyof Product>(key: K, value: Product[K]) =>
     setEditing((product) => (product ? { ...product, [key]: value } : product));
@@ -419,7 +450,7 @@ export default function ProductsPage() {
         ? { ...normalizedProduct, disabledSource: undefined }
         : normalizedProduct;
       await saveProduct(productToSave);
-      setOptimisticProductState((current) => ({ ...current }));
+      clearOptimisticProduct(productToSave.id);
       if (editingCategory) {
         const nextOverrides = {
           ...categoryOverrides,
@@ -455,13 +486,13 @@ export default function ProductsPage() {
         active: false,
         disabledSource: "menu",
       });
-      setOptimisticProductState((current) => ({ ...current }));
+      clearOptimisticProduct(snapshot.id);
       setEditing(null);
       showStaffToast({
         message: `ยกเลิกขาย "${snapshot.name}" แล้ว (ย้ายลงด้านล่างในเมนูหลัก)`,
         onUndo: async () => {
           await saveProduct(snapshot);
-          setOptimisticProductState((current) => ({ ...current }));
+          clearOptimisticProduct(snapshot.id);
         },
       });
     } catch (cause) {
@@ -487,13 +518,13 @@ export default function ProductsPage() {
         active: true,
         disabledSource: undefined,
       });
-      setOptimisticProductState((current) => ({ ...current }));
+      clearOptimisticProduct(snapshot.id);
       setEditing(null);
       showStaffToast({
         message: `เปิดขาย "${snapshot.name}" อีกครั้งแล้ว`,
         onUndo: async () => {
           await saveProduct(snapshot);
-          setOptimisticProductState((current) => ({ ...current }));
+          clearOptimisticProduct(snapshot.id);
         },
       });
     } catch (cause) {
@@ -559,9 +590,21 @@ export default function ProductsPage() {
               active: false,
               disabledSource: intent.value.disabledSource ?? source,
             };
-        await withTimeout(saveProduct(payload), AVAILABILITY_WRITE_TIMEOUT_MS);
+        const executed = await availabilityQueueRef.current.enqueue(
+          async (ctx) => {
+            ctx.throwIfTimedOut();
+            const latest = coalescerRef.current.getLatest(product.id);
+            if (!latest || latest.rev !== intent.rev) return false;
+            await saveProduct(payload);
+            ctx.throwIfTimedOut();
+            return true;
+          },
+          { executionTimeoutMs: AVAILABILITY_WRITE_TIMEOUT_MS },
+        );
+        if (!executed) continue;
         const done = coalescerRef.current.markCommitted(product.id, intent.rev);
         if (done) {
+          reconcileOptimisticProducts(storedProductsRef.current);
           setPendingProductIds((current) => {
             const next = new Set(current);
             next.delete(product.id);
@@ -601,40 +644,75 @@ export default function ProductsPage() {
     availabilityId: string,
     available: boolean,
   ) => {
-    if (pendingChoiceIds.has(availabilityId)) return;
+    const { rev, shouldStartFlush } = choiceCoalescerRef.current.schedule(
+      availabilityId,
+      available,
+    );
+    setOptimisticChoiceAvailable((current) => ({
+      ...current,
+      [availabilityId]: { available, rev },
+    }));
     setPendingChoiceIds((current) => {
       const next = new Set(current);
       next.add(availabilityId);
       return next;
     });
-    setOptimisticChoiceAvailable((current) => ({
-      ...current,
-      [availabilityId]: available,
-    }));
     setChoiceError("");
-    try {
-      await withTimeout(
-        setToppingAvailability(availabilityId, available),
-        AVAILABILITY_WRITE_TIMEOUT_MS,
-      );
-    } catch (cause) {
-      setOptimisticChoiceAvailable((current) => {
-        const next = { ...current };
-        delete next[availabilityId];
-        return next;
-      });
-      setChoiceError(
-        catalogueAdminErrorMessage(
-          cause,
-          "ไม่สามารถเปลี่ยนสถานะเปิดขายได้ กรุณาลองใหม่",
-        ),
-      );
-    } finally {
-      setPendingChoiceIds((current) => {
-        const next = new Set(current);
-        next.delete(availabilityId);
-        return next;
-      });
+    if (!shouldStartFlush) return;
+    while (true) {
+      const intent = choiceCoalescerRef.current.getLatest(availabilityId);
+      if (!intent) break;
+      try {
+        const executed = await availabilityQueueRef.current.enqueue(
+          async (ctx) => {
+            ctx.throwIfTimedOut();
+            const latest = choiceCoalescerRef.current.getLatest(availabilityId);
+            if (!latest || latest.rev !== intent.rev) return false;
+            await setToppingAvailability(availabilityId, intent.value);
+            ctx.throwIfTimedOut();
+            return true;
+          },
+          { executionTimeoutMs: AVAILABILITY_WRITE_TIMEOUT_MS },
+        );
+        if (!executed) continue;
+        const done = choiceCoalescerRef.current.markCommitted(
+          availabilityId,
+          intent.rev,
+        );
+        if (done) {
+          reconcileOptimisticChoices(toppingAvailabilityRef.current);
+          setPendingChoiceIds((current) => {
+            const next = new Set(current);
+            next.delete(availabilityId);
+            return next;
+          });
+          break;
+        }
+      } catch (cause) {
+        const { isLatest } = choiceCoalescerRef.current.markFailed(
+          availabilityId,
+          intent.rev,
+        );
+        if (isLatest) {
+          setOptimisticChoiceAvailable((current) => {
+            const next = { ...current };
+            delete next[availabilityId];
+            return next;
+          });
+          setPendingChoiceIds((current) => {
+            const next = new Set(current);
+            next.delete(availabilityId);
+            return next;
+          });
+          setChoiceError(
+            catalogueAdminErrorMessage(
+              cause,
+              "ไม่สามารถเปลี่ยนสถานะเปิดขายได้ กรุณาลองใหม่",
+            ),
+          );
+          break;
+        }
+      }
     }
   };
 
@@ -782,7 +860,7 @@ export default function ProductsPage() {
     setPromoSaving(true);
     try {
       await saveProduct({ ...product, promotion: nextConfig });
-      setOptimisticProductState((current) => ({ ...current }));
+      clearOptimisticProduct(product.id);
       setPromoProductTarget(null);
       showStaffToast({
         message: `บันทึกโปรโมชั่นสำหรับ "${product.name}" แล้ว`,
@@ -1099,7 +1177,7 @@ export default function ProductsPage() {
             {deduplicatedActiveChoices.map(
               ({ availabilityId, choice, groupNames }) => {
                 const available =
-                  optimisticChoiceAvailable[availabilityId] ??
+                  optimisticChoiceAvailable[availabilityId]?.available ??
                   toppingAvailability[availabilityId] !== false;
                 const isPending = pendingChoiceIds.has(availabilityId);
                 return (

@@ -565,3 +565,193 @@ describe("WP4 operational controls and balanced indicators", () => {
     ).toBe(true);
   });
 });
+
+describe("WP4 operational indicator promotions and packaging parity", () => {
+  const joinedPath = (_firestore: unknown, ...segments: string[]) =>
+    segments.join("/");
+
+  function setupFirestoreMocks(options: {
+    expected: ReturnType<typeof buildPublicProjection>;
+    publicPromotions?: unknown;
+    publicPackagingPricing?: unknown;
+  }) {
+    const { expected, publicPromotions, publicPackagingPricing } = options;
+    firestoreMocks.collection.mockImplementation(joinedPath);
+    firestoreMocks.doc.mockImplementation(joinedPath);
+    firestoreMocks.limit.mockImplementation((value: number) => ({
+      type: "limit",
+      value,
+    }));
+    firestoreMocks.orderBy.mockImplementation((field: string) => ({
+      type: "orderBy",
+      field,
+    }));
+    firestoreMocks.query.mockImplementation((...parts: unknown[]) => ({
+      parts,
+    }));
+    firestoreMocks.where.mockImplementation(
+      (field: string, operation: string, value: unknown) => ({
+        type: "where",
+        field,
+        operation,
+        value,
+      }),
+    );
+    firestoreMocks.getDocs.mockImplementation(
+      (target: { parts?: unknown[] } | undefined) => {
+        if (target?.parts?.[0] === "publicOptionGroups") {
+          return Promise.resolve({
+            docs: Object.entries(expected.optionGroups).map(([id, data]) => ({
+              id,
+              data: () => data,
+            })),
+          });
+        }
+        return Promise.resolve({ docs: [] });
+      },
+    );
+    firestoreMocks.getDoc.mockImplementation((path: string) => {
+      switch (path) {
+        case "publicProjectionControl/current":
+          return Promise.resolve({
+            exists: () => true,
+            data: () => expected.control,
+          });
+        case "publicSettings/customerRequestPolicy":
+          return Promise.resolve({
+            exists: () => true,
+            data: () => expected.requestPolicy,
+          });
+        case "publicSettings/toppingAvailability":
+          return Promise.resolve({
+            exists: () => true,
+            data: () => ({ availability: expected.availability }),
+          });
+        case "publicSettings/promotions":
+          return Promise.resolve(
+            publicPromotions === undefined
+              ? { exists: () => false, data: () => undefined }
+              : { exists: () => true, data: () => publicPromotions },
+          );
+        case "publicSettings/packagingPricing":
+          return Promise.resolve(
+            publicPackagingPricing === undefined
+              ? { exists: () => false, data: () => undefined }
+              : { exists: () => true, data: () => publicPackagingPricing },
+          );
+        default:
+          return Promise.resolve({
+            exists: () => false,
+            data: () => undefined,
+          });
+      }
+    });
+  }
+
+  const projectionSeverity = (
+    indicators: Awaited<ReturnType<typeof loadOperationalIndicators>>["indicators"],
+  ) => indicators.find((entry) => entry.id === "projection-health")?.severity;
+
+  const activePromotions = {
+    storePromotion: {
+      enabled: true,
+      applyToToppings: false,
+      schedule: { mode: "manual" as const },
+      channels: {
+        walkInQr: { enabled: true, type: "percent" as const, value: 10 },
+        lineman: { enabled: false, type: "percent" as const, value: 10 },
+        grab: { enabled: false, type: "percent" as const, value: 10 },
+      },
+    },
+    choicePromotions: {},
+  };
+
+  const nonZeroPackagingPricing = { walkInQr: 5, lineman: 5, grab: 5 };
+
+  const stalePromotionsDoc = {
+    schemaVersion: 1,
+    storePromotion: {
+      enabled: true,
+      type: "percent",
+      value: 10,
+      scheduleMode: "manual",
+      applyToToppings: false,
+    },
+    productOverrides: {},
+    choiceOverrides: {},
+  };
+
+  const stalePackagingPricingDoc = { schemaVersion: 1, walkInQr: 5 };
+
+  it("keeps projection-health ok when default promotions and packaging docs are absent", async () => {
+    const expected = buildPublicProjection([], {});
+    setupFirestoreMocks({ expected });
+
+    const result = await loadOperationalIndicators({} as never, {
+      pending: [],
+      products: [],
+      availability: {},
+    });
+
+    expect(projectionSeverity(result.indicators)).toBe("ok");
+  });
+
+  it("marks projection-health critical when non-default promotions or packaging pricing is expected but missing publicly", async () => {
+    const promotionsExpected = buildPublicProjection(
+      [],
+      {},
+      undefined,
+      activePromotions,
+    );
+    setupFirestoreMocks({ expected: promotionsExpected });
+    const promotionsResult = await loadOperationalIndicators({} as never, {
+      pending: [],
+      products: [],
+      availability: {},
+      promotions: activePromotions,
+    });
+    expect(projectionSeverity(promotionsResult.indicators)).toBe("critical");
+
+    const packagingExpected = buildPublicProjection(
+      [],
+      {},
+      undefined,
+      undefined,
+      nonZeroPackagingPricing,
+    );
+    setupFirestoreMocks({ expected: packagingExpected });
+    const packagingResult = await loadOperationalIndicators({} as never, {
+      pending: [],
+      products: [],
+      availability: {},
+      packagingPricing: nonZeroPackagingPricing,
+    });
+    expect(projectionSeverity(packagingResult.indicators)).toBe("critical");
+  });
+
+  it("marks projection-health critical when default promotions or packaging pricing is expected but a stale doc exists", async () => {
+    const expected = buildPublicProjection([], {});
+
+    setupFirestoreMocks({
+      expected,
+      publicPromotions: stalePromotionsDoc,
+    });
+    const promotionsResult = await loadOperationalIndicators({} as never, {
+      pending: [],
+      products: [],
+      availability: {},
+    });
+    expect(projectionSeverity(promotionsResult.indicators)).toBe("critical");
+
+    setupFirestoreMocks({
+      expected,
+      publicPackagingPricing: stalePackagingPricingDoc,
+    });
+    const packagingResult = await loadOperationalIndicators({} as never, {
+      pending: [],
+      products: [],
+      availability: {},
+    });
+    expect(projectionSeverity(packagingResult.indicators)).toBe("critical");
+  });
+});
