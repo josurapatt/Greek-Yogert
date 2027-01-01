@@ -10,7 +10,6 @@ import { runtimeConfig } from "@runtime-config";
 import Layout from "./components/Layout";
 import HomePage from "./pages/HomePage";
 import OrderPage from "./pages/OrderPage";
-import CartPage from "./pages/CartPage";
 import QueuePage from "./pages/QueuePage";
 import OrderDetailPage from "./pages/OrderDetailPage";
 import CustomerRequestsPage from "./pages/CustomerRequestsPage";
@@ -39,7 +38,7 @@ export default function StaffApp() {
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/order" element={<OrderPage />} />
-              <Route path="/cart" element={<CartPage />} />
+              <Route path="/cart" element={<Navigate to="/order" replace />} />
               <Route path="/queue" element={<QueuePage />} />
               <Route path="/history" element={<HistoryPage />} />
               <Route path="/orders/:id" element={<OrderDetailPage />} />

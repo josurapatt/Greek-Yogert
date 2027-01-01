@@ -162,6 +162,9 @@ export function parseArgs(argv) {
   return options;
 }
 
+/**
+ * @param {{ modelsOverride?: string[] | string, env?: Record<string, string | undefined> }} [options]
+ */
 export function resolveModelChain({ modelsOverride = [], env = process.env } = {}) {
   const base =
     Array.isArray(modelsOverride) && modelsOverride.length > 0
@@ -179,6 +182,9 @@ export function resolveModelChain({ modelsOverride = [], env = process.env } = {
   return DEFAULT_MODEL_CHAIN.filter((m) => !m.startsWith('openrouter/'));
 }
 
+/**
+ * @param {{ mode?: string, prompt: string, allowFiles?: string[], protectedFiles?: string[], allowProtected?: string[] }} options
+ */
 export function buildWorkerPrompt({
   mode = 'code',
   prompt,

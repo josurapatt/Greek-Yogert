@@ -214,7 +214,9 @@ jobs:
           CUSTOMER_UAT_DESIGNATED_STAFF: "true"
           CUSTOMER_UAT_EXPECTED_APP_ENVIRONMENT: release-rehearsal
           CUSTOMER_UAT_REHEARSAL_MARKER_PREFIX: WP5-AUTO-UI
-        run: node scripts/wp3BrowserUat.mjs > "$RUNNER_TEMP/wp5-browser-evidence.json"
+        run: |
+          echo "Retired WP3 browser harness (scripts/wp3BrowserUat.mjs removed in PR-H4); update before re-running WP5 rehearsal." >&2
+          exit 1
 
       - name: Run existing ordinary-Staff browser control rehearsal
         env:

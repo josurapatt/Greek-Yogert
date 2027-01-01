@@ -54,10 +54,13 @@ function clone<T>(value: T): T {
 }
 
 class FakeDocumentReference {
-  constructor(
-    readonly store: FakeFirestore,
-    readonly path: string,
-  ) {}
+  readonly store: FakeFirestore;
+  readonly path: string;
+
+  constructor(store: FakeFirestore, path: string) {
+    this.store = store;
+    this.path = path;
+  }
 
   get id() {
     return this.path.split("/").at(-1)!;
@@ -75,14 +78,12 @@ class FakeDocumentReference {
 class FakeDocumentSnapshot {
   readonly id: string;
   readonly ref: FakeDocumentReference;
+  private readonly value: unknown;
 
-  constructor(
-    store: FakeFirestore,
-    path: string,
-    private readonly value: unknown,
-  ) {
+  constructor(store: FakeFirestore, path: string, value: unknown) {
     this.id = path.split("/").at(-1)!;
     this.ref = new FakeDocumentReference(store, path);
+    this.value = value;
   }
 
   get exists() {
@@ -95,13 +96,15 @@ class FakeDocumentSnapshot {
 }
 
 class FakeQuery {
+  readonly store: FakeFirestore;
+  readonly path: string;
   private orderField?: string;
   private maximum?: number;
 
-  constructor(
-    readonly store: FakeFirestore,
-    readonly path: string,
-  ) {}
+  constructor(store: FakeFirestore, path: string) {
+    this.store = store;
+    this.path = path;
+  }
 
   doc(id: string) {
     return new FakeDocumentReference(this.store, `${this.path}/${id}`);

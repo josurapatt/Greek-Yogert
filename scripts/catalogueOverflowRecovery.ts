@@ -48,13 +48,14 @@ export type RecoveryReport = {
 };
 
 export class CatalogueRecoveryError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly writesPerformed: 0 | 1 = 0,
-  ) {
+  readonly code: string;
+  readonly writesPerformed: 0 | 1;
+
+  constructor(code: string, message: string, writesPerformed: 0 | 1 = 0) {
     super(message);
     this.name = "CatalogueRecoveryError";
+    this.code = code;
+    this.writesPerformed = writesPerformed;
   }
 }
 

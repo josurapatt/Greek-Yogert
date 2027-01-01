@@ -1,6 +1,14 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hasClassSelector(css: string, className: string): boolean {
+  return new RegExp(`\\.${escapeRegExp(className)}(?![a-zA-Z0-9_-])`).test(css);
+}
 
 describe("Phase V4-0 CSS foundation guardrails", () => {
   it("defines legacy V3, previously missing, and V4 semantic tokens in src/tokens.css (LF)", () => {
@@ -151,6 +159,76 @@ describe("Phase V4-0 CSS foundation guardrails", () => {
         true,
       );
     }
+  });
+
+  it("retires CartPage and keeps only the /cart -> /order redirect plus live shared CSS", () => {
+    expect(
+      existsSync(resolve(process.cwd(), "src/pages/CartPage.tsx")),
+      "src/pages/CartPage.tsx should be deleted",
+    ).toBe(false);
+
+    const staffApp = readFileSync(
+      resolve(process.cwd(), "src/StaffApp.tsx"),
+      "utf8",
+    );
+    expect(staffApp).not.toContain("\r\n");
+    expect(staffApp).not.toContain("CartPage");
+    expect(staffApp).not.toContain("./pages/CartPage");
+    expect(staffApp).toMatch(
+      /<Route\s+path="\/cart"\s+element=\{<Navigate\s+to="\/order"\s+replace\s*\/>\}\s*\/>/,
+    );
+
+    const layout = readFileSync(
+      resolve(process.cwd(), "src/components/Layout.tsx"),
+      "utf8",
+    );
+    expect(layout).not.toContain("\r\n");
+    expect(layout).not.toContain('"/cart"');
+    expect(layout).not.toMatch(/path\.startsWith\(\s*["']\/cart["']\s*\)/);
+
+    const styles = readFileSync(resolve(process.cwd(), "src/styles.css"), "utf8");
+    expect(styles).not.toContain("\r\n");
+    const retiredStylesClasses = [
+      "cart-layout",
+      "cart-items",
+      "cart-item",
+      "cart-item-main",
+      "cart-item-foot",
+      "checkout-card",
+      "item-actions",
+      "danger-text",
+      "quantity",
+    ];
+    for (const cls of retiredStylesClasses) {
+      expect(
+        hasClassSelector(styles, cls),
+        `Retired selector .${cls} reappeared in src/styles.css`,
+      ).toBe(false);
+    }
+    expect(styles).toMatch(/\.product-editor\s+fieldset\s*\{/);
+    expect(styles).toMatch(/\.product-editor\s+legend\s*\{/);
+    expect(styles).toMatch(/\.totals\s*\{/);
+    expect(styles).toMatch(/\.totals\s+p\s*\{/);
+    expect(styles).toMatch(/\.totals\s+\.grand\s*\{/);
+
+    const channel = readFileSync(
+      resolve(process.cwd(), "src/channel.css"),
+      "utf8",
+    );
+    expect(channel).not.toContain("\r\n");
+    const retiredChannelClasses = ["selected-channel-summary", "invalid-item"];
+    for (const cls of retiredChannelClasses) {
+      expect(
+        hasClassSelector(channel, cls),
+        `Retired selector .${cls} reappeared in src/channel.css`,
+      ).toBe(false);
+    }
+    expect(channel).toMatch(/\.item-error\s*\{/);
+    expect(channel).toMatch(/\.item-error\s+svg\s*\{/);
+    expect(channel).toMatch(/\.rule-fieldset\s*\{/);
+    expect(channel).toMatch(/\.rule-fieldset\s+legend\s*\{/);
+    expect(channel).toMatch(/\.inline-check\s*\{/);
+    expect(channel).toMatch(/\.inline-check\s+input\s*\{/);
   });
 
   it("loads unified IBM Plex Sans Thai webfont and fixes Thai eyebrow spacing", () => {

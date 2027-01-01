@@ -50,7 +50,33 @@ jobs:
         run: |
           pnpm build
           node scripts/validateAppCheckBundle.mjs --mode production-disabled --dist dist
-          if grep -Eq "expense_entries|ExpensesPage|xlsx|DevToolsPage" dist/assets/CustomerOrderingApp-*.js dist/assets/index-*.js; then
-            echo "Forbidden staff/expense/xlsx marker found in CustomerOrderingApp or index bundle"
-            exit 1
-          fi
+          node -e "import('./.agents/check-gate.mjs').then(({checkBundleIsolation}) => { const r = checkBundleIsolation('dist'); if (!r.ok) { console.error(JSON.stringify(r)); process.exit(1); } console.log('Bundle isolation OK:', r.checkedFiles.join(', ')); })"
+
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 11.7.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Firestore rules tests
+        run: pnpm test:rules

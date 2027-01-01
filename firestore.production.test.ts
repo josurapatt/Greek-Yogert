@@ -4,6 +4,7 @@ import {
   assertFails,
   assertSucceeds,
   initializeTestEnvironment,
+  type RulesTestContext,
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import {
@@ -40,13 +41,22 @@ import {
 } from "./src/publicProjection";
 
 let environment: RulesTestEnvironment;
-const passwordToken = { firebase: { sign_in_provider: "password" } };
-const anonymousToken = { firebase: { sign_in_provider: "anonymous" } };
+const passwordToken = {
+  firebase: { sign_in_provider: "password" },
+} as const;
+const anonymousToken = {
+  firebase: { sign_in_provider: "anonymous" },
+} as const;
+const asFirestore = (db: ReturnType<RulesTestContext["firestore"]>) =>
+  db as unknown as Firestore;
 const waitingForShop = "รอร้านยืนยัน";
 const acceptedByShop = "ร้านรับออเดอร์แล้ว";
 const rejectedByShop = "ปฏิเสธ";
 
-const item = (id = "line-1", overrides: Record<string, unknown> = {}) => ({
+const item = <T extends Record<string, unknown> = Record<string, never>>(
+  id = "line-1",
+  overrides: T = {} as T,
+) => ({
   id,
   productId: "plain-greek",
   productName: "Plain Greek",
@@ -323,7 +333,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
   it("denies unauthenticated access and all anonymous private access", async () => {
     const unauthenticated = environment.unauthenticatedContext().firestore();
     await assertFails(getDoc(doc(unauthenticated, "publicMenu/plain-greek")));
-    await assertFails(writeCustomerRequest(unauthenticated, request("x")));
+    await assertFails(writeCustomerRequest(asFirestore(unauthenticated), request("x")));
     const customer = environment
       .authenticatedContext("customer-a", anonymousToken)
       .firestore();
@@ -351,7 +361,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
     );
     await assertFails(getDocs(collection(customer, "publicMenu")));
     await assertSucceeds(
-      writeCustomerRequest(customer, request("request-new")),
+      writeCustomerRequest(asFirestore(customer), request("request-new")),
     );
     await assertSucceeds(
       getDoc(doc(customer, "customerOrderRequests/request-a")),
@@ -789,7 +799,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
       const staff = environment
         .authenticatedContext("staff", passwordToken)
         .firestore();
-      const catalogue = await readPrivateOptionGroups(staff);
+      const catalogue = await readPrivateOptionGroups(asFirestore(staff));
       const groupId = createStableCatalogueId(
         "group",
         "ทดสอบ UAT 2",
@@ -855,7 +865,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
           transaction.get(availabilityRef),
           transaction.get(groupRef),
         ]);
-        writePrivateOptionGroup(transaction, staff, prepared.group, undefined);
+        writePrivateOptionGroup(transaction, asFirestore(staff), prepared.group, undefined);
         writePlan.menuIds.forEach((id) =>
           transaction.set(
             doc(staff, "publicMenu", id),
@@ -968,7 +978,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
       query(collection(staff, groupPath, "choices"), limit(51)),
     );
     expect(directRead.size).toBe(51);
-    await expect(readPrivateOptionGroups(staff)).rejects.toThrow(
+    await expect(readPrivateOptionGroups(asFirestore(staff))).rejects.toThrow(
       "Option group direct-overflow exceeds the maximum of 50 choices.",
     );
   });
@@ -984,10 +994,10 @@ describe("WP4 Production-candidate Firestore authorization", () => {
         enabled: true,
       });
     });
-    await assertFails(writeCustomerRequest(customer, request("a")));
+    await assertFails(writeCustomerRequest(asFirestore(customer), request("a")));
     await environment.clearFirestore();
     await seedRuntime(false);
-    await assertFails(writeCustomerRequest(customer, request("b")));
+    await assertFails(writeCustomerRequest(asFirestore(customer), request("b")));
     await environment.clearFirestore();
     await seed({
       "publicSettings/customerRequestPolicy": {
@@ -1007,7 +1017,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
         fingerprint: "wp4-test",
       },
     });
-    await assertFails(writeCustomerRequest(customer, request("c")));
+    await assertFails(writeCustomerRequest(asFirestore(customer), request("c")));
   });
 
   it("makes normalized creation atomic and rejects missing item or summary writes", async () => {
@@ -1065,7 +1075,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
     await assertFails(
       getDoc(doc(customer, "customerOrderRequests/not-created-yet")),
     );
-    await assertSucceeds(writeCustomerRequest(customer, request("owned")));
+    await assertSucceeds(writeCustomerRequest(asFirestore(customer), request("owned")));
     const itemRef = doc(customer, "customerOrderRequests/owned/items/00");
     await assertSucceeds(getDoc(itemRef));
     await assertFails(
@@ -1136,7 +1146,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
       .firestore();
     await assertFails(
       writeCustomerRequest(
-        customer,
+        asFirestore(customer),
         request("request-a", "customer-a", overrides),
       ),
     );
@@ -1152,7 +1162,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
     );
     await assertSucceeds(
       writeCustomerRequest(
-        customer,
+        asFirestore(customer),
         request("twelve", "customer-a", {
           items: twelve,
           itemCount: 12,
@@ -1164,7 +1174,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
     const thirteen = [...twelve, item("line-13")];
     await assertFails(
       writeCustomerRequest(
-        customer,
+        asFirestore(customer),
         request("thirteen", "customer-a", {
           items: thirteen,
           itemCount: 13,
@@ -1175,7 +1185,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
     );
     await assertSucceeds(
       writeCustomerRequest(
-        customer,
+        asFirestore(customer),
         request("ten", "customer-a", {
           items: [item("line", { quantity: 10, lineTotal: 590 })],
           itemCount: 10,
@@ -1186,7 +1196,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
     );
     await assertFails(
       writeCustomerRequest(
-        customer,
+        asFirestore(customer),
         request("eleven", "customer-a", {
           items: [item("line", { quantity: 11, lineTotal: 649 })],
           itemCount: 11,
@@ -1197,7 +1207,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
     );
     await assertFails(
       writeCustomerRequest(
-        customer,
+        asFirestore(customer),
         request("thirty-one", "customer-a", {
           items: [
             item("a", { quantity: 10, lineTotal: 590 }),
@@ -1247,7 +1257,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
       .firestore();
     await assertSucceeds(
       writeCustomerRequest(
-        customer,
+        asFirestore(customer),
         request("granola-ui", "customer-a", {
           items: [
             item("granola-line", {
@@ -1290,7 +1300,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
     for (const [index, probe] of probes.entries())
       await assertFails(
         writeCustomerRequest(
-          customer,
+          asFirestore(customer),
           request(`probe-${index}`, "customer-a", { items: [probe] }),
         ),
       );
@@ -1302,7 +1312,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
       .authenticatedContext("customer-a", anonymousToken)
       .firestore();
     await assertFails(
-      writeCustomerRequest(customer, request("forged", "customer-b")),
+      writeCustomerRequest(asFirestore(customer), request("forged", "customer-b")),
     );
     await assertFails(setDoc(doc(customer, "orders/x"), order({ id: "x" })));
     await assertFails(
@@ -1420,7 +1430,7 @@ describe("WP4 Production-candidate Firestore authorization", () => {
       optionGroupIds: ["granola-flavour", "toppings"],
     });
     await assertSucceeds(upgrade.commit());
-    await assertSucceeds(writeCustomerRequest(customer, request("request-v3")));
+    await assertSucceeds(writeCustomerRequest(asFirestore(customer), request("request-v3")));
 
     const downgrade = writeBatch(staff);
     downgrade.set(doc(staff, "publicSettings/customerRequestPolicy"), {
@@ -1802,7 +1812,7 @@ describe("Promotional discounts & packagingPricing publicSettings + item promo s
       .firestore();
 
     await assertSucceeds(
-      writeCustomerRequest(anon, request("req-legacy", "customer-a")),
+      writeCustomerRequest(asFirestore(anon), request("req-legacy", "customer-a")),
     );
 
     const discountedItem = item("line-1", {
@@ -1828,7 +1838,7 @@ describe("Promotional discounts & packagingPricing publicSettings + item promo s
 
     await assertSucceeds(
       writeCustomerRequest(
-        anon,
+        asFirestore(anon),
         request("req-discounted", "customer-a", {
           items: [discountedItem],
           subtotal: 53,
@@ -1839,7 +1849,7 @@ describe("Promotional discounts & packagingPricing publicSettings + item promo s
 
     await assertFails(
       writeCustomerRequest(
-        anon,
+        asFirestore(anon),
         request("req-bad-math", "customer-a", {
           items: [{ ...discountedItem, discountAmount: 5 }],
           subtotal: 53,
@@ -1850,7 +1860,7 @@ describe("Promotional discounts & packagingPricing publicSettings + item promo s
 
     await assertFails(
       writeCustomerRequest(
-        anon,
+        asFirestore(anon),
         request("req-bad-unit-price", "customer-a", {
           items: [{ ...discountedItem, finalUnitPrice: 54 }],
           subtotal: 53,
@@ -1863,7 +1873,7 @@ describe("Promotional discounts & packagingPricing publicSettings + item promo s
     void _omitted;
     await assertFails(
       writeCustomerRequest(
-        anon,
+        asFirestore(anon),
         request("req-partial-promo", "customer-a", {
           items: [partialPromoItem],
           subtotal: 53,
@@ -1874,7 +1884,7 @@ describe("Promotional discounts & packagingPricing publicSettings + item promo s
 
     await assertFails(
       writeCustomerRequest(
-        anon,
+        asFirestore(anon),
         request("req-bad-channel", "customer-a", {
           items: [
             {
@@ -1895,7 +1905,7 @@ describe("Promotional discounts & packagingPricing publicSettings + item promo s
 
     await assertFails(
       writeCustomerRequest(
-        anon,
+        asFirestore(anon),
         request("req-bad-source", "customer-a", {
           items: [
             {
@@ -2557,7 +2567,7 @@ describe("PR-R1 expression headroom, schema parity, and hardened validation", ()
 
     await assertFails(
       writeCustomerRequest(
-        anon,
+        asFirestore(anon),
         request("req-bad-breakdown", "customer-a", {
           items: [
             item("line-1", {
@@ -2579,7 +2589,7 @@ describe("PR-R1 expression headroom, schema parity, and hardened validation", ()
     );
     await assertFails(
       writeCustomerRequest(
-        anon,
+        asFirestore(anon),
         request("req-base-mismatch", "customer-a", {
           items: [
             item("line-1", {
@@ -2631,7 +2641,7 @@ describe("PR-R1 expression headroom, schema parity, and hardened validation", ()
     );
     await assertSucceeds(
       writeCustomerRequest(
-        anon,
+        asFirestore(anon),
         request("req-max-12", "customer-a", {
           items: maxItems,
           subtotal: 2400,

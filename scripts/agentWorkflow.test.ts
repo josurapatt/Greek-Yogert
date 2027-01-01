@@ -45,6 +45,19 @@ function makeTempDir(prefix: string) {
   return dir;
 }
 
+function writeBundleAssets(
+  assets: Record<string, string>,
+  prefix = "gate-bundle-",
+) {
+  const dir = makeTempDir(prefix);
+  const assetsDir = join(dir, "assets");
+  mkdirSync(assetsDir, { recursive: true });
+  for (const [name, content] of Object.entries(assets)) {
+    writeFileSync(join(assetsDir, name), content, "utf8");
+  }
+  return dir;
+}
+
 afterEach(() => {
   tempDirs.splice(0).forEach((dir) => {
     rmSync(dir, { recursive: true, force: true });
@@ -483,6 +496,125 @@ describe("check-gate.mjs", () => {
     const dirty = checkBundleIsolation(dirtyDir);
     expect(dirty.ok).toBe(false);
     expect(dirty.violations[0].markers).toEqual(["expense_entries"]);
+  });
+
+  it("follows transitive static imports from CustomerOrderingApp and lists all checked chunks", () => {
+    const dir = writeBundleAssets({
+      "CustomerOrderingApp-abc.js": 'import{a}from"./shared-123.js";',
+      "shared-123.js": "import{b}from'./leaf-456.js';",
+      "leaf-456.js": "export const b=1;",
+      "index-def.js": "console.log('ok');",
+    });
+
+    const res = checkBundleIsolation(dir);
+    expect(res.ok).toBe(true);
+    expect(res.checkedFiles).toEqual([
+      "CustomerOrderingApp-abc.js",
+      "index-def.js",
+      "leaf-456.js",
+      "shared-123.js",
+    ]);
+  });
+
+  it("reports leaks in statically and dynamically imported transitive chunks with all markers", () => {
+    const staticDir = writeBundleAssets({
+      "CustomerOrderingApp-abc.js": 'import{a}from"./shared-123.js";',
+      "shared-123.js": "import{b}from'./leaf-456.js';",
+      "leaf-456.js":
+        'const marks=["subscribeProductImages","ProductsPage","expense_items","confirmCustomerRequestTransaction","StaffApp"];',
+      "index-def.js": "console.log('ok');",
+    });
+
+    const staticRes = checkBundleIsolation(staticDir);
+    expect(staticRes.ok).toBe(false);
+    expect(staticRes.violations).toEqual([
+      {
+        file: "leaf-456.js",
+        markers: [
+          "subscribeProductImages",
+          "ProductsPage",
+          "expense_items",
+          "confirmCustomerRequestTransaction",
+          "StaffApp",
+        ],
+      },
+    ]);
+
+    const dynamicDir = writeBundleAssets({
+      "CustomerOrderingApp-abc.js": 'import{a}from"./shared-123.js";',
+      "shared-123.js": "const load=()=>import(`./lazy-789.js`);",
+      "lazy-789.js":
+        'const marks=["rejectCustomerRequestTransaction","HistoryPage"];',
+      "index-def.js": "console.log('ok');",
+    });
+
+    const dynamicRes = checkBundleIsolation(dynamicDir);
+    expect(dynamicRes.ok).toBe(false);
+    expect(dynamicRes.violations).toEqual([
+      {
+        file: "lazy-789.js",
+        markers: ["rejectCustomerRequestTransaction", "HistoryPage"],
+      },
+    ]);
+  });
+
+  it("flags forbidden staff-only chunk filenames imported by CustomerOrderingApp", () => {
+    const dir = writeBundleAssets({
+      "CustomerOrderingApp-abc.js": 'import{p}from"./posPreferences-abc.js";',
+      "posPreferences-abc.js": "export const p=1;",
+      "index-def.js": "console.log('ok');",
+    });
+
+    const res = checkBundleIsolation(dir);
+    expect(res.ok).toBe(false);
+    expect(res.violations).toEqual([
+      {
+        file: "CustomerOrderingApp-abc.js",
+        markers: ["posPreferences"],
+      },
+      {
+        file: "posPreferences-abc.js",
+        markers: ["chunk:posPreferences-abc.js"],
+      },
+    ]);
+  });
+
+  it("ignores Vite preload strings and dynamic imports when scanning index-*.js", () => {
+    const dir = writeBundleAssets({
+      "CustomerOrderingApp-abc.js": 'import{a}from"./shared-123.js";',
+      "shared-123.js": "export const a=1;",
+      "index-def.js":
+        'const deps=["assets/StaffApp-xyz.js"];const lazy=()=>import("./StaffApp-xyz.js");',
+      "StaffApp-xyz.js":
+        'const marks=["expense_items","ProductsPage","StaffApp"];',
+    });
+
+    const res = checkBundleIsolation(dir);
+    expect(res.ok).toBe(true);
+    expect(res.checkedFiles).toEqual([
+      "CustomerOrderingApp-abc.js",
+      "index-def.js",
+      "shared-123.js",
+    ]);
+  });
+
+  it("handles circular chunk imports without looping", () => {
+    const dir = writeBundleAssets({
+      "CustomerOrderingApp-abc.js": 'import{a}from"./cycle-a.js";',
+      "cycle-a.js": 'import{b}from"./cycle-b.js";',
+      "cycle-b.js":
+        'import{a}from"./cycle-a.js";import{c}from"./CustomerOrderingApp-abc.js";',
+      "index-def.js": "console.log('ok');",
+    });
+
+    const res = checkBundleIsolation(dir);
+    expect(res.ok).toBe(true);
+    expect(res.checkedFiles).toEqual([
+      "CustomerOrderingApp-abc.js",
+      "cycle-a.js",
+      "cycle-b.js",
+      "index-def.js",
+    ]);
   });
 });
 

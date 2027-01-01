@@ -106,6 +106,6 @@ pnpm dlx firebase-tools deploy --only hosting
 
 - `Deploy Greek & More to Firebase` (`deploy-firebase.yml`): deploy **Hosting-only** ขึ้น `greek-yogert`
 - `Deploy Production Firestore Rules` (`deploy-production-firestore-rules.yml`): deploy **`firestore:rules`-only** ขึ้น `greek-yogert` โดยต้องระบุ exact 40-char approved SHA และคำยืนยัน
-- Workflow ฝั่ง UAT (`deploy-customer-qr-uat.yml`, `project-customer-qr-uat-public-data.yml` ฯลฯ): แยกเป้าหมายไปที่ `greek-yogert-customer-uat-2026` เท่านั้น
+- Workflow ฝั่ง UAT (`deploy-uat-preview.yml`, `project-customer-qr-uat-public-data.yml` ฯลฯ): แยกเป้าหมายไปที่ `greek-yogert-customer-uat-2026` เท่านั้น
 
 ดูรายละเอียดขั้นตอนเพิ่มเติมใน [DEPLOYMENT_BROWSER.md](./DEPLOYMENT_BROWSER.md) และเอกสารหลัก: [AGENTS.md](./AGENTS.md) · [CURRENT_STATUS.md](./CURRENT_STATUS.md) · [ROADMAP.md](./ROADMAP.md) · [WORK_LOG.md](./WORK_LOG.md)
